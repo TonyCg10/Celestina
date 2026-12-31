@@ -1137,6 +1137,16 @@ impl Island {
     /// [`Island::pairing_close`] without the surface: whether a question
     /// closed, and the passkey that did.
     pub(crate) fn pairing_close_at(&mut self) -> (bool, Option<PairingAsk>) {
+        // An answer not yet handed over names what the lock has now answered;
+        // handed over later it would reach the ask that came after.
+        self.outbox.retain(|action| {
+            !matches!(
+                action,
+                IslandAction::Pairing { .. }
+                    | IslandAction::PairingDropped { .. }
+                    | IslandAction::Push { .. }
+            )
+        });
         let mut closed = false;
         let mut passkey = None;
         if let Some((ask, _)) = self.parked.take() {
@@ -1316,7 +1326,9 @@ fn cancel_of(step: &SheetStep, by_person: bool) -> Option<IslandAction> {
 /// The step that shows `ask`; `None` for a withdrawal.
 fn step_of_ask(ask: &PairingAsk) -> Option<SheetStep> {
     Some(match ask {
-        PairingAsk::Confirm { device, passkey } => SheetStep::Confirm {
+        PairingAsk::Confirm {
+            device, passkey, ..
+        } => SheetStep::Confirm {
             device: device.clone(),
             passkey: *passkey,
         },
@@ -1324,12 +1336,13 @@ fn step_of_ask(ask: &PairingAsk) -> Option<SheetStep> {
             device: device.clone(),
             passkey: *passkey,
         },
-        PairingAsk::Pin(device) => SheetStep::Pin(device.clone()),
-        PairingAsk::Authorize(device) => SheetStep::Authorize(device.clone()),
+        PairingAsk::Pin { device, .. } => SheetStep::Pin(device.clone()),
+        PairingAsk::Authorize { device, .. } => SheetStep::Authorize(device.clone()),
         PairingAsk::Service {
             device,
             service,
             uuid,
+            ..
         } => SheetStep::Service {
             device: device.clone(),
             service: *service,

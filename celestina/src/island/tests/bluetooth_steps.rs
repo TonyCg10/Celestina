@@ -79,6 +79,7 @@ fn confirm(raw: &str) -> PairingAsk {
     PairingAsk::Confirm {
         device: address(raw),
         passkey: 123_456,
+        request: 1,
     }
 }
 
@@ -199,7 +200,13 @@ fn a_pairing_request_with_the_sheet_open_shows_its_step() {
         island.step.as_ref().map(StepState::focus),
         Some(StepFocus::Primary)
     );
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     assert_eq!(open_step(&island), Some(SheetStep::Pin(address(KEYBOARD))));
     assert_eq!(
         island.step.as_ref().map(StepState::focus),
@@ -237,7 +244,13 @@ fn a_pairing_request_with_no_bluetooth_page_opens_the_page_on_its_step() {
     // Another page shown: it gives way.
     let (mut island, t) = page_island();
     island.open(PageId::NETWORK, t);
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     assert_eq!(island.page_shown(), Some(PageId::BLUETOOTH));
     assert_eq!(open_step(&island), Some(SheetStep::Pin(address(KEYBOARD))));
 }
@@ -348,7 +361,13 @@ fn enter_on_confirm_answers_yes() {
 #[test]
 fn a_pin_submit_reaches_the_answer_and_is_never_printed() {
     let (mut island, t) = page_island();
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     type_text(&mut island, "4821", t);
     let sent = feed_out(&mut island, key_event(ENTER), t);
     assert_eq!(
@@ -368,7 +387,13 @@ fn a_pin_submit_reaches_the_answer_and_is_never_printed() {
 #[test]
 fn a_pin_the_agent_would_refuse_does_not_submit() {
     let (mut island, t) = page_island();
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     // Nothing typed.
     assert!(feed_out(&mut island, key_event(ENTER), t).is_empty());
     // A character a PIN cannot hold.
@@ -410,7 +435,13 @@ fn closing_the_sheet_during_a_request_answers_cancel() {
     assert_eq!(island.take_outbox(), [cancel(STRANGER)]);
     assert!(island.take_outbox().is_empty(), "taken once");
     let (mut island, t) = sheet_island();
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     island.close_sheet(t);
     assert_eq!(island.take_outbox(), [cancel(KEYBOARD)]);
 }
@@ -420,7 +451,13 @@ fn every_way_out_of_a_request_cancels_it_once() {
     // Escape, the back control and the cancel button.
     for leave in [0, 1, 2] {
         let (mut island, t) = sheet_island();
-        island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+        island.pairing_ask_at(
+            &PairingAsk::Pin {
+                device: address(KEYBOARD),
+                request: 1,
+            },
+            t,
+        );
         let sent = match leave {
             0 => feed_out(&mut island, key_event(ESCAPE), t),
             1 => click(&mut island, steps::back_key(), t),
@@ -538,7 +575,13 @@ fn a_passkey_step_of_a_device_listed_as_paired_stays_until_it_pairs_again() {
 fn a_second_request_cancels_the_first_of_another_device() {
     let (mut island, t) = sheet_island();
     island.pairing_ask_at(&confirm(STRANGER), t);
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     assert_eq!(island.take_outbox(), [cancel(STRANGER)]);
     assert_eq!(open_step(&island), Some(SheetStep::Pin(address(KEYBOARD))));
 }
@@ -753,7 +796,13 @@ fn escape_on_push_rejects() {
 #[test]
 fn authorize_step_answers_yes_on_emparejar() {
     let (mut island, t) = sheet_island();
-    island.pairing_ask_at(&PairingAsk::Authorize(address(STRANGER)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Authorize {
+            device: address(STRANGER),
+            request: 1,
+        },
+        t,
+    );
     assert_eq!(
         open_step(&island),
         Some(SheetStep::Authorize(address(STRANGER)))
@@ -773,7 +822,13 @@ fn authorize_step_answers_yes_on_emparejar() {
     );
     // The negative control and Escape say no.
     for leave in [0, 1] {
-        island.pairing_ask_at(&PairingAsk::Authorize(address(STRANGER)), t);
+        island.pairing_ask_at(
+            &PairingAsk::Authorize {
+                device: address(STRANGER),
+                request: 1,
+            },
+            t,
+        );
         let mut sent = if leave == 0 {
             click(&mut island, steps::secondary_key(), t)
         } else {
@@ -792,6 +847,7 @@ fn service_step_shows_name_and_uuid() {
             device: address(HEADSET),
             service: ServiceName::Audio,
             uuid: UUID.to_owned(),
+            request: 1,
         },
         t,
     );
@@ -899,7 +955,13 @@ fn closing_the_other_sheet_shows_the_parked_step() {
 #[test]
 fn pressing_the_bluetooth_piece_shows_the_parked_step() {
     let (mut island, t) = network_sheet_island();
-    island.pairing_ask_at(&PairingAsk::Authorize(address(STRANGER)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Authorize {
+            device: address(STRANGER),
+            request: 1,
+        },
+        t,
+    );
     island.close_sheet(t);
     let t = t + ms(600);
     step(&mut island, t);
@@ -933,7 +995,13 @@ fn a_parked_ask_is_replaced_only_by_a_withdrawal() {
     let (mut island, t) = network_sheet_island();
     island.pairing_ask_at(&confirm(STRANGER), t);
     // Another device's ask is refused at once; the parked one stays.
-    island.pairing_ask_at(&PairingAsk::Pin(address(KEYBOARD)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Pin {
+            device: address(KEYBOARD),
+            request: 1,
+        },
+        t,
+    );
     assert_eq!(island.take_outbox(), [dropped(KEYBOARD)]);
     island.pairing_ask_at(&push("foto.jpg"), t);
     assert_eq!(island.take_outbox(), [pushed(false)]);
@@ -942,11 +1010,17 @@ fn a_parked_ask_is_replaced_only_by_a_withdrawal() {
         Some(PairingAsk::Confirm { .. })
     ));
     // The same device's newer ask takes its place (the agent holds only it).
-    island.pairing_ask_at(&PairingAsk::Authorize(address(STRANGER)), t);
+    island.pairing_ask_at(
+        &PairingAsk::Authorize {
+            device: address(STRANGER),
+            request: 1,
+        },
+        t,
+    );
     assert!(island.take_outbox().is_empty());
     assert!(matches!(
         island.parked.as_ref().map(|(ask, _)| ask),
-        Some(PairingAsk::Authorize(_))
+        Some(PairingAsk::Authorize { .. })
     ));
     island.pairing_ask_at(&PairingAsk::Withdrawn(AskAgent::Pairing), t);
     assert!(island.parked.is_none());
@@ -1015,6 +1089,18 @@ fn a_locked_session_closes_the_step_and_the_parked_ask_with_no_line_and_no_answe
     island.pairing_close_at();
     assert!(island.parked.is_none());
     assert!(island.take_outbox().is_empty());
+}
+
+#[test]
+fn a_lock_drops_the_answers_not_yet_handed_over() {
+    for ask in [confirm(STRANGER), push("foto.jpg")] {
+        let (mut island, t) = sheet_island();
+        island.pairing_ask_at(&ask, t);
+        // Left by a command: the answer waits in the outbox for a frame.
+        island.open_for_test(PageId::NETWORK, t);
+        island.pairing_close_at();
+        assert_eq!(island.take_outbox(), [], "{ask:?}");
+    }
 }
 
 #[test]

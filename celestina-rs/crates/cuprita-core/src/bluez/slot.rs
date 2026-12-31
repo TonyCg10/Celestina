@@ -18,6 +18,8 @@ pub(super) struct Slot<A> {
     pub(super) answer: Option<A>,
     /// The number of the last claim.
     claim: u64,
+    /// How often the service has withdrawn, something waiting or not.
+    pub(super) withdrawn: u64,
     waker: Option<Waker>,
 }
 
@@ -27,6 +29,7 @@ impl<A> Default for Slot<A> {
             waiting: None,
             answer: None,
             claim: 0,
+            withdrawn: 0,
             waker: None,
         }
     }
@@ -52,8 +55,9 @@ fn settle<A>(mut slot: MutexGuard<'_, Slot<A>>, answer: A, told: impl FnOnce()) 
     }
 }
 
-/// Hands `answer` to the waiting call; dropped when nothing waits (a late
-/// answer to a request the service already withdrew).
+/// Hands `answer` to whatever call waits; dropped when nothing does. Only for
+/// tests: an answer from outside names its claim ([`deliver_to`]).
+#[cfg(test)]
 pub(super) fn deliver<A>(slot: &Shared<A>, answer: A) {
     let slot = lock(slot);
     if slot.waiting.is_some() {
@@ -114,7 +118,8 @@ pub(super) fn cancel_waiting_telling<A>(
     answer: A,
     told: impl FnOnce(bool),
 ) {
-    let slot = lock(slot);
+    let mut slot = lock(slot);
+    slot.withdrawn += 1;
     let matches = match (&slot.waiting, id) {
         (Some(_), None) => true,
         (Some(waiting), Some(id)) => waiting == id,

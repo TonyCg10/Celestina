@@ -18,9 +18,11 @@ use crate::copy;
 /// What to tell the agent that waits.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
-    /// The pairing agent's answer for `device`.
+    /// The pairing agent's answer to the request numbered `request` of
+    /// `device`.
     Pairing {
         device: BtAddress,
+        request: u64,
         answer: PairingAnswer,
     },
     /// Refuse the incoming file numbered `push` of `device`.
@@ -73,6 +75,14 @@ impl Asks {
             self.open = None;
         }
         None
+    }
+
+    /// The number of the pairing request of `device` that is open: what an
+    /// answer for it names.
+    #[must_use]
+    pub fn pairing_request(&self, device: &BtAddress) -> Option<u64> {
+        let open = self.open.as_ref()?;
+        open.request().filter(|_| open.device() == Some(device))
     }
 
     /// The person answered, or the Island gave up, `agent`'s ask of `device`.
@@ -152,12 +162,14 @@ fn refusal_of(ask: &PairingAsk) -> Option<Reply> {
             push: push.push,
         },
         PairingAsk::Passkey { .. } => Reply::CancelPair(device),
-        PairingAsk::Pin(_) => Reply::Pairing {
+        PairingAsk::Pin { .. } => Reply::Pairing {
             device,
+            request: ask.request()?,
             answer: PairingAnswer::Cancel,
         },
         _ => Reply::Pairing {
             device,
+            request: ask.request()?,
             answer: PairingAnswer::No,
         },
     })
@@ -192,7 +204,13 @@ mod tests {
     fn a_passkey_of_another_device_leaves_the_open_question_waiting() {
         let (phone, keyboard) = (address("AA:BB:CC:00:00:02"), address("AA:BB:CC:00:00:03"));
         let mut asks = Asks::default();
-        asks.arrive(&PairingAsk::Pin(phone.clone()), alias);
+        asks.arrive(
+            &PairingAsk::Pin {
+                device: phone.clone(),
+                request: 4,
+            },
+            alias,
+        );
         let passkey = |device: &BtAddress| PairingAsk::Passkey {
             device: device.clone(),
             passkey: 1,
@@ -202,14 +220,42 @@ mod tests {
             asks.lock(alias),
             Some(Reply::Pairing {
                 device: phone.clone(),
+                request: 4,
                 answer: PairingAnswer::Cancel,
             })
         );
         // The same device's moves on from its question.
         let mut asks = Asks::default();
-        asks.arrive(&PairingAsk::Pin(phone.clone()), alias);
+        asks.arrive(
+            &PairingAsk::Pin {
+                device: phone.clone(),
+                request: 4,
+            },
+            alias,
+        );
         asks.arrive(&passkey(&phone), alias);
         assert_eq!(asks.lock(alias), None);
+    }
+
+    #[test]
+    fn an_answer_names_the_open_request_of_its_device() {
+        let (phone, keyboard) = (address("AA:BB:CC:00:00:02"), address("AA:BB:CC:00:00:03"));
+        let mut asks = Asks::default();
+        assert_eq!(asks.pairing_request(&phone), None);
+        asks.arrive(
+            &PairingAsk::Pin {
+                device: phone.clone(),
+                request: 4,
+            },
+            alias,
+        );
+        assert_eq!(asks.pairing_request(&phone), Some(4));
+        assert_eq!(asks.pairing_request(&keyboard), None);
+        asks.arrive(&PairingAsk::Withdrawn(AskAgent::Pairing), alias);
+        assert_eq!(asks.pairing_request(&phone), None);
+        // A file's ask is no pairing request.
+        asks.arrive(&push("foto.jpg"), alias);
+        assert_eq!(asks.pairing_request(&phone), None);
     }
 
     #[test]
@@ -218,13 +264,20 @@ mod tests {
         let phone = address("AA:BB:CC:00:00:02");
         // An ask the Island shows or parks is the open one.
         assert_eq!(
-            asks.arrive(&PairingAsk::Authorize(phone.clone()), alias),
+            asks.arrive(
+                &PairingAsk::Authorize {
+                    device: phone.clone(),
+                    request: 4,
+                },
+                alias
+            ),
             None
         );
         assert_eq!(
             asks.lock(alias),
             Some(Reply::Pairing {
                 device: phone.clone(),
+                request: 4,
                 answer: PairingAnswer::No,
             })
         );
@@ -247,6 +300,7 @@ mod tests {
             &PairingAsk::Confirm {
                 device: phone.clone(),
                 passkey: 123_456,
+                request: 4,
             },
             alias,
         );
@@ -254,16 +308,29 @@ mod tests {
         assert_eq!(asks.lock(alias), None);
         // Nor one BlueZ withdrew.
         let mut asks = Asks::default();
-        asks.arrive(&PairingAsk::Pin(phone.clone()), alias);
+        asks.arrive(
+            &PairingAsk::Pin {
+                device: phone.clone(),
+                request: 4,
+            },
+            alias,
+        );
         asks.arrive(&PairingAsk::Withdrawn(AskAgent::Pairing), alias);
         assert_eq!(asks.lock(alias), None);
         // A PIN is cancelled; a displayed passkey is the Island's to report.
         let mut asks = Asks::default();
-        asks.arrive(&PairingAsk::Pin(phone.clone()), alias);
+        asks.arrive(
+            &PairingAsk::Pin {
+                device: phone.clone(),
+                request: 4,
+            },
+            alias,
+        );
         assert_eq!(
             asks.lock(alias),
             Some(Reply::Pairing {
                 device: phone.clone(),
+                request: 4,
                 answer: PairingAnswer::Cancel,
             })
         );
@@ -303,6 +370,7 @@ mod tests {
             device: phone.clone(),
             service: ServiceName::Audio,
             uuid: "110d".to_owned(),
+            request: 4,
         };
         assert!(matches!(
             asks.arrive(&service, alias),
@@ -312,7 +380,13 @@ mod tests {
             })
         ));
         assert!(matches!(
-            asks.arrive(&PairingAsk::Authorize(phone.clone()), alias),
+            asks.arrive(
+                &PairingAsk::Authorize {
+                    device: phone.clone(),
+                    request: 4,
+                },
+                alias
+            ),
             Some(Reply::Pairing {
                 answer: PairingAnswer::No,
                 ..
@@ -332,7 +406,13 @@ mod tests {
     fn a_file_during_a_pairing_is_refused_and_leaves_it_open() {
         let mut asks = Asks::default();
         let phone = address("AA:BB:CC:00:00:02");
-        asks.arrive(&PairingAsk::Authorize(phone.clone()), alias);
+        asks.arrive(
+            &PairingAsk::Authorize {
+                device: phone.clone(),
+                request: 4,
+            },
+            alias,
+        );
         assert_eq!(
             asks.arrive(&push("foto.jpg"), alias),
             Some(Reply::Push {

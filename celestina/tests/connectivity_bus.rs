@@ -459,19 +459,24 @@ fn a_pairing_through_the_lane_asks_for_its_passkey_and_completes_on_yes() {
         );
         matches!(e, ConnectivityEvent::Pairing(_))
     });
+    let ConnectivityEvent::Pairing(ask) = asked else {
+        unreachable!("waited for a pairing question");
+    };
+    let request = ask.request().expect("a question that waits");
     assert_eq!(
-        asked,
-        ConnectivityEvent::Pairing(PairingAsk::Confirm {
+        ask,
+        PairingAsk::Confirm {
             device: phone.clone(),
             passkey: PASSKEY,
-        })
+            request,
+        }
     );
     assert!(!fx
         .system
         .paired(fakes::BLUEZ_PHONE_PATH)
         .expect("the device"));
 
-    handle.answer_pairing(&phone, PairingAnswer::Yes);
+    handle.answer_pairing(&phone, request, PairingAnswer::Yes);
 
     wait_for("the confirmation", &|e| {
         *e == ConnectivityEvent::Resolved(Resolution::Confirmed(paired.clone()))

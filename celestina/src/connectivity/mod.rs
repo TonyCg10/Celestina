@@ -576,9 +576,9 @@ impl ConnectivityHandle {
     /// step the person answered. Never waits itself. An answer with no agent
     /// running, no request waiting or another device's request waiting is
     /// dropped.
-    pub fn answer_pairing(&self, device: &BtAddress, answer: PairingAnswer) {
+    pub fn answer_pairing(&self, device: &BtAddress, request: u64, answer: PairingAnswer) {
         match self.pairing.get() {
-            Some(pairing) => pairing.answer(device, answer),
+            Some(pairing) => pairing.answer(device, request, answer),
             None => tracing::debug!("connectivity: a pairing answer with no agent was dropped"),
         }
     }
@@ -1947,7 +1947,7 @@ mod tests {
         rig.ready();
         // No agent runs until it is asked for: an answer has nowhere to go.
         rig.handle
-            .answer_pairing(&address(PHONE), PairingAnswer::Yes);
+            .answer_pairing(&address(PHONE), 1, PairingAnswer::Yes);
         assert!(rig.handle.pairing.get().is_none());
         assert!(rig.handle.stop());
     }
@@ -1963,21 +1963,25 @@ mod tests {
 
         agent
             .requests
-            .send(cuprita_core::agent::AgentRequest::Confirm {
-                device: PHONE.to_owned(),
-                passkey: 123_456,
-            })
+            .send((
+                1,
+                cuprita_core::agent::AgentRequest::Confirm {
+                    device: PHONE.to_owned(),
+                    passkey: 123_456,
+                },
+            ))
             .expect("the agent listens");
         rig.expect("the question", |e| {
             *e == ConnectivityEvent::Pairing(PairingAsk::Confirm {
                 device: phone.clone(),
                 passkey: 123_456,
+                request: 1,
             })
         });
-        rig.handle.answer_pairing(&phone, PairingAnswer::Yes);
+        rig.handle.answer_pairing(&phone, 1, PairingAnswer::Yes);
         assert_eq!(
             agent.answers.recv_timeout(WAIT).ok(),
-            Some(cuprita_core::agent::AgentAnswer::Confirmed)
+            Some((1, cuprita_core::agent::AgentAnswer::Confirmed))
         );
 
         // A second start is dropped: the one agent stays.
@@ -2029,7 +2033,7 @@ mod tests {
         // Said once; an answer is dropped.
         assert_eq!(notices, 0);
         rig.handle
-            .answer_pairing(&headphones, PairingAnswer::Cancel);
+            .answer_pairing(&headphones, 1, PairingAnswer::Cancel);
         assert!(rig.handle.stop());
     }
 

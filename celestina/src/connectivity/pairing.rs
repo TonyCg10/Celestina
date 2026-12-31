@@ -27,10 +27,10 @@
 //!   service, a PIN to a PIN request. Any
 //!   other pair, and a PIN outside 1..=16 ASCII letters and digits, answers
 //!   `Cancelled`, so an unexpected answer never pairs a device. An answer
-//!   names the device whose step it answers: with nothing waiting, or with
-//!   another device's request waiting, it is dropped and that request goes
-//!   on waiting. So the answer to a step BlueZ withdrew never answers the
-//!   request that came after it. A passkey to type on the device waits for
+//!   names the device and the request whose step it answers: with nothing
+//!   waiting, or with another request waiting, it is dropped and that one
+//!   goes on waiting. So the answer to a step BlueZ withdrew never answers
+//!   the request that came after it, even of the same device. A passkey to type on the device waits for
 //!   no answer: its step is left through `Action::CancelPair`.
 //! - **Withdrawal.** When BlueZ withdraws its request (`AgentRequest::Cancel`)
 //!   the waiting request is forgotten with no answer sent and
@@ -80,6 +80,9 @@ pub enum PairingAsk {
         device: BtAddress,
         /// The six-digit passkey, as a number.
         passkey: u32,
+        /// Which request this is; its answer names it, so it applies to no
+        /// other.
+        request: u64,
     },
     /// The person types `passkey` on the device. No answer is waited for.
     Passkey {
@@ -89,9 +92,9 @@ pub enum PairingAsk {
         passkey: u32,
     },
     /// The device asks for a PIN the person types in the shell.
-    Pin(BtAddress),
+    Pin { device: BtAddress, request: u64 },
     /// An unpaired device asks to pair with no code; answered yes or no.
-    Authorize(BtAddress),
+    Authorize { device: BtAddress, request: u64 },
     /// An unpaired device asks to use a service; answered yes or no.
     Service {
         /// The device that asks.
@@ -100,6 +103,8 @@ pub enum PairingAsk {
         service: ServiceName,
         /// The service's UUID, bounded to 36 ASCII characters.
         uuid: String,
+        /// Which request this is.
+        request: u64,
     },
     /// A device sends a file ([`super::obex`]); answered with
     /// [`ConnectivityHandle::answer_push`](super::ConnectivityHandle::answer_push),
@@ -138,10 +143,23 @@ impl PairingAsk {
             Self::Confirm { device, .. }
             | Self::Passkey { device, .. }
             | Self::Service { device, .. }
-            | Self::Pin(device)
-            | Self::Authorize(device) => Some(device),
+            | Self::Pin { device, .. }
+            | Self::Authorize { device, .. } => Some(device),
             Self::Push(push) => Some(&push.device),
             Self::Withdrawn(_) => None,
+        }
+    }
+
+    /// The number of the BlueZ request that waits on it; `None` for one that
+    /// waits for no [`PairingAnswer`].
+    #[must_use]
+    pub fn request(&self) -> Option<u64> {
+        match self {
+            Self::Confirm { request, .. }
+            | Self::Service { request, .. }
+            | Self::Pin { request, .. }
+            | Self::Authorize { request, .. } => Some(*request),
+            Self::Passkey { .. } | Self::Push(_) | Self::Withdrawn(_) => None,
         }
     }
 
@@ -186,7 +204,10 @@ impl std::fmt::Debug for PairingAnswer {
 /// registered; dropping it unregisters. Blocking, so it is called on the
 /// agent's thread.
 pub type AgentStarter = Box<
-    dyn FnMut(Sender<AgentRequest>, Receiver<AgentAnswer>) -> Result<Box<dyn Send>, BluetoothError>
+    dyn FnMut(
+            Sender<(u64, AgentRequest)>,
+            Receiver<(u64, AgentAnswer)>,
+        ) -> Result<Box<dyn Send>, BluetoothError>
         + Send,
 >;
 
@@ -282,14 +303,14 @@ enum Waiting {
 struct Slot {
     /// The way back to the agent; `None` before it started and after it
     /// ended.
-    answers: Option<Sender<AgentAnswer>>,
+    answers: Option<Sender<(u64, AgentAnswer)>>,
     /// The request the agent waits on, once its step was published: its
-    /// kind and the device that asked.
-    waiting: Option<(Waiting, BtAddress)>,
+    /// kind, the device that asked and its number.
+    waiting: Option<(Waiting, BtAddress, u64)>,
     /// Whether a step is on show that BlueZ can still withdraw.
     shown: bool,
     /// Wakes the thread, for it to look at its shutdown flag.
-    wake: Option<Sender<AgentRequest>>,
+    wake: Option<Sender<(u64, AgentRequest)>>,
 }
 
 type Shared = Arc<Mutex<Slot>>;
@@ -382,19 +403,22 @@ impl Pairing {
         Self { slot, worker }
     }
 
-    /// Answers the pairing request of `device` that waits. Dropped when no
-    /// request waits, and when the one that does is another device's: that
+    /// Answers the pairing request numbered `request` of `device`. Dropped
+    /// when no request waits, and when the one that does is another: that
     /// request goes on waiting for its own answer.
-    pub fn answer(&self, device: &BtAddress, answer: PairingAnswer) {
+    pub fn answer(&self, device: &BtAddress, request: u64, answer: PairingAnswer) {
         let mut slot = lock(&self.slot);
-        let Some((waiting, _)) = slot.waiting.take_if(|(_, asked)| asked == device) else {
+        let named = slot
+            .waiting
+            .take_if(|(_, asked, number)| asked == device && *number == request);
+        let Some((waiting, _, _)) = named else {
             tracing::debug!("bluetooth: a pairing answer no waiting request asked for was dropped");
             return;
         };
         slot.shown = false;
         if let Some(answers) = &slot.answers {
             // An agent that ended reads no answer.
-            let _ = answers.send(reply_to(waiting, answer));
+            let _ = answers.send((request, reply_to(waiting, answer)));
         }
     }
 
@@ -403,7 +427,7 @@ impl Pairing {
     pub(super) fn into_worker(self) -> Option<Worker> {
         if let Some(wake) = lock(&self.slot).wake.take() {
             // Any request wakes it; with the flag raised it is not served.
-            let _ = wake.send(AgentRequest::Cancel);
+            let _ = wake.send((0, AgentRequest::Cancel));
         }
         self.worker
     }
@@ -416,16 +440,17 @@ struct Agent {
     slot: Shared,
     shutdown: Arc<AtomicBool>,
     patience: Patience,
-    /// A request whose device no row names yet, and when it stops waiting.
-    held: Option<(AgentRequest, Instant)>,
+    /// A request whose device no row names yet, its number, and when it
+    /// stops waiting.
+    held: Option<(u64, AgentRequest, Instant)>,
 }
 
 impl Agent {
     fn run(
         mut self,
         mut starter: AgentStarter,
-        requests: Sender<AgentRequest>,
-        incoming: &Receiver<AgentRequest>,
+        requests: Sender<(u64, AgentRequest)>,
+        incoming: &Receiver<(u64, AgentRequest)>,
     ) {
         let (answers, outgoing) = mpsc::channel();
         let agent = match starter(requests, outgoing) {
@@ -452,7 +477,7 @@ impl Agent {
             match incoming.recv_timeout(wait) {
                 // Woken to stop: what arrived is not served.
                 Ok(_) if self.shutdown.load(Ordering::Acquire) => break,
-                Ok(request) => listened = self.take(request, Instant::now()),
+                Ok((number, request)) => listened = self.take(number, request, Instant::now()),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => break,
             }
@@ -469,17 +494,22 @@ impl Agent {
 
     /// The step `request` asks for and the kind of answer it waits for;
     /// `None` when no row is the device it names (or for a withdrawal).
-    fn ask_of(&self, request: &AgentRequest) -> Option<(PairingAsk, Option<Waiting>)> {
+    fn ask_of(&self, number: u64, request: &AgentRequest) -> Option<(PairingAsk, Option<Waiting>)> {
         match request {
             AgentRequest::Pin { device } => {
                 let device = self.devices.listed(device)?;
-                Some((PairingAsk::Pin(device), Some(Waiting::Pin)))
+                let request = number;
+                Some((PairingAsk::Pin { device, request }, Some(Waiting::Pin)))
             }
             AgentRequest::Confirm { device, passkey } => {
                 let device = self.devices.listed(device)?;
                 let passkey = *passkey;
                 Some((
-                    PairingAsk::Confirm { device, passkey },
+                    PairingAsk::Confirm {
+                        device,
+                        passkey,
+                        request: number,
+                    },
                     Some(Waiting::Confirm),
                 ))
             }
@@ -490,7 +520,11 @@ impl Agent {
             }
             AgentRequest::Authorize { device } => {
                 let device = self.devices.listed(device)?;
-                Some((PairingAsk::Authorize(device), Some(Waiting::Confirm)))
+                let request = number;
+                Some((
+                    PairingAsk::Authorize { device, request },
+                    Some(Waiting::Confirm),
+                ))
             }
             AgentRequest::Service { device, uuid } => {
                 let device = self.devices.listed(device)?;
@@ -501,6 +535,7 @@ impl Agent {
                         device,
                         service,
                         uuid,
+                        request: number,
                     },
                     Some(Waiting::Confirm),
                 ))
@@ -510,7 +545,7 @@ impl Agent {
     }
 
     /// Serves one request of the agent; `false` once nobody listens.
-    fn take(&mut self, request: AgentRequest, now: Instant) -> bool {
+    fn take(&mut self, number: u64, request: AgentRequest, now: Instant) -> bool {
         if request == AgentRequest::Cancel {
             // Withdrawn: whatever waited is forgotten, unanswered.
             self.held = None;
@@ -524,7 +559,7 @@ impl Agent {
                     AskAgent::Pairing,
                 )));
         }
-        match self.ask_of(&request) {
+        match self.ask_of(number, &request) {
             Some((ask, waiting)) => self.show(ask, waiting),
             // The agent waits for an answer to these: the request is
             // held until its device is listed, or its patience ends.
@@ -536,7 +571,7 @@ impl Agent {
                     | AgentRequest::Service { .. }
             ) =>
             {
-                self.held = Some((request, now + self.patience.hold));
+                self.held = Some((number, request, now + self.patience.hold));
                 true
             }
             None => {
@@ -549,18 +584,18 @@ impl Agent {
     /// Looks again for the device of the held request; `false` once nobody
     /// listens.
     fn retry_held(&mut self, now: Instant) -> bool {
-        let Some((request, until)) = self.held.take() else {
+        let Some((number, request, until)) = self.held.take() else {
             return true;
         };
-        if let Some((ask, waiting)) = self.ask_of(&request) {
+        if let Some((ask, waiting)) = self.ask_of(number, &request) {
             return self.show(ask, waiting);
         }
         if now < until {
-            self.held = Some((request, until));
+            self.held = Some((number, request, until));
             return true;
         }
         tracing::info!("bluetooth: a pairing request for a device no row names was cancelled");
-        self.send(AgentAnswer::Cancelled);
+        self.send(number, AgentAnswer::Cancelled);
         true
     }
 
@@ -570,12 +605,15 @@ impl Agent {
         {
             let mut slot = lock(&self.slot);
             match waiting {
-                Some(kind) => slot.waiting = ask.device().cloned().map(|device| (kind, device)),
+                Some(kind) => {
+                    let named = ask.device().cloned().zip(ask.request());
+                    slot.waiting = named.map(|(device, number)| (kind, device, number));
+                }
                 // A passkey waits for no answer, and another device's
                 // question still waits for its own.
                 None => {
                     slot.waiting
-                        .take_if(|(_, asked)| Some(&*asked) == ask.device());
+                        .take_if(|(_, asked, _)| Some(&*asked) == ask.device());
                 }
             }
             slot.shown = true;
@@ -592,17 +630,17 @@ impl Agent {
         let waited = {
             let mut slot = lock(&self.slot);
             slot.shown = false;
-            slot.waiting.take().is_some()
+            slot.waiting.take()
         };
-        if waited {
-            self.send(AgentAnswer::Cancelled);
+        if let Some((_, _, number)) = waited {
+            self.send(number, AgentAnswer::Cancelled);
         }
     }
 
-    fn send(&self, answer: AgentAnswer) {
+    fn send(&self, number: u64, answer: AgentAnswer) {
         if let Some(answers) = &lock(&self.slot).answers {
             // The agent's own end is gone when it was unregistered.
-            let _ = answers.send(answer);
+            let _ = answers.send((number, answer));
         }
     }
 }
@@ -618,6 +656,8 @@ pub(crate) mod tests {
     const HEADPHONES: &str = "AA:BB:CC:00:00:01";
     const PHONE: &str = "AA:BB:CC:00:00:02";
     const TWIN: &str = "AA:BB:CC:00:00:03";
+    /// The number of the request the rig sends.
+    const REQUEST: u64 = 7;
 
     fn address(raw: &str) -> BtAddress {
         BtAddress::parse(raw).expect("address")
@@ -651,8 +691,8 @@ pub(crate) mod tests {
 
     /// The far end of a started agent: what BlueZ's side holds.
     pub(crate) struct FakeAgent {
-        pub(crate) requests: Sender<AgentRequest>,
-        pub(crate) answers: Receiver<AgentAnswer>,
+        pub(crate) requests: Sender<(u64, AgentRequest)>,
+        pub(crate) answers: Receiver<(u64, AgentAnswer)>,
         /// Raised when what the starter returned is dropped (unregistered).
         pub(crate) dropped: Arc<AtomicBool>,
     }
@@ -716,10 +756,19 @@ pub(crate) mod tests {
         }
 
         fn ask(&self, request: AgentRequest) {
+            self.ask_numbered(REQUEST, request);
+        }
+
+        fn ask_numbered(&self, number: u64, request: AgentRequest) {
             self.agent
                 .requests
-                .send(request)
+                .send((number, request))
                 .expect("the agent listens");
+        }
+
+        /// The person's answer to the request the rig sends.
+        fn answer(&self, device: &str, answer: PairingAnswer) {
+            self.pairing.answer(&address(device), REQUEST, answer);
         }
 
         fn published(&self) -> ConnectivityEvent {
@@ -727,7 +776,9 @@ pub(crate) mod tests {
         }
 
         fn answered(&self) -> AgentAnswer {
-            self.agent.answers.recv_timeout(WAIT).expect("an answer")
+            let (number, answer) = self.agent.answers.recv_timeout(WAIT).expect("an answer");
+            assert_eq!(number, REQUEST);
+            answer
         }
 
         /// Nothing more was published or answered.
@@ -768,18 +819,21 @@ pub(crate) mod tests {
             ConnectivityEvent::Pairing(PairingAsk::Confirm {
                 device: address(PHONE),
                 passkey: 123_456,
+                request: REQUEST,
             })
         );
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         assert_eq!(rig.answered(), AgentAnswer::Confirmed);
 
         rig.ask(pin(PHONE));
         assert_eq!(
             rig.published(),
-            ConnectivityEvent::Pairing(PairingAsk::Pin(address(PHONE)))
+            ConnectivityEvent::Pairing(PairingAsk::Pin {
+                device: address(PHONE),
+                request: REQUEST,
+            })
         );
-        rig.pairing
-            .answer(&address(PHONE), PairingAnswer::Pin("0000".to_owned()));
+        rig.answer(PHONE, PairingAnswer::Pin("0000".to_owned()));
         assert_eq!(rig.answered(), AgentAnswer::Pin("0000".to_owned()));
 
         // A passkey to type on the device waits for no answer.
@@ -794,7 +848,7 @@ pub(crate) mod tests {
                 passkey: 42,
             })
         );
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         rig.quiet();
         rig.stop();
     }
@@ -807,16 +861,19 @@ pub(crate) mod tests {
         });
         assert_eq!(
             rig.published(),
-            ConnectivityEvent::Pairing(PairingAsk::Authorize(address(PHONE)))
+            ConnectivityEvent::Pairing(PairingAsk::Authorize {
+                device: address(PHONE),
+                request: REQUEST,
+            })
         );
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         assert_eq!(rig.answered(), AgentAnswer::Confirmed);
 
         rig.ask(AgentRequest::Authorize {
             device: PHONE.to_owned(),
         });
         rig.published();
-        rig.pairing.answer(&address(PHONE), PairingAnswer::No);
+        rig.answer(PHONE, PairingAnswer::No);
         assert_eq!(rig.answered(), AgentAnswer::Rejected);
 
         // Anything but yes or no never authorizes.
@@ -824,8 +881,7 @@ pub(crate) mod tests {
             device: PHONE.to_owned(),
         });
         rig.published();
-        rig.pairing
-            .answer(&address(PHONE), PairingAnswer::Pin("1234".to_owned()));
+        rig.answer(PHONE, PairingAnswer::Pin("1234".to_owned()));
         assert_eq!(rig.answered(), AgentAnswer::Cancelled);
         rig.quiet();
         rig.stop();
@@ -845,9 +901,10 @@ pub(crate) mod tests {
                 device: address(PHONE),
                 service: ServiceName::Audio,
                 uuid: uuid.to_owned(),
+                request: REQUEST,
             })
         );
-        rig.pairing.answer(&address(PHONE), PairingAnswer::No);
+        rig.answer(PHONE, PairingAnswer::No);
         assert_eq!(rig.answered(), AgentAnswer::Rejected);
         rig.quiet();
         rig.stop();
@@ -875,7 +932,7 @@ pub(crate) mod tests {
         // It waited for the section to list the device first.
         assert!(asked.elapsed() >= short().hold);
         // An answer that comes late finds nothing waiting.
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         // A passkey shown for nobody waits for nothing and is dropped.
         rig.ask(AgentRequest::DisplayPasskey {
             device: TWIN.to_owned(),
@@ -895,7 +952,7 @@ pub(crate) mod tests {
             passkey: 1,
         });
         rig.published();
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Cancel);
+        rig.answer(PHONE, PairingAnswer::Cancel);
         assert_eq!(rig.answered(), AgentAnswer::Cancelled);
         rig.stop();
     }
@@ -917,9 +974,10 @@ pub(crate) mod tests {
             ConnectivityEvent::Pairing(PairingAsk::Confirm {
                 device: address(TWIN),
                 passkey: 7,
+                request: REQUEST,
             })
         );
-        rig.pairing.answer(&address(TWIN), PairingAnswer::No);
+        rig.answer(TWIN, PairingAnswer::No);
         assert_eq!(rig.answered(), AgentAnswer::Rejected);
         rig.stop();
     }
@@ -940,7 +998,7 @@ pub(crate) mod tests {
             rig.published(),
             ConnectivityEvent::Pairing(PairingAsk::Withdrawn(AskAgent::Pairing))
         );
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         rig.quiet();
 
         // With no step on show a withdrawal closes nothing.
@@ -973,16 +1031,40 @@ pub(crate) mod tests {
             ConnectivityEvent::Pairing(PairingAsk::Confirm {
                 device: address(HEADPHONES),
                 passkey: 222_222,
+                request: REQUEST,
             })
         );
 
         // The yes meant for the phone confirms nothing.
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         rig.quiet();
 
         // The headphones' request still waits for its own answer.
-        rig.pairing.answer(&address(HEADPHONES), PairingAnswer::Yes);
+        rig.answer(HEADPHONES, PairingAnswer::Yes);
         assert_eq!(rig.answered(), AgentAnswer::Confirmed);
+        rig.stop();
+    }
+
+    #[test]
+    fn an_answer_to_a_withdrawn_request_never_accepts_the_next() {
+        let rig = Rig::start(listed());
+        rig.ask(confirm(PHONE, 111_111));
+        rig.published();
+        // BlueZ withdraws it and the same device asks again, before the
+        // person's yes to the first arrives.
+        rig.ask(AgentRequest::Cancel);
+        rig.ask_numbered(REQUEST + 1, confirm(PHONE, 222_222));
+        rig.published();
+        rig.published();
+        rig.answer(PHONE, PairingAnswer::Yes);
+        rig.quiet();
+
+        rig.pairing
+            .answer(&address(PHONE), REQUEST + 1, PairingAnswer::No);
+        assert_eq!(
+            rig.agent.answers.recv_timeout(WAIT).ok(),
+            Some((REQUEST + 1, AgentAnswer::Rejected))
+        );
         rig.stop();
     }
 
@@ -991,7 +1073,7 @@ pub(crate) mod tests {
         let rig = Rig::start(listed());
         rig.ask(confirm(PHONE, 5));
         rig.published();
-        rig.pairing.answer(&address(PHONE), PairingAnswer::No);
+        rig.answer(PHONE, PairingAnswer::No);
         assert_eq!(rig.answered(), AgentAnswer::Rejected);
 
         rig.ask(AgentRequest::Cancel);
@@ -1002,17 +1084,17 @@ pub(crate) mod tests {
     #[test]
     fn an_answer_with_nothing_waiting_is_dropped() {
         let rig = Rig::start(listed());
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         rig.quiet();
 
         // It did not answer the request that came after it.
         rig.ask(confirm(PHONE, 9));
         rig.published();
         rig.quiet();
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Cancel);
+        rig.answer(PHONE, PairingAnswer::Cancel);
         assert_eq!(rig.answered(), AgentAnswer::Cancelled);
         // One answer per request.
-        rig.pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        rig.answer(PHONE, PairingAnswer::Yes);
         rig.quiet();
         rig.stop();
     }
@@ -1034,7 +1116,7 @@ pub(crate) mod tests {
             Some(ConnectivityEvent::PairingUnavailable)
         );
         // Said once, and an answer has nowhere to go.
-        pairing.answer(&address(PHONE), PairingAnswer::Yes);
+        pairing.answer(&address(PHONE), REQUEST, PairingAnswer::Yes);
         assert_eq!(events.recv_timeout(QUIET).ok(), None);
         // The thread ended by itself and raised nobody's shutdown flag.
         assert!(!shutdown.load(Ordering::Acquire));
@@ -1151,13 +1233,16 @@ pub(crate) mod tests {
             Pairing::start_with(starter, listed(), Arc::new(|_| false), &shutdown, short());
         let agent = ends.recv_timeout(WAIT).expect("the agent starts");
 
-        agent.requests.send(confirm(PHONE, 1)).expect("listens");
+        agent
+            .requests
+            .send((REQUEST, confirm(PHONE, 1)))
+            .expect("listens");
 
         // Nobody could be shown the question: it is cancelled, and the agent
         // is unregistered.
         assert_eq!(
             agent.answers.recv_timeout(WAIT).ok(),
-            Some(AgentAnswer::Cancelled)
+            Some((REQUEST, AgentAnswer::Cancelled))
         );
         let deadline = Instant::now() + WAIT;
         while !agent.dropped.load(Ordering::Acquire) {

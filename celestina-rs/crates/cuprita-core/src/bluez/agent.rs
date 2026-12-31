@@ -2,9 +2,12 @@
 //! registers as BlueZ's default agent, so the codes a pairing needs are asked
 //! in its Bluetooth sheet. Each BlueZ call becomes an `AgentRequest` sent to the
 //! shell; the call waits for the shell's `AgentAnswer` (BlueZ itself gives
-//! up after about a minute and calls `Cancel`). A code goes straight back to
-//! BlueZ in the reply; nothing keeps it.
+//! up after about a minute and calls `Cancel`). A request that waits goes out
+//! with a number and its answer must give it back, so a late answer never
+//! reaches the request after it; what waits for none goes out as 0. A code
+//! goes straight back to BlueZ in the reply; nothing keeps it.
 
+use std::future::Future;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::Arc;
 
@@ -13,7 +16,7 @@ use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::{interface, DBusError};
 
-use super::slot::{self, claim, deliver, Answer, Shared};
+use super::slot::{self, claim, deliver_to, Answer, Shared};
 use super::{
     is_pairing, map_error, proxy, AGENT_MANAGER_PATH, BLUEZ, IFACE_AGENT_MANAGER, IFACE_DEVICE,
 };
@@ -44,26 +47,33 @@ fn canceled() -> AgentError {
 }
 
 struct AgentObject {
-    requests: Sender<AgentRequest>,
+    requests: Sender<(u64, AgentRequest)>,
     slot: Shared<AgentAnswer>,
 }
 
 impl AgentObject {
     /// Sends `device`'s `request` to the window and waits for its answer;
     /// refused at once while another request waits.
-    async fn ask(&self, device: &str, request: AgentRequest) -> Result<AgentAnswer, AgentError> {
-        if claim(&self.slot, device).is_none() {
+    /// `heard` is [`Self::heard`] from before the call's first wait: a BlueZ
+    /// withdrawal since then was of this call, which is not shown.
+    async fn ask(
+        &self,
+        device: &str,
+        request: AgentRequest,
+        heard: u64,
+    ) -> Result<AgentAnswer, AgentError> {
+        let Some(number) = claim(&self.slot, device) else {
             return Err(rejected());
-        }
+        };
         // From here the future frees the slot however the call ends.
         let answer = Answer(Arc::clone(&self.slot));
         {
             // Locked across the send: a cancel stops the request or follows it.
             let slot = slot::lock(&self.slot);
-            if slot.answer.is_some() {
+            if slot.answer.is_some() || slot.withdrawn != heard {
                 return Err(canceled());
             }
-            if self.requests.send(request).is_err() {
+            if self.requests.send((number, request)).is_err() {
                 // No window to ask: refuse rather than pair blind.
                 return Err(rejected());
             }
@@ -76,17 +86,23 @@ impl AgentObject {
     /// explicit yes allows; no window, a refusal or a cancel all refuse.
     async fn decide(
         &self,
-        authorised: bool,
+        authorised: impl Future<Output = bool>,
         device: &str,
         request: AgentRequest,
     ) -> Result<(), AgentError> {
-        if authorised {
+        let heard = self.heard();
+        if authorised.await {
             return Ok(());
         }
-        match self.ask(device, request).await? {
+        match self.ask(device, request, heard).await? {
             AgentAnswer::Confirmed => Ok(()),
             _ => Err(rejected()),
         }
+    }
+
+    /// How many withdrawals BlueZ has made so far.
+    fn heard(&self) -> u64 {
+        slot::lock(&self.slot).withdrawn
     }
 
     /// Closes whatever is shown. The window hears it before the cancelled call
@@ -99,7 +115,7 @@ impl AgentObject {
 
     fn say(&self, request: AgentRequest) {
         // No window: nothing to show the passkey on; BlueZ goes on anyway.
-        let _ = self.requests.send(request);
+        let _ = self.requests.send((0, request));
     }
 }
 
@@ -154,7 +170,10 @@ impl AgentObject {
     async fn request_pin_code(&self, device: OwnedObjectPath) -> Result<String, AgentError> {
         let path = device.to_string();
         let device = address_of(&path);
-        match self.ask(&path, AgentRequest::Pin { device }).await? {
+        match self
+            .ask(&path, AgentRequest::Pin { device }, self.heard())
+            .await?
+        {
             AgentAnswer::Pin(pin) => Ok(pin),
             AgentAnswer::Rejected => Err(rejected()),
             _ => Err(canceled()),
@@ -171,7 +190,10 @@ impl AgentObject {
     async fn request_passkey(&self, device: OwnedObjectPath) -> Result<u32, AgentError> {
         let path = device.to_string();
         let device = address_of(&path);
-        match self.ask(&path, AgentRequest::Pin { device }).await? {
+        match self
+            .ask(&path, AgentRequest::Pin { device }, self.heard())
+            .await?
+        {
             AgentAnswer::Pin(pin) => passkey_of(&pin).ok_or_else(rejected),
             AgentAnswer::Rejected => Err(rejected()),
             _ => Err(canceled()),
@@ -193,7 +215,11 @@ impl AgentObject {
         let path = device.to_string();
         let device = address_of(&path);
         match self
-            .ask(&path, AgentRequest::Confirm { device, passkey })
+            .ask(
+                &path,
+                AgentRequest::Confirm { device, passkey },
+                self.heard(),
+            )
             .await?
         {
             AgentAnswer::Confirmed => Ok(()),
@@ -208,10 +234,10 @@ impl AgentObject {
         device: OwnedObjectPath,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> Result<(), AgentError> {
-        let paired = authorised(connection, &device).await;
         let path = device.to_string();
-        let device = address_of(&path);
-        self.decide(paired, &path, AgentRequest::Authorize { device })
+        let address = address_of(&path);
+        let paired = authorised(connection, &device);
+        self.decide(paired, &path, AgentRequest::Authorize { device: address })
             .await
     }
 
@@ -222,12 +248,15 @@ impl AgentObject {
         uuid: String,
         #[zbus(connection)] connection: &zbus::Connection,
     ) -> Result<(), AgentError> {
-        let paired = authorised(connection, &device).await;
         let path = device.to_string();
-        let device = address_of(&path);
+        let address = address_of(&path);
         let uuid = bounded_uuid(&uuid);
-        self.decide(paired, &path, AgentRequest::Service { device, uuid })
-            .await
+        let paired = authorised(connection, &device);
+        let request = AgentRequest::Service {
+            device: address,
+            uuid,
+        };
+        self.decide(paired, &path, request).await
     }
 
     /// BlueZ withdrew its request: the waiting one, or a passkey shown with
@@ -265,8 +294,8 @@ impl Drop for AgentHandle {
 /// is sent through `requests`; each answer read from `answers` replies to the
 /// request waiting for it. Blocking: call it on a worker thread.
 pub fn serve_agent(
-    requests: Sender<AgentRequest>,
-    answers: Receiver<AgentAnswer>,
+    requests: Sender<(u64, AgentRequest)>,
+    answers: Receiver<(u64, AgentAnswer)>,
 ) -> Result<AgentHandle, BluetoothError> {
     let slot = Shared::<AgentAnswer>::default();
     let object = AgentObject {
@@ -292,20 +321,23 @@ pub fn serve_agent(
 
     std::thread::Builder::new()
         .name("cuprita-bluez-agent".to_owned())
-        .spawn(move || {
-            // Ends when the window drops its sender.
-            for answer in answers {
-                deliver(&slot, answer);
-            }
-        })
+        .spawn(move || serve_answers(&slot, answers))
         .map_err(|e| BluetoothError::Failed(e.to_string()))?;
     Ok(handle)
+}
+
+/// Hands each of the window's answers to the request it names, until the
+/// window drops its sender.
+fn serve_answers(slot: &Shared<AgentAnswer>, answers: Receiver<(u64, AgentAnswer)>) {
+    for (number, answer) in answers {
+        deliver_to(slot, number, answer);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bluez::slot::{lock, OnWake};
+    use crate::bluez::slot::{deliver, lock, OnWake};
     use std::future::Future;
 
     #[test]
@@ -318,10 +350,10 @@ mod tests {
             let request = AgentRequest::Authorize {
                 device: "Teclado".to_owned(),
             };
-            let mut call = std::pin::pin!(object.ask("/org/bluez/hci0/dev_A", request.clone()));
+            let mut call = std::pin::pin!(object.ask("/org/bluez/hci0/dev_A", request.clone(), 0));
             assert!(call.as_mut().poll(&mut cx).is_pending());
             let shown = told.0.lock().expect("not poisoned").0.try_recv();
-            assert_eq!(shown, Ok(request));
+            assert_eq!(shown.map(|(_, request)| request), Ok(request));
 
             if released {
                 zbus::block_on(object.release());
@@ -329,7 +361,11 @@ mod tests {
                 zbus::block_on(object.cancel());
             }
             let seen = told.0.lock().expect("not poisoned").1.clone();
-            assert_eq!(seen, Some(AgentRequest::Cancel), "released: {released}");
+            assert_eq!(
+                seen,
+                Some((0, AgentRequest::Cancel)),
+                "released: {released}"
+            );
         }
     }
 
@@ -360,6 +396,29 @@ mod tests {
         let answer = zbus::block_on(Answer(Arc::clone(&slot)));
         assert_eq!(answer, AgentAnswer::Rejected);
         assert!(lock(&slot).waiting.is_none());
+    }
+
+    #[test]
+    fn an_answer_to_a_withdrawn_request_never_reaches_the_next() {
+        let slot = Shared::<AgentAnswer>::default();
+        let first = claim(&slot, "/org/bluez/hci0/dev_A").expect("free");
+        assert!(cancel_waiting(&slot, None));
+        zbus::block_on(Answer(Arc::clone(&slot)));
+        let next = claim(&slot, "/org/bluez/hci0/dev_A").expect("free again");
+
+        // The yes given to the first, arriving late.
+        let (answers, incoming) = std::sync::mpsc::channel();
+        answers.send((first, AgentAnswer::Confirmed)).expect("open");
+        answers.send((0, AgentAnswer::Confirmed)).expect("open");
+        drop(answers);
+        serve_answers(&slot, incoming);
+        assert!(lock(&slot).answer.is_none());
+
+        let (answers, incoming) = std::sync::mpsc::channel();
+        answers.send((next, AgentAnswer::Rejected)).expect("open");
+        drop(answers);
+        serve_answers(&slot, incoming);
+        assert_eq!(lock(&slot).answer, Some(AgentAnswer::Rejected));
     }
 
     #[test]
@@ -408,7 +467,40 @@ mod tests {
         slot::cancel_waiting(slot, device, AgentAnswer::Cancelled)
     }
 
-    fn rig() -> (AgentObject, std::sync::mpsc::Receiver<AgentRequest>) {
+    #[test]
+    fn a_withdrawal_during_the_paired_read_shows_nothing() {
+        let (object, rx) = rig();
+        let request = AgentRequest::Authorize {
+            device: "Teclado".to_owned(),
+        };
+        // BlueZ gives up while `Paired` is being read.
+        let read = async {
+            object.cancel().await;
+            false
+        };
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        let call = std::pin::pin!(object.decide(read, "/org/bluez/hci0/dev_A", request.clone()));
+        let reply = call.poll(&mut cx);
+        assert!(matches!(
+            reply,
+            std::task::Poll::Ready(Err(AgentError::Canceled(_)))
+        ));
+        assert_eq!(rx.try_recv(), Ok((0, AgentRequest::Cancel)));
+        assert!(rx.try_recv().is_err());
+        assert!(lock(&object.slot).waiting.is_none());
+
+        // The next request is asked as ever.
+        let (shown, reply) = asked(
+            &object,
+            &rx,
+            object.decide(async { false }, "/org/bluez/hci0/dev_A", request.clone()),
+            AgentAnswer::Confirmed,
+        );
+        assert_eq!(shown, request);
+        assert!(reply.is_ok());
+    }
+
+    fn rig() -> (AgentObject, std::sync::mpsc::Receiver<(u64, AgentRequest)>) {
         let (requests, asked) = std::sync::mpsc::channel();
         let object = AgentObject {
             requests,
@@ -421,14 +513,14 @@ mod tests {
     /// the request it sends and answers it with `answer`.
     fn asked(
         object: &AgentObject,
-        asked: &std::sync::mpsc::Receiver<AgentRequest>,
+        asked: &std::sync::mpsc::Receiver<(u64, AgentRequest)>,
         call: impl std::future::Future<Output = Result<(), AgentError>> + Send,
         answer: AgentAnswer,
     ) -> (AgentRequest, Result<(), AgentError>) {
         std::thread::scope(|scope| {
             let call = scope.spawn(|| zbus::block_on(call));
-            let request = asked.recv().expect("the call asks the window");
-            deliver(&object.slot, answer);
+            let (number, request) = asked.recv().expect("the call asks the window");
+            deliver_to(&object.slot, number, answer);
             (request, call.join().expect("the call does not panic"))
         })
     }
@@ -442,7 +534,7 @@ mod tests {
         let (shown, reply) = asked(
             &object,
             &rx,
-            object.decide(false, "/org/bluez/hci0/dev_A", request.clone()),
+            object.decide(async { false }, "/org/bluez/hci0/dev_A", request.clone()),
             AgentAnswer::Confirmed,
         );
         assert_eq!(shown, request);
@@ -459,7 +551,7 @@ mod tests {
         let (shown, reply) = asked(
             &object,
             &rx,
-            object.decide(false, "/org/bluez/hci0/dev_A", request.clone()),
+            object.decide(async { false }, "/org/bluez/hci0/dev_A", request.clone()),
             AgentAnswer::Confirmed,
         );
         assert_eq!(shown, request);
@@ -477,7 +569,7 @@ mod tests {
             device: "Teclado".to_owned(),
             uuid: "1124".to_owned(),
         };
-        let reply = zbus::block_on(object.decide(true, "/org/bluez/hci0/dev_A", request));
+        let reply = zbus::block_on(object.decide(async { true }, "/org/bluez/hci0/dev_A", request));
         assert!(reply.is_ok());
         assert!(rx.try_recv().is_err());
         assert!(lock(&object.slot).waiting.is_none());
@@ -497,7 +589,7 @@ mod tests {
             let (_, reply) = asked(
                 &object,
                 &rx,
-                object.decide(false, "/org/bluez/hci0/dev_A", request),
+                object.decide(async { false }, "/org/bluez/hci0/dev_A", request),
                 answer,
             );
             assert!(matches!(reply, Err(AgentError::Rejected(_))));
@@ -508,7 +600,8 @@ mod tests {
         let request = AgentRequest::Authorize {
             device: "Teclado".to_owned(),
         };
-        let reply = zbus::block_on(object.decide(false, "/org/bluez/hci0/dev_A", request));
+        let reply =
+            zbus::block_on(object.decide(async { false }, "/org/bluez/hci0/dev_A", request));
         assert!(matches!(reply, Err(AgentError::Rejected(_))));
     }
 }

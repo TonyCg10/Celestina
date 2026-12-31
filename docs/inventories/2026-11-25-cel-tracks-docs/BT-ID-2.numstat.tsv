@@ -1,0 +1,33 @@
+# BT-ID-2 exact change inventory
+
+Base revision	842bdf6d37b4216edf09ea4e4bcb568d4cc35668
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/agent.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/connectivity/asks.rs
+Pathspec	celestina/src/connectivity/mod.rs
+Pathspec	celestina/src/connectivity/pairing.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/tests/bluetooth_steps.rs
+Pathspec	celestina/tests/connectivity_bus.rs
+Pathspec	docs/evidence/2026-12-31-bt-id-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BT-ID-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+137	44	077521be8f4543c898b0197a9145a13ecbd6b0c403e9627cac6976f1b70188fb	celestina-rs/crates/cuprita-core/src/bluez/agent.rs
+8	3	7890c7b610b9c23788484da604e05b629918d2c396d8adb1e06b0443a4621073	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+15	4	6adb678c4c8e7eb405d64d00f7a84c8a78a49687a76acaf593e491e15ca53e9e	celestina/src/app.rs
+89	9	f4f2004703cd99436992c25934c6f44f1e9b78913f39856d3ad54ce38aecab00	celestina/src/connectivity/asks.rs
+14	10	7de4e2f6679d256d5dea45f6b72eaec3ca0002996dabf720b374025d4016672a	celestina/src/connectivity/mod.rs
+155	70	cee4f18ce30b0973d0c10e9404d9129268ac5e8b56658e9dea04af96699194f8	celestina/src/connectivity/pairing.rs
+16	3	9b1383df080d5cd1a7d4656ff254b2683ba19396db80b1ab87cc167ea3c61738	celestina/src/island/page_sheets.rs
+99	13	32bcb539bab74fa0ddfe3f25a60076dcef0fae8c42b24a1b05445ab874b2f6c9	celestina/src/island/tests/bluetooth_steps.rs
+9	4	9e173a3228231795ef842e3eea23b774532017a623528e2802a18603d66864cb	celestina/tests/connectivity_bus.rs
+81	0	c18a442fe1115adc54e3f879eabd0496c471fad4b447187c7c3ffd470afaafdc	docs/evidence/2026-12-31-bt-id-2.md
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BT-ID-2.numstat.tsv
+1	0	6bf9783ec203a98ec8f130b418d82adad2dd50d422e58d0cd3f509191b42d725	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	1	5e7b29e172cbe0ffc620409240448dea869ff92cba01234b80b99d7d5e776d21	docs/standards/traps.md

@@ -3704,10 +3704,11 @@ impl App {
         device: &celestina_shell::connectivity::BtAddress,
         answer: connectivity::PairingAnswer,
     ) -> Option<Vec<SurfaceId>> {
+        let request = self.asks.pairing_request(device)?;
         let cancelled = answer == connectivity::PairingAnswer::Cancel
             && self.connectivity.mark_pairing_cancelled(device);
         self.asks.answered(connectivity::AskAgent::Pairing, device);
-        self.send_pairing_answer(device, answer);
+        self.send_pairing_answer(device, request, answer);
         if cancelled {
             self.share_connectivity()
         } else {
@@ -3719,8 +3720,11 @@ impl App {
     /// output went): the agent gets a cancel, and the failure it ends in
     /// still shows its note, since no person cancelled.
     fn drop_pairing(&mut self, device: &celestina_shell::connectivity::BtAddress) {
+        let Some(request) = self.asks.pairing_request(device) else {
+            return;
+        };
         self.asks.answered(connectivity::AskAgent::Pairing, device);
-        self.send_pairing_answer(device, connectivity::PairingAnswer::Cancel);
+        self.send_pairing_answer(device, request, connectivity::PairingAnswer::Cancel);
     }
 
     /// The person's answer to an incoming file's ask (or the Island's refusal
@@ -3760,7 +3764,11 @@ impl App {
     fn apply_ask_reply(&mut self, reply: connectivity::asks::Reply) {
         use connectivity::asks::Reply;
         match reply {
-            Reply::Pairing { device, answer } => self.send_pairing_answer(&device, answer),
+            Reply::Pairing {
+                device,
+                request,
+                answer,
+            } => self.send_pairing_answer(&device, request, answer),
             Reply::Push { device, push } => self.answer_push(&device, push, false),
             Reply::CancelPair(device) => {
                 self.connectivity_request(celestina_shell::connectivity::Action::CancelPair(
@@ -3808,11 +3816,12 @@ impl App {
     fn send_pairing_answer(
         &self,
         device: &celestina_shell::connectivity::BtAddress,
+        request: u64,
         answer: connectivity::PairingAnswer,
     ) {
         match self.connectivity_handle.try_borrow() {
             Ok(handle) => match handle.as_ref() {
-                Some(handle) => handle.answer_pairing(device, answer),
+                Some(handle) => handle.answer_pairing(device, request, answer),
                 None => tracing::debug!("connectivity: no workers; the pairing answer is dropped"),
             },
             Err(_) => tracing::warn!("the connectivity slot is in use; the pairing answer is lost"),
@@ -7597,6 +7606,7 @@ mod tests {
         let ask = connectivity::PairingAsk::Confirm {
             device: device.clone(),
             passkey: 123_456,
+            request: 1,
         };
         slot.island.pairing_ask_at(&ask, now);
         slot.island.open_for_test(PageId::NETWORK, now);
@@ -7628,6 +7638,7 @@ mod tests {
             &connectivity::PairingAsk::Confirm {
                 device: device.clone(),
                 passkey: 123_456,
+                request: 1,
             },
             now,
         );
