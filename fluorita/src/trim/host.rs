@@ -156,7 +156,7 @@ impl Trims {
         let buffer = cx.buffer();
         h.picture = player
             .surface_mut()
-            .and_then(|(_, surface)| surface.frame(cx, buffer));
+            .and_then(|(_, surface)| surface.frame_fitted(cx, buffer));
     }
 
     pub fn is_empty(&self) -> bool {

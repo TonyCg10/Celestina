@@ -1,0 +1,27 @@
+# FLU-RUST-4 exact change inventory
+
+Base revision	36336ff82190dce0f2e86b71539cfb7963f2e3b9
+Pathspec	celestina/crates/celestina-video/src/player.rs
+Pathspec	celestina/crates/celestina-video/src/player/tests.rs
+Pathspec	docs/evidence/2026-12-31-flu-rust-4.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-4.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/stage.rs
+Pathspec	fluorita/src/trim/host.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+39	0	68b5001d8549f7fd583dd7ada64609159e518848c238a2fc1ff7dfc09bbc967a	celestina/crates/celestina-video/src/player.rs
+9	0	d60a711854e3d6a28d681c63883add705e7f1d75d36e6e99fb8da76dc524a0c8	celestina/crates/celestina-video/src/player/tests.rs
+41	0	2d3bc0e30a238155df90ddbf277d454971f40dca2017d686ee2fbaaa48f42def	docs/evidence/2026-12-31-flu-rust-4.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-RUST-4.numstat.tsv
+1	0	1e93dca3cf5d5af89572367adfb7e2500b552e5181ce0cbce3dab98eb489acf6	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	cf1091ef4b9f57c1495a623aa356d9980853489f1da878f32e0a99dbb024377f	docs/standards/traps.md
+10	0	eb3d81b010e0278fe67b92a6d161ae42a35551db5c46dbd0ba89a83b4b8a5a1c	fluorita/VALIDATION.md
+2	1	9f185b0bdd92f93dc6b8034312e36987af87dcef36e673e8796d9257ca621bb0	fluorita/src/app.rs
+6	4	a6179845d358e6c265bd4e5fe7e262f95c5a1524d733e3ab97f8ced58b85f764	fluorita/src/stage.rs
+1	1	9b36a15f256e19de15c61d831ac098f2ebf29e3e3946e4ce7f745fe3a0f08c44	fluorita/src/trim/host.rs

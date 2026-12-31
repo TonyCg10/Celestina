@@ -1177,10 +1177,12 @@ impl Stage {
         let decoded = own.and_then(|p| p.shown).map(|(handle, _)| handle);
         let sharp = frame.or(decoded);
         let base = poster.or(sharp)?;
-        let size = own
-            .and_then(|p| p.px)
-            .filter(|_| decoded.is_some())
-            .unwrap_or((base.size.0 as f32, base.size.1 as f32));
+        // A film's frame has the video's exact shape; its poster only nearly.
+        let px = |handle: ImageHandle| (handle.size.0 as f32, handle.size.1 as f32);
+        let size = frame
+            .map(px)
+            .or_else(|| own.and_then(|p| p.px).filter(|_| decoded.is_some()))
+            .unwrap_or_else(|| px(base));
         let view = Rect::whole(self.view);
         let fitted = if current {
             zoom.transform(self.view, size)

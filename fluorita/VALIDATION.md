@@ -553,3 +553,13 @@ separate corrective implementation unit.
 - **Pass condition:** no process with `--edit` is left
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-FLU-FILM-1 — A film shows whole
+
+- **Status:** pending
+- **Related implementation:** `FLU-RUST-4`
+- **Requires:** the installed Fluorita, a landscape and a portrait video
+- **Procedure:** open each, in a tall window and in a wide one; open the trim of one
+- **Pass condition:** the whole picture shows, centred, with no black band and no cut edge
+- **Result:** not run by hand
+- **Evidence:** —

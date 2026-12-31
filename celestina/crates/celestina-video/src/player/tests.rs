@@ -94,3 +94,12 @@ fn closing_drops_render_context_before_client() {
     );
     drop(client);
 }
+
+/// A target of the window's shape made libmpv bake bars into the picture,
+/// which the stage then cut in half.
+#[test]
+fn a_picture_takes_the_videos_shape_inside_its_room() {
+    assert_eq!(super::fitted((1920, 1080), (940, 1000)), (940, 529));
+    assert_eq!(super::fitted((1080, 1920), (940, 1000)), (563, 1000));
+    assert_eq!(super::fitted((640, 360), (1920, 1080)), (1920, 1080));
+}

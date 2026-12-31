@@ -261,6 +261,37 @@ impl Player {
         self.image
     }
 
+    /// [`Player::frame`] with the picture in the video's own shape, as large
+    /// as fits in `room`: libmpv draws no bars into it, so a caller may draw
+    /// it into a rectangle of that shape. `None` until the video's size is
+    /// known.
+    pub fn frame_fitted(&mut self, cx: &mut VideoCx<'_>, room: (u32, u32)) -> Option<ImageHandle> {
+        match self.display_size() {
+            Some(video) => self.frame(cx, fitted(video, room)),
+            None => {
+                // libmpv still gets its renders while it opens the file.
+                self.frame(cx, room);
+                None
+            }
+        }
+    }
+
+    /// The video's size as it is shown, turned if the file says so.
+    fn display_size(&self) -> Option<(u32, u32)> {
+        let mpv = self.mpv()?;
+        let read = |name| mpv.get_property::<i64>(name).ok();
+        let side = |name| {
+            read(name)
+                .and_then(|px| u32::try_from(px).ok())
+                .filter(|px| *px > 0)
+        };
+        let (w, h) = (side("dwidth")?, side("dheight")?);
+        match read("video-out-params/rotate") {
+            Some(90 | 270) => Some((h, w)),
+            _ => Some((w, h)),
+        }
+    }
+
     /// What happened since the last call, without waiting.
     pub fn events(&mut self) -> impl Iterator<Item = VideoEvent> {
         let mut out = Vec::new();
@@ -279,6 +310,14 @@ impl Player {
         }
         out.into_iter()
     }
+}
+
+/// The largest size of `video`'s shape inside `room`.
+fn fitted(video: (u32, u32), room: (u32, u32)) -> (u32, u32) {
+    let scale = (f64::from(room.0) / f64::from(video.0.max(1)))
+        .min(f64::from(room.1) / f64::from(video.1.max(1)));
+    let side = |px: u32| (f64::from(px) * scale).round().max(1.0) as u32;
+    (side(video.0), side(video.1))
 }
 
 /// libmpv and the GL objects wait in the graveyard for a frame.

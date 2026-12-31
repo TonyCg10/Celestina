@@ -1954,7 +1954,8 @@ impl App for Fluorita {
             ),
         };
         self.video_picture = match self.slot.surface_mut() {
-            Some((purpose, player)) => player.frame(cx, target(purpose)),
+            Some((purpose @ Purpose::Stage, player)) => player.frame_fitted(cx, target(purpose)),
+            Some((purpose @ Purpose::Glance, player)) => player.frame(cx, target(purpose)),
             None => None,
         };
     }

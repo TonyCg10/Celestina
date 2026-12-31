@@ -136,6 +136,8 @@ Keeping it small:
   Draw what touches a shape as part of its outline.
 - taffy panics when a node with absolutely placed children is left with none
   or is hidden. Renew the layout node.
+- libmpv bakes black bars into a render target of another shape than the
+  video. Ask for the video's shape (`frame_fitted`) to draw it into a fitted rect.
 - A body change behind a sheet's revision draws no frame unless the Island
   is marked stale. A probe that moves the pointer after a click hides this.
 - `Tree` slides lag one frame. Rows that follow a growing card use
