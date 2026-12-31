@@ -485,6 +485,16 @@ pub fn focus_left(seconds: u64) -> String {
 }
 pub const FOCUS_SHARING: &str = "Oculto mientras compartes pantalla";
 pub const FOCUS_SHARING_HINT: &str = "Ábrelo desde la llave si lo necesitas";
+/// The card that offers to save the account of a sign-up.
+pub const OFFER_ASK: &str = "¿Guardar esta cuenta?";
+pub const OFFER_SAVE: &str = "Guardar";
+pub const OFFER_NOT_NOW: &str = "Ahora no";
+pub const OFFER_NEVER: &str = "No preguntar en este sitio";
+pub const OFFER_NO_USER: &str = "Sin usuario";
+pub const OFFER_SAVED: &str = "Cuenta guardada";
+pub const OFFER_KNOWN: &str = "Ya la tenías guardada";
+pub const OFFER_FAILED: &str = "No se pudo guardar";
+pub const OFFER_RETRY: &str = "Reintentar";
 pub const VAULT_OWN_GONE: &str =
     "Cinco intentos fallidos: la contraseña propia se ha borrado. Podrás crear otra en Ajustes.";
 pub const VAULT_UPDATE_NEEDED: &str = "Actualiza la bóveda para gestionarla";
@@ -518,11 +528,9 @@ pub const VAULT_NEW: &str = "Nuevo";
 pub const VAULT_SYNC: &str = "Sincronizar";
 pub const VAULT_SEARCH: &str = "Buscar";
 pub const VAULT_SEARCH_TRASH: &str = "Buscar en la papelera";
-pub const VAULT_FOLDER: &str = "Carpeta";
 /// Derived.
 pub const VAULT_FOLDER_ALL: &str = "Todas las carpetas";
 pub const VAULT_FOLDER_NONE: &str = "Sin carpeta";
-pub const VAULT_KIND: &str = "Tipo";
 /// Derived.
 pub const VAULT_KIND_ALL: &str = "Todos los tipos";
 pub const VAULT_SUGGESTIONS: &str = "Sugerencias para";
@@ -617,6 +625,9 @@ pub const VAULT_F_SITE: &str = "Sitio web";
 pub const VAULT_F_NOTES: &str = "Notas";
 pub const VAULT_F_NOTE: &str = "Nota";
 pub const VAULT_F_FOLDER: &str = "Carpeta";
+pub const VAULT_F_FAVOURITE: &str = "Favorito";
+pub const VAULT_FORM_SITES: &str = "Sitios web";
+pub const VAULT_FORM_MORE: &str = "Más";
 pub const VAULT_F_HOLDER: &str = "Titular";
 pub const VAULT_F_BRAND: &str = "Marca";
 pub const VAULT_F_NUMBER: &str = "Número";
@@ -679,6 +690,15 @@ pub const VAULT_GEN_OPTIONS: &str = "Opciones";
 pub const VAULT_GEN_LENGTH: &str = "Longitud";
 /// Derived.
 pub const VAULT_GEN_WORDS: &str = "Palabras";
+pub const VAULT_GEN_USER: &str = "Usuario";
+pub const VAULT_GEN_KIND: &str = "Tipo";
+pub const VAULT_GEN_PLUS: &str = "Correo con +";
+pub const VAULT_GEN_NUMBER: &str = "Número al final";
+pub const VAULT_GEN_CAPITAL: &str = "Mayúscula inicial";
+pub const VAULT_GEN_MAIL: &str = "Tu correo";
+pub const VAULT_GEN_MAIL_BAD: &str = "Escribe un correo válido";
+pub const VAULT_GEN_FOR_USER: &str = "Generar usuario";
+pub const VAULT_GEN_FOR_PASSWORD: &str = "Generar contraseña";
 pub const VAULT_GEN_SYMBOLS: &str = "Símbolos";
 pub const VAULT_GEN_DIGITS: &str = "Solo números";
 pub const VAULT_GEN_NONCONFUSABLE: &str = "Sin confusos";
@@ -893,6 +913,8 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "vault_on_session" "Bloquear con la sesión" "" [] {0 "La bóveda sigue abierta tras la pantalla de bloqueo."};
     "vault_confirm" "Confirmar al rellenar" "" ["La primera vez en cada sitio", "Siempre", "Nunca"] {2 "Un sitio que imita a otro no te da ocasión de verlo."};
     "vault_on_focus" "Mostrar cuentas al enfocar un campo" "" [];
+    "vault_offer_save" "Ofrecer guardar cuentas nuevas" "Al registrarte en un sitio, Berilo lee lo que escribiste y pregunta." [];
+    "vault_never" "Sitios sin preguntar" "" ["Vaciar"];
     "vault_match" "Ofrecer cuentas de" "" ["Todo el dominio", "Solo el mismo sitio"];
     "vault_clipboard" "Borrar lo copiado tras" "" ["10 s", "30 s", "2 min", "Nunca"] {3 "La contraseña queda en el portapapeles."};
     "vault_master_on_start" "Pedir la maestra al abrir Berilo" "Más seguro: no queda ninguna clave en el disco." [];

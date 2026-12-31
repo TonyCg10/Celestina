@@ -27,7 +27,7 @@ mod drop_capsule;
 mod editor;
 pub(crate) mod field;
 mod field_states;
-pub use field_states::field_states;
+pub use field_states::with_field_states;
 pub(crate) mod label;
 /// The tests of the contract's `layout`, which need this crate's bench.
 #[cfg(test)]
@@ -45,8 +45,6 @@ mod spinner;
 mod switch;
 mod thumbnail;
 mod toggle;
-mod treemap;
-mod usage_list;
 
 pub use button::{
     button, button_with_icon, button_within, icon_button, tool_button, ButtonKind, CAPSULE_ICON,
@@ -61,11 +59,11 @@ pub use drop_capsule::drop_capsule;
 pub use editor::{
     editor_menu, editor_menu_picked, text_editor, EditorAction, EDITOR_ACTIONS, EDITOR_LINE_HEIGHT,
 };
-pub use field::{secret_text_field, secret_text_field_of, select, text_field};
+pub use field::{icon_field, secret_text_field, secret_text_field_of, select, text_field};
 pub use field::{secret_text_field_of_enabled, text_field_of};
 pub use label::{icon_labels, IconLabels, Label};
 pub use pointer_area::{pointer_area, ButtonMask, CursorShape, PointerSpec};
-pub use segmented::{segment_key, segmented, segmented_icons};
+pub use segmented::{segment_key, segmented, segmented_icons, segmented_tabs};
 pub use slider::{slider, slider_mute_key, SliderGlyph, SliderSpec};
 pub use spinner::{spinner, spinner_of};
 pub use switch::{icon_switch, tool_switch};
@@ -74,8 +72,6 @@ pub use toggle::{
     check_capsule, check_capsule_mark, icon_toggle, icon_toggle_glyph, icon_toggle_glyph_in,
     ToggleGlyph,
 };
-pub use treemap::{treemap, Tile, Tone};
-pub use usage_list::{usage_list, UsageRow};
 
 /// The slots of a control's gliding values that [`state_amounts`] takes; a
 /// control's own values start at [`SLOT_OWN`].

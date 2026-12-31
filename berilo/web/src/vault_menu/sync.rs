@@ -7,20 +7,16 @@ use celestina_app::{controls::ImageHandle, AppCx, Key, Rect, TickCx};
 use celestina_ui::{EditorId, FieldId, TextEditor};
 
 use berilo_vault_io::{
-    items::{Field, GenSpec},
+    items::Field,
     menu::{
         icons::{Icons, Picture},
-        FormField, FormShown, MenuClick, MenuShown, Page, RowShown, Text,
+        FormField, FormShown, GenMode, MenuClick, MenuShown, Page, RowShown, Text,
     },
 };
 
 use super::{
-    field_id, input_key, is_secret, k_vault_key, list, parts, State, LENGTH, NOTES, SEARCH,
+    field_id, generator, input_key, is_secret, k_vault_key, list, parts, State, MAIL, NOTES, SEARCH,
 };
-
-/// The lengths the model takes: characters, or words of a phrase.
-const CHARACTERS: std::ops::RangeInclusive<u8> = 8..=128;
-const WORDS: std::ops::RangeInclusive<u8> = 3..=12;
 
 /// Every input of the form: its field, what it holds and whether it is typed
 /// masked.
@@ -46,15 +42,15 @@ fn inputs(form: &FormShown) -> impl Iterator<Item = (FormField, &str, bool)> {
 
 /// The text each plain field of the screen holds.
 fn texts(shown: &MenuShown) -> Vec<(FieldId, String)> {
-    let length = |spec: GenSpec| (LENGTH, spec.len.to_string());
     match &shown.page {
         Page::List(list) => vec![(SEARCH, list.search.as_str().to_owned())],
         Page::Trash(trash) => vec![(SEARCH, trash.search.as_str().to_owned())],
-        Page::Generator(gen) => vec![length(gen.spec)],
+        Page::Generator(gen) if gen.mode == GenMode::UserPlus => {
+            vec![(MAIL, gen.mail.as_str().to_owned())]
+        }
         Page::Form(form) => inputs(form)
             .filter(|(field, _, secret)| !secret && *field != FormField::Field(Field::Notes))
             .map(|(field, value, _)| (field_id(field), value.to_owned()))
-            .chain([length(form.spec)])
             .collect(),
         _ => Vec::new(),
     }
@@ -126,12 +122,7 @@ impl State {
         let Some(shown) = &self.shown else {
             return;
         };
-        let typing = cx.focused();
         for (id, value) in texts(shown) {
-            // A length half typed is not the model's yet.
-            if id == LENGTH && typing == Some(Key::indexed("vm-input", LENGTH.0)) {
-                continue;
-            }
             if cx.field_text(id) != Some(value.as_str()) {
                 cx.set_field_text(id, &value);
             }
@@ -155,23 +146,24 @@ impl State {
         if id == SEARCH {
             return Some(MenuClick::Search(Text::new(text)));
         }
-        if id == LENGTH {
-            let words = match &shown.page {
-                Page::Generator(gen) => gen.spec.words,
-                Page::Form(form) => form.spec.words,
-                _ => return None,
-            };
-            let range = if words { WORDS } else { CHARACTERS };
-            let length = text.trim().parse::<u8>().ok()?;
-            return range
-                .contains(&length)
-                .then_some(MenuClick::GenLength(length));
+        if id == MAIL {
+            return Some(MenuClick::GenMail(Text::new(text)));
         }
         let Page::Form(form) = &shown.page else {
             return None;
         };
         let found = inputs(form).find(|(field, ..)| field_id(*field) == id);
         found.map(|(field, ..)| MenuClick::Input(field, Text::new(text)))
+    }
+
+    /// The slider keyed `key` asks for `level`, counted from the shortest.
+    pub fn slid(&self, key: Key, level: u8) -> Option<MenuClick> {
+        let Page::Generator(gen) = &self.shown.as_ref()?.page else {
+            return None;
+        };
+        let (low, high) = generator::lengths(gen.mode)?;
+        let length = low.saturating_add(level).min(high);
+        (key == generator::k_length()).then_some(MenuClick::GenLength(length))
     }
 
     /// What the masked field `key` now holds.
@@ -281,6 +273,10 @@ impl State {
             return false;
         }
         let key = cx.rect_of(k_vault_key());
+        // The layout is the last screen's until the next frame: its content
+        // must not measure this one's scroll.
+        let screen = self.shown.as_ref().map(|s| s.screen);
+        let laid = screen.is_some_and(|s| cx.rect_of(parts::k_content(s)).is_some());
         let body = cx.rect_of(parts::k_body()).map(|rect| rect.h);
         let mut changed = false;
         // A hidden key button keeps the last place.
@@ -292,7 +288,9 @@ impl State {
             self.body = body;
             changed = true;
         }
-        self.scroll.follow(parts::k_scroll(), cx);
+        if laid {
+            self.scroll.follow(parts::k_scroll(), cx);
+        }
         changed
     }
 }

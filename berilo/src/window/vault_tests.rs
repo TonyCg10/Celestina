@@ -9,7 +9,7 @@ use berilo_vault_io::{
     items::Field,
     menu::{FormField, MenuClick, Page, Screen, Slot},
 };
-use celestina_app::{App, TickCx, UiEvent};
+use celestina_app::{App, Key, TickCx, UiEvent};
 use celestina_ui::Interaction;
 use celestina_wayland::InputEvent as Window;
 
@@ -249,4 +249,19 @@ fn the_key_opens_the_menu_wherever_the_window_is() {
             );
         }
     }
+}
+
+/// The wheel over the card is the menu's and never the interface's; over
+/// anything else it goes on.
+#[test]
+fn the_wheel_over_the_menu_is_the_menus() {
+    let mut b = Bench::new();
+    b.open_menu(None);
+    b.main.draw(&b.browser);
+    let over = |b: &mut Bench, key: &str| {
+        let ev = UiEvent::Scroll(Key::named(key), 0.0, 40.0);
+        b.browser.vault_event(&ev, &mut b.main.cx())
+    };
+    assert!(over(&mut b, "vm-catcher"));
+    assert!(!over(&mut b, "tab-list"));
 }

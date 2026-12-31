@@ -442,6 +442,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing",
  "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -640,6 +641,7 @@ dependencies = [
  "berilo-prompts",
  "berilo-settings",
  "celestina-app",
+ "celestina-tokens",
  "rustix",
  "serde",
  "serde_json",

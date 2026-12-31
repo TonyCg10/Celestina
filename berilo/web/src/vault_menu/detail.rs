@@ -1,7 +1,9 @@
 //! One item on show: its values by section, `"Mostrar"` and `"Copiar"` on the secret ones, the star and the actions.
 
 use celestina_app::{
-    controls::{button, button_with_icon, ButtonKind},
+    controls::{
+        button, button_with_icon, icon_button, row, tool_button, ButtonKind, Label, RowState,
+    },
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -33,27 +35,33 @@ fn k_uri(i: usize) -> Key {
 
 pub(super) fn bindings(detail: &DetailShown, out: &mut Vec<(Key, MenuClick)>) {
     out.push((Key::named("vm-star"), MenuClick::ToggleFavorite));
-    out.push((Key::named("vm-trash"), MenuClick::Trash));
-    out.push((Key::named("vm-edit"), MenuClick::Edit));
-    out.push((
-        Key::named("vm-fill-item"),
-        MenuClick::Fill(detail.id.clone()),
-    ));
-    if detail.code_fill {
+    if detail.confirm.is_some() {
+        out.push((Key::named("vm-confirm"), MenuClick::Confirm));
+        out.push((Key::named("vm-cancel-confirm"), MenuClick::CancelConfirm));
+    } else {
+        out.push((Key::named("vm-trash"), MenuClick::Trash));
+        out.push((Key::named("vm-edit"), MenuClick::Edit));
+        if detail.fillable {
+            let click = MenuClick::Fill(detail.id.clone());
+            out.push((Key::named("vm-fill-item"), click));
+        }
+    }
+    let coded = |field: &FieldShown| field.slot == Slot::Field(Field::Totp);
+    if detail.code_fill && detail.fields.iter().any(coded) {
         let click = MenuClick::FillCode(detail.id.clone());
         out.push((Key::named("vm-fill-code"), click));
     }
-    out.push((Key::named("vm-confirm"), MenuClick::Confirm));
-    out.push((Key::named("vm-cancel-confirm"), MenuClick::CancelConfirm));
     for (i, field) in slots(detail) {
         let slot = field.slot;
-        // A value on show is hidden by the same button.
-        let click = if field.value.is_some() {
-            MenuClick::Hide(slot)
-        } else {
-            MenuClick::Reveal(slot)
-        };
-        out.push((k_reveal(i), click));
+        if field.secret {
+            // A value on show is hidden by the same button.
+            let click = if field.value.is_some() {
+                MenuClick::Hide(slot)
+            } else {
+                MenuClick::Reveal(slot)
+            };
+            out.push((k_reveal(i), click));
+        }
         out.push((k_copy(i), MenuClick::CopyValue(slot)));
     }
     for i in 0..detail.uris.len() {
@@ -137,11 +145,9 @@ fn value_row(key: Key, label: &str, value: &str, buttons: Vec<View>, cx: &ViewCx
             .min_width(0.0),
         );
     words.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-    centred(view::row(key))
-        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs)
-        .gap(cx.theme.spacing.xs)
-        .child(words)
-        .children(buttons)
+    let buttons = buttons.into_iter().map(|button| button.shrink(0.0));
+    let children = std::iter::once(words).chain(buttons).collect();
+    row(key, children, RowState::Static, cx).padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs)
 }
 
 fn field_row(
@@ -173,24 +179,21 @@ fn field_row(
         } else {
             ("eye", copy::VAULT_SHOW)
         };
-        buttons.push(parts::small_button(k_reveal(i), icon, name, true, cx));
+        buttons.push(icon_button(k_reveal(i), icon, Label::new(name), true, cx));
     }
     if shown.slot == Slot::Field(Field::Totp) && detail.code_fill {
-        buttons.push(
-            button(
-                Key::named("vm-fill-code"),
-                copy::VAULT_FILL_CODE,
-                ButtonKind::Normal,
-                true,
-                cx,
-            )
-            .height(crate::kit::BUTTON),
-        );
+        buttons.push(button(
+            Key::named("vm-fill-code"),
+            copy::VAULT_FILL_CODE,
+            ButtonKind::Normal,
+            true,
+            cx,
+        ));
     }
-    buttons.push(parts::small_button(
+    buttons.push(icon_button(
         k_copy(i),
         "copy",
-        copy::VAULT_COPY,
+        Label::new(copy::VAULT_COPY),
         true,
         cx,
     ));
@@ -238,10 +241,11 @@ fn identity(detail: &DetailShown, writable: bool, cx: &ViewCx<'_>) -> View {
         .gap(cx.theme.spacing.sm)
         .child(parts::icon_box(Key::named("vm-item-icon"), detail.kind))
         .child(words)
-        .child(parts::small_button(
+        .child(tool_button(
             Key::named("vm-star"),
             star,
-            label,
+            Label::new(label),
+            true,
             writable,
             cx,
         ));
@@ -254,8 +258,7 @@ fn sections(detail: &DetailShown, cx: &ViewCx<'_>) -> Vec<View> {
         if rows.is_empty() {
             return;
         }
-        out.push(parts::section(key, title, None, cx));
-        out.push(parts::card(&format!("{key}-card"), rows, cx));
+        out.push(parts::section(key, title, None, rows, cx));
     };
     let pick = |keep: &dyn Fn(&FieldShown) -> bool| -> Vec<View> {
         slots(detail)
@@ -277,7 +280,8 @@ fn sections(detail: &DetailShown, cx: &ViewCx<'_>) -> Vec<View> {
         .iter()
         .enumerate()
         .map(|(i, uri)| {
-            let copy_uri = parts::small_button(k_uri(i), "copy", copy::VAULT_COPY, true, cx);
+            let label = Label::new(copy::VAULT_COPY);
+            let copy_uri = icon_button(k_uri(i), "copy", label, true, cx);
             value_row(
                 Key::indexed("vm-uri", i as u64),
                 copy::VAULT_F_SITE,
@@ -297,20 +301,24 @@ fn sections(detail: &DetailShown, cx: &ViewCx<'_>) -> Vec<View> {
         .collect();
     let edited = copy::vault_edited(&detail.edited);
     if !edited.is_empty() || !old.is_empty() {
+        let mut rows = Vec::new();
+        if !edited.is_empty() {
+            let line = parts::note("vm-edited", &edited, Role::TextFaint, cx);
+            rows.push(parts::inset(Key::named("vm-edited-row"), line, cx));
+        }
+        if !old.is_empty() {
+            let title = copy::vault_history(old.len());
+            let line = parts::note("vm-old-title", &title, Role::TextFaint, cx);
+            rows.push(parts::inset(Key::named("vm-old-row"), line, cx));
+            rows.extend(old);
+        }
         out.push(parts::section(
             "vm-history",
             copy::VAULT_SECTION_HISTORY,
             None,
+            rows,
             cx,
         ));
-        if !edited.is_empty() {
-            out.push(parts::note("vm-edited", &edited, Role::TextFaint, cx));
-        }
-        if !old.is_empty() {
-            let title = copy::vault_history(old.len());
-            out.push(parts::note("vm-old-title", &title, Role::TextFaint, cx));
-            out.push(parts::card("vm-history-card", old, cx));
-        }
     }
     out
 }
@@ -318,10 +326,11 @@ fn sections(detail: &DetailShown, cx: &ViewCx<'_>) -> Vec<View> {
 fn actions(detail: &DetailShown, shown: &MenuShown, cx: &ViewCx<'_>) -> View {
     let mut row = centred(view::row(Key::named("vm-actions")))
         .gap(cx.theme.spacing.sm)
-        .child(parts::small_button(
+        .child(tool_button(
             Key::named("vm-trash"),
             "user-trash",
-            copy::VAULT_TO_TRASH,
+            Label::new(copy::VAULT_TO_TRASH),
+            true,
             shown.writable,
             cx,
         ))
@@ -356,7 +365,7 @@ pub(super) fn page(
         parts::head(true, title_of(detail.kind), Vec::new(), cx),
         identity(detail, shown.writable, cx),
     ];
-    out.extend(detail.confirm.as_ref().map(|line| parts::confirm(line, cx)));
+    out.extend(parts::notice(shown, cx));
     let mut body = parts::warnings(shown, cx);
     body.extend(sections(detail, cx));
     if detail.kind == ItemKind::Login {
@@ -364,8 +373,12 @@ pub(super) fn page(
             body.push(parts::note("vm-refusal", refusal, Role::TextFaint, cx));
         }
     }
-    out.push(parts::body(state, body, cx));
-    out.push(parts::line("vm-rule"));
-    out.push(actions(detail, shown, cx));
+    out.push(parts::body(state, shown.screen, body, cx));
+    // The question a fill asks takes the actions' place, so that a short
+    // window still shows values.
+    out.push(match &detail.confirm {
+        Some(line) => parts::confirm(line, cx),
+        None => actions(detail, shown, cx),
+    });
     out
 }

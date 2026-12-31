@@ -8,7 +8,7 @@
 //! into what to do next by the methods here, so they are tested without a
 //! surface.
 
-use celestina_app::controls::field_states;
+use celestina_app::controls::with_field_states;
 use celestina_app::controls::{button, ButtonKind};
 use celestina_paint::{Role, Weight};
 use celestina_settings::shell_file::Location;
@@ -257,35 +257,34 @@ pub fn view(cx: &PageCx<'_>, picker: &PlacePicker) -> View {
             true,
             cx.controls,
         ));
-    let field = centred(view::row(Key::named("place-field-pill")))
+    let pill = centred(view::row(Key::named("place-field-pill")))
         .height(FIELD_H)
         .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.sm)
         .radius(theme.radius_md)
-        .fill(Role::ControlFill)
-        .children(field_states(
-            Key::named("place-field-pill"),
-            (
-                cx.controls.lit(field_key()).hovered,
-                cx.controls.lit(field_key()).focused,
-                false,
-            ),
-            theme.radius_md,
-            cx.controls,
-        ))
-        .child(
-            view::icon(Key::named("place-search-icon"), "search", SEARCH_ICON).tint(Role::TextLo),
+        .fill(Role::ControlFill);
+    let field = with_field_states(
+        pill,
+        Key::named("place-field-pill"),
+        (
+            cx.controls.lit(field_key()).hovered,
+            cx.controls.lit(field_key()).focused,
+            false,
+        ),
+        theme.radius_md,
+        cx.controls,
+    )
+    .child(view::icon(Key::named("place-search-icon"), "search", SEARCH_ICON).tint(Role::TextLo))
+    .child(
+        view::field(
+            field_key(),
+            FIELD,
+            copy::PLACE_PLACEHOLDER,
+            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
         )
-        .child(
-            view::field(
-                field_key(),
-                FIELD,
-                copy::PLACE_PLACEHOLDER,
-                text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
-            )
-            .grow()
-            .stretched(),
-        );
+        .grow()
+        .stretched(),
+    );
     let footer = centred(view::row(Key::named("place-footer")))
         .height(control::CAPSULE_BUTTON_HEIGHT)
         .gap(theme.spacing.sm)

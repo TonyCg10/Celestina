@@ -55,6 +55,8 @@ icons=(
     circle:circle rotate-cw:rotate-cw square:square
     # Turmalina's device kinds (2026-12).
     headphones:headphones keyboard:keyboard mouse:mouse
+    # Berilo's generate button (2026-12).
+    wand-sparkles:wand-sparkles
 )
 
 for mapping in "${icons[@]}"; do

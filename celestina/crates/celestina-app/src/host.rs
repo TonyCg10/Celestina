@@ -11,7 +11,9 @@
 //! goes to [`App::close_requested`] and the window's state sets
 //! [`ViewCx::activated`]. A menu an app opens ([`AppCx::open_menu`]) is a
 //! popup of the window drawn with the window's painter; its choice reaches
-//! [`App::menu_picked`] when the window gets its `PopupClosed`. The input method is on while a text field has the
+//! [`App::menu_picked`] when the window gets its `PopupClosed`. A floating
+//! panel (`View::own_surface`) is a popup too, painted from the window's own
+//! tree (`panels.rs`). The input method is on while a text field has the
 //! focus, and the pointer is a text cursor over a text or password field.
 //!
 //! While the app shows a dialog ([`App::modal`]) the host keeps two layers:
@@ -62,9 +64,9 @@ use celestina_ui::{
 };
 use celestina_wayland::{
     CursorShape, DragActions, FrameCx, GlassRect, InputEvent, KeyboardInteractivity,
-    Layer as ShellLayer, LayerSpec as ShellLayerSpec, Margin, OutputEvent, OutputId, Placement,
-    PopupId, PopupShell, RuntimeCtl, RuntimeError, Sender as LoopSender, Shell, SurfaceCtl,
-    SurfaceId, WindowSpec,
+    Layer as ShellLayer, LayerSpec as ShellLayerSpec, Margin, OutputEvent, OutputId, PanelFrame,
+    Placement, PopupId, PopupShell, RuntimeCtl, RuntimeError, Sender as LoopSender, Shell,
+    SurfaceCtl, SurfaceId, WindowSpec,
 };
 
 use crate::app::{
@@ -406,6 +408,12 @@ impl Effects for Watched<'_> {
     fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
         self.inner.move_popup(id, placement, size);
     }
+    fn open_panel(&mut self, rect: Rect) -> Option<PopupId> {
+        self.inner.open_panel(rect)
+    }
+    fn move_panel(&mut self, id: PopupId, rect: Rect) {
+        self.inner.move_panel(id, rect);
+    }
     fn redraw_popup(&mut self, id: PopupId) {
         self.inner.redraw_popup(id);
     }
@@ -629,6 +637,8 @@ pub(crate) struct Host<A: App> {
     notice: Option<NoticeLayer>,
     /// The label of the icon control under the pointer or the focus.
     labels: Labels,
+    /// The popups of its floating panels.
+    panels: panels::Panels,
     /// The pointer's scrolls, for the scroll areas' glides.
     scroll_input: ScrollInput,
     /// The input being handled is a key: a menu it opens starts with an item
@@ -712,6 +722,7 @@ impl<A: App> Host<A> {
             menu: None,
             notice: None,
             labels: Labels::default(),
+            panels: panels::Panels::default(),
             scroll_input: ScrollInput::default(),
             keyboard: false,
             area: area::AreaState::default(),
@@ -886,6 +897,7 @@ impl<A: App> Host<A> {
         self.labels.hide(now, ops);
         self.dismiss_menu(true, ops);
         self.menu = None;
+        self.panels.clear();
         ops.destroy(id);
         self.window = None;
         self.surface_gone(id, ops);
@@ -1307,6 +1319,7 @@ impl<A: App> Host<A> {
         let again = self.prepare(size, 1.0, now, fx, |tree| {
             tree.layout_measured(size, &mut measure);
         });
+        self.sync_panels(now, fx);
         self.update_label(now, fx, &mut measure);
         again
     }
@@ -1699,7 +1712,9 @@ impl<A: App> Host<A> {
                 self.settle(fx);
             }
             InputEvent::PopupClosed { id, .. } => {
-                if !self.labels.closed(id) {
+                if self.panels.closed(id) {
+                    fx.redraw();
+                } else if !self.labels.closed(id) {
                     self.menu_closed(id, fx);
                 }
             }
@@ -2774,6 +2789,7 @@ impl<A: App> Host<A> {
         let again = self.prepare(size, dpr, now, &mut cx.ctl, |tree| {
             tree.layout(size, painter.text(), dpr);
         });
+        self.sync_panels(now, &mut cx.ctl);
         self.update_label(now, &mut cx.ctl, |text, style, max_width| {
             painter.text().measure(text, style, max_width, dpr)
         });
@@ -2876,6 +2892,13 @@ impl<A: App> Shell for Host<A> {
         }
     }
 
+    fn panel_frame(&mut self, panel: PanelFrame, cx: &mut FrameCx<'_>) {
+        match self.second_window_at(panel.parent) {
+            Some(at) => self.in_window(at, |host| host.paint_panel(panel, cx)),
+            None => self.paint_panel(panel, cx),
+        }
+    }
+
     fn input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>) {
         let (surface, now) = (ctl.id(), Instant::now());
         let mut fx = Watched {
@@ -2951,6 +2974,7 @@ fn is_modifier(keysym: u32) -> bool {
 
 mod area;
 mod chooser;
+mod panels;
 mod windows;
 
 /// Linux `BTN_SIDE` and `BTN_BACK` go back; `BTN_EXTRA` and `BTN_FORWARD`
@@ -2965,6 +2989,8 @@ fn nav_button(button: u32) -> Option<bool> {
 
 #[cfg(test)]
 mod area_tests;
+#[cfg(test)]
+mod panel_tests;
 #[cfg(test)]
 mod tests;
 

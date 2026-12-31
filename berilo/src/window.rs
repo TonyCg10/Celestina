@@ -82,6 +82,9 @@ mod page_menu;
 mod page_read;
 mod panes;
 mod profiles;
+mod save_offer;
+#[cfg(test)]
+mod save_offer_tests;
 mod settings_flow;
 mod tab_preview;
 #[cfg(test)]
@@ -130,7 +133,7 @@ pub enum Message {
     /// The vault's worker answered.
     Vault(crate::vault::control::Done),
     /// The first-fill record, read at start.
-    VaultSeen(crate::vault::fill::Seen),
+    VaultSeen(crate::vault::fill::Seen, crate::vault::save_offer::Never),
     /// logind: the session locked or the machine goes to sleep.
     VaultLock(crate::vault::lock::Signal),
     /// Another launch handed this address over (empty: just show the window).
@@ -1001,6 +1004,7 @@ impl<E: Host> Browser<E> {
         }
         for event in events {
             self.focus_list_heard(&event);
+            self.offer_heard(&event);
             self.viewer_page_left(&event);
             match event {
                 EngineEvent::Frame { view, .. } => redraw |= visible.contains(&view),
@@ -1176,6 +1180,7 @@ impl<E: Host> Browser<E> {
     /// survive for the next start.
     fn engine_stopped(&mut self) {
         self.stopped = true;
+        self.settle_offers();
         self.clear_previews();
         self.keep_session = false;
         self.drop_vault_panel();
@@ -1298,6 +1303,14 @@ impl<E: Host> Browser<E> {
                 }
                 Task::FieldGone { view, frame } => self.focus_field_gone(view, &frame),
                 Task::Viewer { view, frame, state } => self.viewer_heard(view, frame, state),
+                Task::Signup {
+                    view,
+                    frame,
+                    origin,
+                    user,
+                    password,
+                } => self.signed_up(view, &frame, &origin, &user, &password),
+                Task::SignupGone { view, frame } => self.signup_gone(view, &frame),
             }
         }
         effects
@@ -2245,6 +2258,7 @@ impl<E: Host> Browser<E> {
             Some(drawn) => area
                 .children(drawn.ui.web.hover.views(active, cx.theme))
                 .children(drawn.ui.web.drag.view_over(active))
+                .children(self.offer_card(cx.window, cx))
                 .children(self.focus_card(cx.window, cx)),
             None => area,
         }
@@ -2689,7 +2703,11 @@ impl<E: Host + 'static> Browser<E> {
                 self.vault_outs(outs);
                 self.flush_vault(cx);
             }
-            Message::VaultSeen(seen) => self.vault.set_seen(seen, crate::vault::worker::today()),
+            Message::VaultSeen(seen, never) => {
+                self.vault.set_seen(seen, crate::vault::worker::today());
+                self.vault.set_never(never);
+                self.show_never();
+            }
             Message::VaultLock(signal) => {
                 let tasks = self.guard.share_stop_all();
                 let effects = self.run_tasks(tasks);
@@ -2806,6 +2824,7 @@ impl<E: Host + 'static> Browser<E> {
         if self.page_files(&ev, cx)
             || self.glance_event(&ev, cx)
             || self.focus_list_event(&ev, cx)
+            || self.offer_event(&ev, cx)
             || self.vault_event(&ev, cx)
         {
             return;
@@ -2852,6 +2871,7 @@ impl<E: Host + 'static> Browser<E> {
         self.ui.follow_settings(cx);
         self.preview_tick(cx);
         self.focus_list_tick(cx);
+        self.offer_tick(cx);
         self.vault_tick(cx);
         if self.ui.follow_list(&self.profile, cx) {
             cx.redraw();

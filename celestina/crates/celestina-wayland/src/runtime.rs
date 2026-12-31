@@ -48,8 +48,8 @@ use crate::{
     input::{CursorShape, InputEvent, KeyboardFocus, Modifiers, SeatRequest, SeatRequests},
     metrics::{self, Metrics},
     popup::{
-        CloseReason, GrabSerial, Placement, PopupAction, PopupEntry, PopupGrab, PopupId,
-        PopupQueue, WmBase,
+        panel_placement, CloseReason, GrabSerial, Placement, PopupAction, PopupEntry, PopupGrab,
+        PopupId, PopupOwner, PopupQueue, WmBase,
     },
     subsurface::{GlassEnv, GlassRect},
     surface::{NoEvents, OutputRef, Protocols, Role, Surface},
@@ -213,6 +213,22 @@ pub trait Shell: 'static {
     fn input(&mut self, ev: InputEvent, ctl: &mut SurfaceCtl<'_>);
     /// A message a worker sent through the [`Sender`].
     fn message(&mut self, msg: Self::Message, ctl: &mut RuntimeCtl<'_>);
+    /// Called once per paced frame of a panel
+    /// ([`SurfaceCtl::open_panel`]); `cx` is the panel's own surface. A
+    /// panel's input never comes here: it reaches [`Shell::input`] as its
+    /// parent's.
+    fn panel_frame(&mut self, _panel: PanelFrame, _cx: &mut FrameCx<'_>) {}
+}
+
+/// The panel a frame is for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PanelFrame {
+    pub id: PopupId,
+    /// The surface it is a panel of.
+    pub parent: SurfaceId,
+    /// Its top left corner in logical px of the parent, as the compositor
+    /// put it.
+    pub origin: (f32, f32),
 }
 
 /// An `xdg_popup` child of a surface, with its own EGL window, fractional
@@ -596,7 +612,7 @@ impl SurfaceCtl<'_> {
     /// Opens an `xdg_popup` of this surface at `placement` (logical px of
     /// this surface), grabbing with the serial of the most recent pointer
     /// or key press. Applied right after the current shell call returns;
-    /// one popup per parent (an open one is closed first); a popup may
+    /// one popup per parent beside its panels (an open one is closed first); a popup may
     /// open its own (nested menus). However it ends, the parent gets
     /// `InputEvent::PopupClosed` with the reason. A layer surface, a window
     /// or a popup may parent one; a popup may leave its window's edge.
@@ -606,8 +622,9 @@ impl SurfaceCtl<'_> {
         size: (f32, f32),
         shell: Box<dyn PopupShell>,
     ) -> PopupId {
+        let owner = PopupOwner::Shell(shell);
         self.popups
-            .open(self.surface.id, placement, size, shell, PopupGrab::Grab)
+            .open(self.surface.id, placement, size, owner, PopupGrab::Grab)
     }
 
     /// Opens an `xdg_popup` of this surface as [`SurfaceCtl::open_popup`]
@@ -620,8 +637,33 @@ impl SurfaceCtl<'_> {
         size: (f32, f32),
         shell: Box<dyn PopupShell>,
     ) -> PopupId {
+        let owner = PopupOwner::Shell(shell);
         self.popups
-            .open(self.surface.id, placement, size, shell, PopupGrab::None)
+            .open(self.surface.id, placement, size, owner, PopupGrab::None)
+    }
+
+    /// Opens a panel over `rect` (logical px of this surface): an
+    /// `xdg_popup` this surface's own shell draws, in [`Shell::panel_frame`],
+    /// and whose pointer events reach [`Shell::input`] as this surface's, in
+    /// its coordinates. It takes no grab, so the keys stay here, and the
+    /// compositor does not move it to fit the output. It closes no other
+    /// popup and none closes it; a popup opened later is above it. Its input
+    /// region starts empty. [`SurfaceCtl::move_panel`],
+    /// [`SurfaceCtl::redraw_popup`] and [`SurfaceCtl::close_popup`] act on it.
+    pub fn open_panel(&mut self, rect: Rect) -> PopupId {
+        self.popups.open(
+            self.surface.id,
+            panel_placement(rect),
+            (rect.w, rect.h),
+            PopupOwner::Parent,
+            PopupGrab::None,
+        )
+    }
+
+    /// Moves the panel `id` over `rect`, as [`SurfaceCtl::move_popup`] does.
+    pub fn move_panel(&mut self, id: PopupId, rect: Rect) {
+        self.popups
+            .move_to(id, panel_placement(rect), (rect.w, rect.h));
     }
 
     /// Moves popup `id` of this surface to `placement` at `size`
@@ -1152,6 +1194,9 @@ impl<S: Shell> Core<S> {
             if !popup.grabs {
                 targets.passive(popup.id);
             }
+            if popup.owner.is_panel() {
+                targets.panel(popup.id);
+            }
         }
         targets
     }
@@ -1535,12 +1580,23 @@ impl<S: Shell> Runtime<S> {
             ..
         } = core;
         let signal: &LoopSignal = signal;
-        let mut shell_frame = |cx: &mut FrameCx<'_>| shell.frame(cx);
+        let panel = match target {
+            Target::Popup(idx) => Some(popups[idx].panel()),
+            Target::Layer(_) => None,
+        };
+        let mut shell_frame = |cx: &mut FrameCx<'_>| match panel {
+            Some(panel) => shell.panel_frame(panel, cx),
+            None => shell.frame(cx),
+        };
         let (surface, sink) = match target {
             Target::Layer(idx) => (&mut surfaces[idx], Sink::Shell(&mut shell_frame)),
             Target::Popup(idx) => {
-                let PopupEntry { surface, shell, .. } = &mut popups[idx];
-                (surface, Sink::Popup(shell.as_mut()))
+                let PopupEntry { surface, owner, .. } = &mut popups[idx];
+                let sink = match owner {
+                    PopupOwner::Shell(own) => Sink::Popup(own.as_mut()),
+                    PopupOwner::Parent => Sink::Shell(&mut shell_frame),
+                };
+                (surface, sink)
             }
         };
         let Some(window) = surface.egl_window() else {
@@ -1642,7 +1698,11 @@ impl<S: Shell> Runtime<S> {
 
     fn deliver_to_popup(&mut self, idx: usize, ev: InputEvent) {
         let core = &mut self.core;
-        let PopupEntry { surface, shell, .. } = &mut core.popups[idx];
+        let panel = core.popups[idx].panel();
+        let PopupEntry { surface, owner, .. } = &mut core.popups[idx];
+        let PopupOwner::Shell(shell) = owner else {
+            return self.deliver(panel.parent, ev.moved(panel.origin));
+        };
         let mut ctl = SurfaceCtl {
             surface,
             popups: &mut core.popup_queue,
@@ -1766,6 +1826,8 @@ struct PopupRow {
     /// Opened without a grab ([`SurfaceCtl::open_passive_popup`]): it
     /// never takes the keys.
     passive: bool,
+    /// Drawn by its parent's shell ([`SurfaceCtl::open_panel`]).
+    panel: bool,
 }
 
 /// One step of a removal plan.
@@ -1874,6 +1936,7 @@ impl Targets {
             surface,
             parent,
             passive: false,
+            panel: false,
         });
     }
 
@@ -1882,6 +1945,22 @@ impl Targets {
         if let Some(row) = self.popups.iter_mut().find(|row| row.id == id) {
             row.passive = true;
         }
+    }
+
+    /// Marks popup `id` as a panel.
+    pub(crate) fn panel(&mut self, id: PopupId) {
+        if let Some(row) = self.popups.iter_mut().find(|row| row.id == id) {
+            row.panel = true;
+        }
+    }
+
+    /// The popup of `parent` that closes for a new one: a menu or a label
+    /// replaces the other, a panel (`panel`) replaces nothing and stays.
+    pub(crate) fn replaced_by(&self, parent: SurfaceId, panel: bool) -> Option<PopupId> {
+        self.popups
+            .iter()
+            .find(|row| !panel && !row.panel && row.parent == parent)
+            .map(|row| row.id)
     }
 
     /// The destroy order of layer surface or window `surface`: every popup
@@ -2096,6 +2175,26 @@ mod tests {
         targets.window(SurfaceId(2));
         targets.popup(PopupId(2), SurfaceId(11), SurfaceId(2));
         assert_eq!(targets.key_target(SurfaceId(2)), Some(PopupId(2)));
+    }
+
+    #[test]
+    fn a_label_does_not_replace_a_panel() {
+        let mut targets = Targets::default();
+        targets.window(SurfaceId(1));
+        targets.popup(PopupId(1), SurfaceId(10), SurfaceId(1));
+        targets.passive(PopupId(1));
+        targets.panel(PopupId(1));
+        // A label or a menu opens over the panel, which stays; a second
+        // panel closes nothing either.
+        assert_eq!(targets.replaced_by(SurfaceId(1), false), None);
+        targets.popup(PopupId(2), SurfaceId(11), SurfaceId(1));
+        assert_eq!(targets.replaced_by(SurfaceId(1), true), None);
+        // A menu still replaces the label.
+        assert_eq!(targets.replaced_by(SurfaceId(1), false), Some(PopupId(2)));
+        // The keys of the menu are its own; without it they are the window's.
+        assert_eq!(targets.key_target(SurfaceId(1)), Some(PopupId(2)));
+        targets.passive(PopupId(2));
+        assert_eq!(targets.key_target(SurfaceId(1)), None);
     }
 
     #[test]

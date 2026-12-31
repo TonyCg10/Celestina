@@ -30,6 +30,7 @@ mod input;
 mod key;
 mod layout;
 mod outside;
+mod own_surface;
 mod paint;
 mod pointer;
 mod reconcile;
@@ -60,6 +61,7 @@ pub use highlight::{focus_ring, Highlight, Plate, FOCUS_WIDTH};
 pub use input::{Interaction, KeyMods, ListKey, UiEvent, BTN_LEFT};
 pub use key::Key;
 pub use outside::OutsideClick;
+pub use own_surface::OwnSurface;
 pub use paint::blur_reach;
 pub use pointer::{
     ButtonMask, ClickPair, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,

@@ -1,7 +1,7 @@
 //! The menu's list: search, the folder and type filters, the frame's suggestions, favourites and everything else.
 
 use celestina_app::{
-    controls::{button, button_with_icon, select, text_field, ButtonKind},
+    controls::{button, button_with_icon, icon_button, icon_field, select, ButtonKind, Label},
     Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
@@ -10,7 +10,7 @@ use celestina_ui::{view, View};
 use berilo_copy as copy;
 use berilo_vault_io::{
     items::ItemKind,
-    menu::{ListShown, MenuClick, MenuShown, RowShown},
+    menu::{ListShown, MenuClick, MenuShown, RowShown, Tab},
 };
 
 use super::{parts, Pick, State, SEARCH};
@@ -35,16 +35,31 @@ fn k_fill(i: usize) -> Key {
     Key::indexed("vm-fill", i as u64)
 }
 
-pub(super) fn bindings(list: &ListShown, out: &mut Vec<(Key, MenuClick)>) {
-    out.push((Key::named("vm-confirm"), MenuClick::Confirm));
-    out.push((Key::named("vm-cancel-confirm"), MenuClick::CancelConfirm));
-    out.push((Key::named("vm-new-empty"), MenuClick::New));
+pub(super) fn bindings(list: &ListShown, shown: &MenuShown, out: &mut Vec<(Key, MenuClick)>) {
+    out.push((Key::named("vm-new"), MenuClick::New));
+    out.push((Key::named("vm-sync"), MenuClick::Sync));
+    out.push((Key::named("vm-lock"), MenuClick::Lock));
+    if list.confirm.is_some() {
+        out.push((Key::named("vm-confirm"), MenuClick::Confirm));
+        out.push((Key::named("vm-cancel-confirm"), MenuClick::CancelConfirm));
+    }
+    if offers_new(list, shown) {
+        out.push((Key::named("vm-new-empty"), MenuClick::New));
+    }
+    let suggested = list.suggestions.len();
     for (i, row) in rows(list) {
         let id = row.id.clone();
         out.push((k_open(i), MenuClick::Open(id.clone())));
         out.push((k_copy(i), MenuClick::Copy(id.clone())));
-        out.push((k_fill(i), MenuClick::Fill(id)));
+        if i < suggested && row.fillable {
+            out.push((k_fill(i), MenuClick::Fill(id)));
+        }
     }
+}
+
+/// An empty list offers to make its first item.
+fn offers_new(list: &ListShown, shown: &MenuShown) -> bool {
+    list.all.is_empty() && !shown.busy && shown.writable
 }
 
 /// The line under a row's name.
@@ -68,22 +83,25 @@ fn row(
 ) -> View {
     let mut actions = Vec::new();
     if fill && shown.fillable {
-        actions.push(
-            button(k_fill(i), copy::VAULT_FILL, ButtonKind::Normal, true, cx)
-                .height(crate::kit::BUTTON),
-        );
+        actions.push(button(
+            k_fill(i),
+            copy::VAULT_FILL,
+            ButtonKind::Normal,
+            true,
+            cx,
+        ));
     }
-    actions.push(parts::small_button(
+    actions.push(icon_button(
         k_copy(i),
         "copy",
-        copy::VAULT_COPY,
+        Label::new(copy::VAULT_COPY),
         true,
         cx,
     ));
-    actions.push(parts::small_button(
+    actions.push(icon_button(
         k_open(i),
         "chevron-right",
-        copy::VAULT_OPEN,
+        Label::new(copy::VAULT_OPEN),
         managed,
         cx,
     ));
@@ -100,11 +118,11 @@ fn row(
 
 fn filters(list: &ListShown, cx: &ViewCx<'_>) -> View {
     let folder = match &list.folder {
-        None => copy::VAULT_FOLDER,
+        None => copy::VAULT_FOLDER_ALL,
         Some(None) => copy::VAULT_FOLDER_NONE,
         Some(Some(name)) => name.as_str(),
     };
-    let kind = list.kind.map_or(copy::VAULT_KIND, parts::kind_name);
+    let kind = list.kind.map_or(copy::VAULT_KIND_ALL, parts::kind_name);
     let chips = view::row(Key::named("vm-filters"))
         .gap(cx.theme.spacing.xs)
         .child(select(Pick::Folder.anchor(), folder, true, cx))
@@ -135,7 +153,7 @@ fn empty(list: &ListShown, shown: &MenuShown, cx: &ViewCx<'_>) -> View {
         )
         .wrap(),
     );
-    if !shown.busy && shown.writable {
+    if offers_new(list, shown) {
         col = col.child(button_with_icon(
             Key::named("vm-new-empty"),
             "plus",
@@ -163,26 +181,14 @@ pub(super) fn page(
             shown.writable,
             cx,
         ),
-        parts::small_button(
-            Key::named("vm-sync"),
-            "view-refresh",
-            copy::VAULT_SYNC,
-            true,
-            cx,
-        ),
-        parts::small_button(
-            Key::named("vm-lock"),
-            "lock",
-            copy::VAULT_LOCK_NOW,
-            true,
-            cx,
-        ),
+        parts::tool(Key::named("vm-sync"), "view-refresh", copy::VAULT_SYNC, cx),
+        parts::tool(Key::named("vm-lock"), "lock", copy::VAULT_LOCK_NOW, cx),
     ];
-    let search = view::col(Key::named("vm-search-row")).child(text_field(
+    let search = view::col(Key::named("vm-search-row")).child(icon_field(
         Key::indexed("vm-input", SEARCH.0),
         SEARCH,
+        "search",
         copy::VAULT_SEARCH,
-        None,
         true,
         cx,
     ));
@@ -196,13 +202,14 @@ pub(super) fn page(
             out.push(filters(list, cx));
         }
     }
+    out.extend(parts::notice(shown, cx));
 
     let mut body = parts::warnings(shown, cx);
     if let Some(refusal) = &list.refusal {
         body.push(parts::note("vm-refusal", refusal, Role::TextFaint, cx));
     }
     let mut numbered = rows(list);
-    let mut block = |key: &str, cards: &str, title: String, held: &[RowShown], fill: bool| {
+    let mut block = |key: &str, title: String, count: usize, held: &[RowShown], fill: bool| {
         if held.is_empty() {
             return;
         }
@@ -211,34 +218,33 @@ pub(super) fn page(
             .take(held.len())
             .map(|(i, shown_row)| row(state, i, shown_row, fill, shown.managed, cx))
             .collect();
-        body.push(parts::section(key, &title, Some(held.len()), cx));
-        body.push(parts::card(cards, drawn, cx));
+        body.push(parts::section(key, &title, Some(count), drawn, cx));
     };
     block(
         "vm-suggested",
-        "vm-suggested-card",
         format!("{} {}", copy::VAULT_SUGGESTIONS, shown.site),
+        list.suggestions.len(),
         &list.suggestions,
         true,
     );
     block(
-        "vm-favorite",
-        "vm-favorite-card",
+        "vm-favorite-block",
         copy::VAULT_FAVORITES.to_owned(),
+        list.favorites.len(),
         &list.favorites,
         false,
     );
     block(
         "vm-all",
-        "vm-all-card",
         copy::VAULT_ALL.to_owned(),
+        list.all.len(),
         &list.all,
         false,
     );
     if list.all.is_empty() {
         body.push(empty(list, shown, cx));
     }
-    out.push(parts::body(state, body, cx));
-    out.push(parts::tabs(shown.screen, cx));
+    out.push(parts::body(state, shown.screen, body, cx));
+    out.push(parts::tabs(Tab::Vault, cx));
     out
 }

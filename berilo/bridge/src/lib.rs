@@ -10,7 +10,9 @@ use std::{
 
 use berilo_core::site;
 use berilo_engine::{
-    bridge::{BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, ViewerState},
+    bridge::{
+        BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState, MAX_CREDENTIAL,
+    },
     ViewId,
 };
 use url::Url;
@@ -19,8 +21,12 @@ use url::Url;
 pub const COPY_INPUT: Duration = Duration::from_secs(1);
 /// A focused field counts only this soon after real input (7.5).
 pub const FIELD_INPUT: Duration = Duration::from_secs(1);
-/// `form-values` is taken only this soon after Berilo's `read-form` (7.6).
-pub const FORM_VALUES_WINDOW: Duration = Duration::from_secs(2);
+/// A new account counts only this soon after real input (6.1).
+pub const SIGNUP_INPUT: Duration = Duration::from_secs(2);
+/// A frame reports one new account in this time.
+pub const SIGNUP_EVERY: Duration = Duration::from_secs(1);
+/// Frames whose report is remembered, per view: past it, the oldest goes.
+const MAX_SIGNUPS: usize = 16;
 /// A dirty tab stays awake at most this long.
 pub const DIRTY_FOR: Duration = Duration::from_secs(24 * 3600);
 
@@ -59,13 +65,20 @@ pub enum Outcome {
         title: String,
         body: String,
     },
-    /// Login values Berilo asked for, from the frame it asked.
-    FormValues {
+    /// The person sent a form that makes an account at `origin`; nothing goes
+    /// to the page. `user` may be empty.
+    Signup {
         view: ViewId,
         frame: String,
         origin: String,
-        user: String,
-        password: String,
+        user: Typed,
+        password: Typed,
+    },
+    /// The form of that frame's last [`Self::Signup`] is gone: its field or
+    /// its whole document. Once for each.
+    SignupGone {
+        view: ViewId,
+        frame: String,
     },
     /// The page asks to read the clipboard; native checks follow (6.3).
     ClipboardRead {
@@ -106,8 +119,19 @@ struct ViewBridge {
     form: Option<FormKind>,
     dirty_since: Option<Instant>,
     scroll: f64,
-    /// Frames Berilo sent `read-form`, and when.
-    read_form: HashMap<String, Instant>,
+    /// The top document's site; `None` before a commit or without one.
+    top: Option<String>,
+    /// Real input to the document on show, for a new account.
+    signup_input: Option<Instant>,
+    signups: HashMap<String, Reported>,
+}
+
+/// A frame's last new account; never what it carried.
+#[derive(Debug)]
+struct Reported {
+    at: Instant,
+    /// Its form is still there, as far as Berilo knows.
+    waits: bool,
 }
 
 #[derive(Debug, Default)]
@@ -126,7 +150,9 @@ impl Bridge {
     /// A key that types reached the view. It opens no list: a code in one box
     /// a digit moves the focus at each of them.
     pub fn typed(&mut self, view: ViewId, now: Instant) {
-        self.views.entry(view).or_default().input_at = Some(now);
+        let state = self.views.entry(view).or_default();
+        state.input_at = Some(now);
+        state.signup_input = Some(now);
     }
 
     /// When real input last reached the view.
@@ -134,13 +160,15 @@ impl Bridge {
         self.views.get(&view).and_then(|v| v.input_at)
     }
 
-    /// The top frame committed a new document: the page's hints reset.
-    pub fn committed(&mut self, view: ViewId) -> Outcome {
+    /// The top frame committed `url`, perhaps in the same document: the
+    /// page's hints reset.
+    pub fn committed(&mut self, view: ViewId, url: &str) -> Outcome {
         let state = self.views.entry(view).or_default();
         let had = state.form.take().is_some();
         state.dirty_since = None;
         state.field_input = None;
-        state.read_form.clear();
+        state.signup_input = None;
+        state.top = site_of(url);
         if had {
             Outcome::Key { view, form: None }
         } else {
@@ -152,13 +180,20 @@ impl Bridge {
         self.views.remove(&view);
     }
 
-    /// Berilo sent `read-form` to `frame` (a native save request, 7.6).
-    pub fn asked_form(&mut self, view: ViewId, frame: &str, now: Instant) {
-        self.views
-            .entry(view)
-            .or_default()
-            .read_form
-            .insert(frame.to_owned(), now);
+    /// `frame` is on a new document, or the top one is (`None`), which takes
+    /// every frame with it: the forms reported there are gone.
+    pub fn document(&mut self, view: ViewId, frame: Option<&str>) -> Vec<Outcome> {
+        let Some(state) = self.views.get_mut(&view) else {
+            return Vec::new();
+        };
+        let left: Vec<_> = state
+            .signups
+            .extract_if(|id, _| frame.is_none_or(|f| f == id))
+            .collect();
+        left.into_iter()
+            .filter(|(_, reported)| reported.waits)
+            .map(|(frame, _)| Outcome::SignupGone { view, frame })
+            .collect()
     }
 
     /// Whether the tab must not sleep now (unsaved input, at most a day).
@@ -254,20 +289,28 @@ impl Bridge {
                 },
                 _ => Outcome::Nothing,
             },
-            BridgeMessage::FormValues { user, password } => {
-                let asked = state.read_form.remove(&frame.id);
-                if !asked.is_some_and(|at| now.saturating_duration_since(at) <= FORM_VALUES_WINDOW)
-                {
-                    return Outcome::Nothing;
-                }
-                Outcome::FormValues {
-                    view,
-                    frame: frame.id,
-                    origin: frame.url,
-                    user,
-                    password,
+            BridgeMessage::Signup { user, password } => {
+                match state.signs_up(&frame, &user, &password, now) {
+                    Some(origin) => Outcome::Signup {
+                        view,
+                        frame: frame.id,
+                        origin,
+                        user,
+                        password,
+                    },
+                    None => Outcome::Nothing,
                 }
             }
+            BridgeMessage::SignupGone => match state.signups.get_mut(&frame.id) {
+                Some(reported) if reported.waits => {
+                    reported.waits = false;
+                    Outcome::SignupGone {
+                        view,
+                        frame: frame.id,
+                    }
+                }
+                _ => Outcome::Nothing,
+            },
             BridgeMessage::DisplayMedia { .. } => Outcome::DisplayMedia { view, frame },
             BridgeMessage::ClipboardRead { images } => Outcome::ClipboardRead {
                 view,
@@ -300,8 +343,50 @@ impl Bridge {
     }
 }
 
+impl ViewBridge {
+    /// The origin a reported new account is of, when it is taken (6.1).
+    fn signs_up(
+        &mut self,
+        frame: &FrameRef,
+        user: &Typed,
+        password: &Typed,
+        now: Instant,
+    ) -> Option<String> {
+        let sizes = user.as_str().len() <= MAX_CREDENTIAL
+            && (1..=MAX_CREDENTIAL).contains(&password.as_str().len());
+        let url = Url::parse(&frame.url).ok()?;
+        let own = frame.main || (self.top.is_some() && site::site_of(&url) == self.top);
+        let fresh = self
+            .signup_input
+            .is_some_and(|at| now.saturating_duration_since(at) <= SIGNUP_INPUT);
+        let again = self
+            .signups
+            .get(&frame.id)
+            .is_some_and(|last| now.saturating_duration_since(last.at) < SIGNUP_EVERY);
+        if !sizes || !site::is_authentic(&url) || !own || !fresh || again {
+            return None;
+        }
+        if self.signups.len() >= MAX_SIGNUPS && !self.signups.contains_key(&frame.id) {
+            let oldest = self.signups.iter().min_by_key(|(_, last)| last.at);
+            if let Some(id) = oldest.map(|(id, _)| id.clone()) {
+                self.signups.remove(&id);
+            }
+        }
+        let reported = Reported {
+            at: now,
+            waits: true,
+        };
+        self.signups.insert(frame.id.clone(), reported);
+        Some(url.origin().ascii_serialization())
+    }
+}
+
 fn top_site(frame: &FrameRef) -> Option<String> {
-    Url::parse(&frame.url).ok().and_then(|u| site::site_of(&u))
+    site_of(&frame.url)
+}
+
+fn site_of(url: &str) -> Option<String> {
+    Url::parse(url).ok().and_then(|u| site::site_of(&u))
 }
 
 /// Berilo's `config` for a frame: the cosmetic and package style sheet and
@@ -381,7 +466,11 @@ mod tests {
             b.message(V, frame("https://a.example/", true), code, now),
             Outcome::Nothing
         );
-        assert_eq!(b.committed(V), Outcome::Nothing, "no key was lit");
+        assert_eq!(
+            b.committed(V, "https://a.example/"),
+            Outcome::Nothing,
+            "no key was lit"
+        );
         Ok(())
     }
 
@@ -422,7 +511,7 @@ mod tests {
         let mut b = Bridge::default();
         let now = Instant::now();
         b.input(V, now);
-        b.committed(V);
+        b.committed(V, "https://a.example/");
         assert_eq!(report(&mut b, now), Outcome::Nothing);
         b.input(V, now);
         assert!(matches!(report(&mut b, now), Outcome::Field { .. }));
@@ -486,38 +575,203 @@ mod tests {
         assert_eq!(b.input_at(V), Some(now));
     }
 
-    #[test]
-    fn form_values_refused_without_request() {
+    const PAGE: &str = "https://a.example/alta?ref=x";
+
+    fn signup(user: &str, password: &str) -> BridgeMessage {
+        BridgeMessage::Signup {
+            user: user.into(),
+            password: password.into(),
+        }
+    }
+
+    /// A bridge whose view shows `top` and just got real input.
+    fn on_page(top: &str, now: Instant) -> Bridge {
         let mut b = Bridge::default();
+        b.committed(V, top);
+        b.input(V, now);
+        b
+    }
+
+    fn signs_up(b: &mut Bridge, from: FrameRef, now: Instant) -> Outcome {
+        b.message(V, from, signup("ana", "clave"), now)
+    }
+
+    #[test]
+    fn a_signup_names_its_origin_and_nothing_more_of_the_page() {
         let now = Instant::now();
-        let values = || BridgeMessage::FormValues {
-            user: "u".to_owned(),
-            password: "p".to_owned(),
-        };
+        let mut b = on_page(PAGE, now);
         assert_eq!(
-            b.message(V, frame("https://a.example/", true), values(), now),
-            Outcome::Nothing
+            signs_up(&mut b, frame(PAGE, true), now + SIGNUP_INPUT),
+            Outcome::Signup {
+                view: V,
+                frame: "m".to_owned(),
+                origin: "https://a.example".to_owned(),
+                user: "ana".into(),
+                password: "clave".into(),
+            }
         );
-        b.asked_form(V, "m", now);
+    }
+
+    #[test]
+    fn a_signup_without_input_is_dropped() {
+        let now = Instant::now();
+        let mut b = Bridge::default();
+        b.committed(V, PAGE);
+        assert_eq!(signs_up(&mut b, frame(PAGE, true), now), Outcome::Nothing);
+        b.input(ViewId(2), now);
         assert_eq!(
-            b.message(V, frame("https://a.example/", false), values(), now),
+            signs_up(&mut b, frame(PAGE, true), now),
             Outcome::Nothing,
-            "another frame"
+            "another view's"
         );
+        b.input(V, now);
+        let late = now + SIGNUP_INPUT + Duration::from_millis(1);
+        assert_eq!(signs_up(&mut b, frame(PAGE, true), late), Outcome::Nothing);
+        b.input(V, now);
+        b.committed(V, PAGE);
+        assert_eq!(
+            signs_up(&mut b, frame(PAGE, true), now),
+            Outcome::Nothing,
+            "input to the document before"
+        );
+        b.typed(V, now);
         assert!(matches!(
-            b.message(V, frame("https://a.example/", true), values(), now),
-            Outcome::FormValues { .. }
+            signs_up(&mut b, frame(PAGE, true), now),
+            Outcome::Signup { .. }
         ));
-        assert_eq!(
-            b.message(V, frame("https://a.example/", true), values(), now),
-            Outcome::Nothing,
-            "once"
-        );
-        b.asked_form(V, "m", now);
-        let late = now + FORM_VALUES_WINDOW + Duration::from_millis(1);
-        assert_eq!(
-            b.message(V, frame("https://a.example/", true), values(), late),
-            Outcome::Nothing
+    }
+
+    #[test]
+    fn a_signup_of_a_foreign_frame_is_dropped() {
+        let now = Instant::now();
+        let mut b = on_page(PAGE, now);
+        for foreign in ["https://ads.example/", "about:blank", "about:srcdoc", ""] {
+            assert_eq!(
+                signs_up(&mut b, frame(foreign, false), now),
+                Outcome::Nothing,
+                "{foreign}"
+            );
+        }
+        let same = frame("https://cuentas.a.example/alta", false);
+        assert!(matches!(
+            signs_up(&mut b, same, now),
+            Outcome::Signup { origin, .. } if origin == "https://cuentas.a.example"
+        ));
+        // A secure frame inside a page the network can write.
+        let mut b = on_page("http://a.example/", now);
+        assert_eq!(signs_up(&mut b, frame(PAGE, false), now), Outcome::Nothing);
+    }
+
+    #[test]
+    fn a_signup_over_http_is_dropped() {
+        let now = Instant::now();
+        for (url, taken) in [
+            ("http://a.example/", false),
+            ("http://192.168.1.1/", false),
+            ("http://localhost:8080/", true),
+            ("http://127.0.0.1/", true),
+        ] {
+            let mut b = on_page(url, now);
+            let out = signs_up(&mut b, frame(url, true), now);
+            assert_eq!(matches!(out, Outcome::Signup { .. }), taken, "{url}");
+        }
+    }
+
+    #[test]
+    fn an_oversized_signup_is_dropped() {
+        let now = Instant::now();
+        let most = "\u{f1}".repeat(MAX_CREDENTIAL / 2);
+        let over = format!("{most}a");
+        for (user, password, taken) in [
+            ("ana", "", false),
+            ("ana", over.as_str(), false),
+            (over.as_str(), "clave", false),
+            ("", "c", true),
+            (most.as_str(), most.as_str(), true),
+        ] {
+            let mut b = on_page(PAGE, now);
+            let out = b.message(V, frame(PAGE, true), signup(user, password), now);
+            let sizes = (user.len(), password.len());
+            assert_eq!(matches!(out, Outcome::Signup { .. }), taken, "{sizes:?}");
+        }
+    }
+
+    #[test]
+    fn a_frame_signs_up_once_a_second() {
+        let now = Instant::now();
+        let mut b = on_page(PAGE, now);
+        let mut taken = |at: Instant, main: bool| {
+            matches!(
+                signs_up(&mut b, frame(PAGE, main), at),
+                Outcome::Signup { .. }
+            )
+        };
+        assert!(taken(now, true));
+        assert!(!taken(now + Duration::from_millis(999), true));
+        assert!(taken(now, false), "another frame's");
+        assert!(taken(now + SIGNUP_EVERY, true));
+    }
+
+    #[test]
+    fn a_signup_gets_no_reply() {
+        // Taken or not, the outcome only names the frame: nothing in it is a
+        // message for the page, and no other message is told differently.
+        let now = Instant::now();
+        let mut b = on_page(PAGE, now);
+        assert!(matches!(
+            signs_up(&mut b, frame(PAGE, true), now),
+            Outcome::Signup { .. }
+        ));
+        assert_eq!(signs_up(&mut b, frame(PAGE, true), now), Outcome::Nothing);
+        assert_eq!(b.input_at(V), Some(now));
+        assert!(matches!(report(&mut b, now), Outcome::Field { .. }));
+    }
+
+    #[test]
+    fn a_signup_goes_once_with_its_field_or_its_document() {
+        let now = Instant::now();
+        let gone = |id: &str| Outcome::SignupGone {
+            view: V,
+            frame: id.to_owned(),
+        };
+        let says_gone = |b: &mut Bridge, main: bool| {
+            b.message(V, frame(PAGE, main), BridgeMessage::SignupGone, now)
+        };
+        let mut b = on_page(PAGE, now);
+        assert_eq!(says_gone(&mut b, true), Outcome::Nothing, "none reported");
+        signs_up(&mut b, frame(PAGE, true), now);
+        assert_eq!(says_gone(&mut b, false), Outcome::Nothing, "another frame");
+        assert_eq!(says_gone(&mut b, true), gone("m"));
+        assert_eq!(says_gone(&mut b, true), Outcome::Nothing, "once");
+        assert!(b.document(V, None).is_empty());
+
+        // An address moved without a document is no navigation.
+        signs_up(&mut b, frame(PAGE, true), now + SIGNUP_EVERY);
+        b.committed(V, "https://a.example/#error");
+        assert!(b.document(V, Some("f")).is_empty(), "another frame's");
+        assert_eq!(b.document(V, None), [gone("m")]);
+        assert!(b.document(V, None).is_empty());
+
+        let mut b = on_page(PAGE, now);
+        signs_up(&mut b, frame(PAGE, false), now);
+        assert_eq!(b.document(V, Some("f")), [gone("f")]);
+        let mut b = on_page(PAGE, now);
+        signs_up(&mut b, frame(PAGE, false), now);
+        assert_eq!(b.document(V, None), [gone("f")], "with the page around it");
+    }
+
+    #[test]
+    fn a_signup_is_not_printed() {
+        let now = Instant::now();
+        let message = signup("ana", "clave");
+        let mut shown = format!("{message:?}");
+        let mut b = on_page(PAGE, now);
+        shown += &format!("{:?}", b.message(V, frame(PAGE, true), message, now));
+        shown += &format!("{b:?}");
+        assert!(shown.contains("Signup"));
+        assert!(
+            !shown.contains("ana") && !shown.contains("clave"),
+            "{shown}"
         );
     }
 
@@ -597,7 +851,7 @@ mod tests {
         assert!(b.keeps_awake(V, now));
         assert_eq!(b.unsent(now).collect::<Vec<_>>(), [V]);
         assert!(!b.keeps_awake(V, now + DIRTY_FOR));
-        b.committed(V);
+        b.committed(V, "https://a.example/");
         assert!(!b.keeps_awake(V, now));
     }
 }

@@ -49,6 +49,19 @@ pub fn floating_card(node: View, cx: &ViewCx<'_>) -> View {
         .child(spread(view::pointer_area(Key::named("card-catcher"), spec)))
 }
 
+/// `node` as a card of liquid on a surface of its own
+/// ([`View::own_surface`]): the compositor blurs what lies behind it, and
+/// `catcher` covers it so that nothing under it gets the pointer.
+pub fn liquid_card(node: View, catcher: Key, cx: &ViewCx<'_>) -> View {
+    let spec = PointerSpec {
+        buttons: ButtonMask::NONE,
+        ..PointerSpec::default()
+    };
+    node.haze(cx.theme.radius_lg)
+        .own_surface()
+        .child(spread(view::pointer_area(catcher, spec)))
+}
+
 /// A glyph in `role`'s ink.
 pub fn glyph(key: Key, name: &'static str, size: f32, role: Role) -> View {
     view::icon(key, name, size).tint(role)

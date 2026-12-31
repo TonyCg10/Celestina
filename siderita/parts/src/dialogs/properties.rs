@@ -7,11 +7,12 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use celestina_app::{
-    controls::{button, card, usage_list, ButtonKind, UsageRow},
+    controls::{button, card, ButtonKind},
     list::ListState,
     modal::DialogSize,
     Key, ViewCx,
 };
+use celestina_app_pieces::usage::{usage_list, UsageRow};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Justify, Track, View};
 

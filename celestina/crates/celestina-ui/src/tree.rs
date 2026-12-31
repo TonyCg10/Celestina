@@ -126,6 +126,8 @@ pub(crate) struct Slot {
     pub carries: bool,
     /// The view's [`crate::View::frosted`].
     pub frosted: bool,
+    /// The view's [`crate::View::own_surface`].
+    pub own_surface: bool,
     /// The view's [`crate::View::eases_height`].
     pub eases_height: bool,
     /// The view's [`crate::View::ring_outset`].
@@ -273,6 +275,8 @@ pub struct Tree {
     /// The outline of the glass plates the compositor draws
     /// ([`Tree::set_plate_edge`]).
     pub(crate) plate_edge: Option<Color>,
+    /// The nodes painted elsewhere ([`Tree::set_apart`]).
+    pub(crate) apart: Vec<NodeId>,
     /// Plates painted inside boxes ([`Tree::set_plate`]).
     pub(crate) plates: Vec<(Key, HeldPlate)>,
     /// Nodes held open ([`Tree::set_held`]).
@@ -352,6 +356,7 @@ impl Tree {
             hit_rects: Vec::new(),
             glassless: Vec::new(),
             plate_edge: None,
+            apart: Vec::new(),
             plates: Vec::new(),
             helds: Vec::new(),
             slide_next: None,
@@ -634,12 +639,25 @@ impl Tree {
     /// height eases included) of every [`crate::View::glass_plate`] node and
     /// its corner radius, cut to what its clipping ancestors show. A plate cut
     /// to nothing, one that is leaving, one under a hidden node and one drawn
-    /// at no opacity are left out.
+    /// at no opacity are left out, and so is what is inside a node painted
+    /// elsewhere ([`Tree::set_apart`]) or in place on its own frost.
     pub fn plates(&self, now: Instant) -> Vec<(Rect, f32)> {
+        self.plates_under(self.roots.iter().rev().map(|&id| (id, None)).collect(), now)
+    }
+
+    /// The plates of the subtrees in `stack`, each with the clip it is under,
+    /// the last one first.
+    pub(crate) fn plates_under(
+        &self,
+        mut stack: Vec<(NodeId, Option<Rect>)>,
+        now: Instant,
+    ) -> Vec<(Rect, f32)> {
+        let from: Vec<NodeId> = stack.iter().map(|(id, _)| *id).collect();
         let mut out = Vec::new();
-        let mut stack: Vec<(NodeId, Option<Rect>)> =
-            self.roots.iter().rev().map(|&id| (id, None)).collect();
         while let Some((id, clip)) = stack.pop() {
+            if self.is_apart(id) && !from.contains(&id) || self.on_frost(id) {
+                continue;
+            }
             let Some(slot) = self.slot(id).filter(|s| !s.hidden() && !s.leaving) else {
                 continue;
             };

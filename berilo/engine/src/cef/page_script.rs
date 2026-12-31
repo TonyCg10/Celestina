@@ -281,8 +281,8 @@ pub const BRIDGE: &str = concat!(
   });
 
   // Fill targets: visible fields only, never a new-password field (7.5).
-  const shown = (el) => {
-    if (!el || el.disabled || el.readOnly) return false;
+  const shown = (el) => !!el && !el.disabled && !el.readOnly && onScreen(el);
+  const onScreen = (el) => {
     const r = el.getBoundingClientRect();
     const st = getComputedStyle(el);
     return r.width >= 4 && r.height >= 4 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) > 0.1;
@@ -394,6 +394,110 @@ pub const BRIDGE: &str = concat!(
   document.addEventListener("click", onField, true);
   document.addEventListener("focusout", (e) => { if (e.isTrusted) fieldGone(); }, true);
   window.addEventListener("pagehide", fieldGone);
+
+  // A new account (6.1): what the person sends in a sign-up form, so Berilo
+  // may offer to keep it. The page gets nothing back.
+  const SENDS = "button, input[type=submit], input[type=image], input[type=button], [role=button]";
+  const follows = (el, other) => !!(other.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+  // The fields of `form` (`null`: those in no form), when it makes an
+  // account and its passwords agree. A field with its text in sight still
+  // counts by its mark.
+  const signupFields = (form) => {
+    const inputs = Array.from(document.querySelectorAll("input")).filter((i) => i.form === form);
+    const secrets = inputs.filter((i) => (i.type === "password" || (isTyped(i) && isNew(i))) && !isSureCode(i) && onScreen(i));
+    if (secrets.some((i) => marks(i).includes("current-password"))) return null;
+    const pw = secrets[0];
+    // An unmarked password before the new one is the old one.
+    if (!pw || !shown(pw) || !pw.value) return null;
+    if (!isNew(pw) && (secrets.length !== 2 || secrets.some(isNew))) return null;
+    if (secrets.some((i) => i.value !== pw.value)) return null;
+    const users = inputs.filter((i) => isTyped(i) && !secrets.includes(i) && !isSureCode(i) && shown(i));
+    const user = users.find((i) => marks(i).includes("username"))
+      || users.find((i) => i.type === "email" || marks(i).includes("email"))
+      || users.filter((i) => i.type === "text" && follows(pw, i)).pop() || null;
+    return { user, pw, last: secrets[secrets.length - 1] };
+  };
+  const formOf = (button) => (button.form === undefined ? button.closest("form") : button.form);
+  const submits = (b) => b.type === "submit" || b.type === "image";
+  const hasSubmit = (form) => Array.from(document.querySelectorAll("button, input"))
+    .some((b) => b.form === form && submits(b) && !b.disabled && onScreen(b));
+  // Where no submit button sends the fields of `form` (`null`: of none),
+  // nothing tells which button does: any with a name after the passwords, of
+  // that form or, without one, in the smallest box that holds one and every
+  // field.
+  const sendsByPlace = (button, form, { user, pw, last }) => {
+    const sends = (b) => formOf(b) === form && !!(b.value || b.textContent || "").trim() && follows(b, last) && onScreen(b);
+    if (!sends(button)) return false;
+    if (form) return true;
+    for (let box = pw.parentElement; box; box = box.parentElement) {
+      if (!box.contains(last) || (user && !box.contains(user))) continue;
+      if (Array.from(box.querySelectorAll(SENDS)).some(sends)) return box.contains(button);
+    }
+    return false;
+  };
+  let signupAt = -Infinity;
+  let pending = null;
+  // Berilo forgets a report by then too.
+  const SIGNUP_FOR = 30000;
+  const signupGone = () => {
+    if (!pending) return;
+    clearInterval(pending);
+    pending = null;
+    post("signup-gone");
+  };
+  // One report for the click or Enter and the submit it brings.
+  const tellSignup = (fields, at) => {
+    if (!fields || at - signupAt < 1000) return;
+    signupAt = at;
+    if (pending) clearInterval(pending);
+    const { user, pw } = fields;
+    post("signup", user ? user.value : "", pw.value);
+    // A style sheet hides a field without any change to it.
+    let left = SIGNUP_FOR / 250;
+    pending = setInterval(() => {
+      if (!pw.isConnected || !onScreen(pw)) signupGone();
+      else if (--left <= 0) { clearInterval(pending); pending = null; }
+    }, 250);
+  };
+  // The browser will hold a form with a field it finds wrong.
+  const goes = (form, button) => form.noValidate || !!(button && button.formNoValidate) || form.matches(":valid");
+  // A page's own `requestSubmit` or `click()` gives a trusted submit too:
+  // one counts only right after the person acted in that form.
+  let acted = { form: null, at: -Infinity };
+  // On the window, and first: before the page can change or empty a field.
+  const onSignup = (kind, act) => window.addEventListener(kind, (e) => {
+    if (!e.isTrusted || !(e.target instanceof Element)) return;
+    try { act(e, e.target); } catch (err) {}
+  }, true);
+  onSignup("click", (e, target) => {
+    if (target.closest("input:not([type=submit], [type=image], [type=button]), select, textarea, label")) return;
+    acted = { form: target.closest("form"), at: e.timeStamp };
+    const button = target.closest(SENDS);
+    if (!button) return;
+    const form = formOf(button);
+    acted.form = form;
+    const fields = signupFields(form);
+    if (!fields) return;
+    const sends = form && submits(button) ? goes(form, button)
+      : !(form && hasSubmit(form)) && sendsByPlace(button, form, fields);
+    if (sends) tellSignup(fields, e.timeStamp);
+  });
+  onSignup("keydown", (e, target) => {
+    if (e.key !== "Enter" || e.repeat || e.isComposing || !(target instanceof HTMLInputElement)) return;
+    if (!isTyped(target) && target.type !== "password") return;
+    const form = target.form;
+    const fields = signupFields(form);
+    if (form) {
+      acted = { form, at: e.timeStamp };
+      if (goes(form)) tellSignup(fields, e.timeStamp);
+    } else if (fields && [fields.user, fields.pw, fields.last].includes(target)) {
+      tellSignup(fields, e.timeStamp);
+    }
+  });
+  onSignup("submit", (e, form) => {
+    if (form === acted.form && e.timeStamp - acted.at < 1000) tellSignup(signupFields(form), e.timeStamp);
+  });
+  window.addEventListener("pagehide", signupGone);
   const setValue = (input, value) => {
     if (!input) return;
     const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
@@ -427,9 +531,6 @@ pub const BRIDGE: &str = concat!(
       setValue(userField(), String(data.user || ""));
     } else if (kind === "fill-code" && data) {
       setValue(codeField(), String(data.code || ""));
-    } else if (kind === "read-form") {
-      const f = loginFields();
-      if (f) post("form-values", f.user ? f.user.value : "", f.pw.value);
     } else if (kind === "display-answer") {
       const asked = share;
       share = null;

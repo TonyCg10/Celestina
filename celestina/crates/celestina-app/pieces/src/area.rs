@@ -1,7 +1,7 @@
 //! A multi-line field (notes): a plain wrapping editor in a field's box.
 
 use celestina_app::{
-    controls::{field_states, EDITOR_LINE_HEIGHT},
+    controls::{with_field_states, EDITOR_LINE_HEIGHT},
     ViewCx,
 };
 use celestina_paint::Role;
@@ -17,18 +17,18 @@ pub fn text_area(key: Key, id: EditorId, height: f32, cx: &ViewCx<'_>) -> View {
         gutter: false,
     };
     let lit = cx.lit(key);
-    let states = field_states(
-        crate::part(key, "box"),
-        (lit.hovered, lit.focused, false),
-        cx.theme.metrics.radius.field,
-        cx,
-    );
-    view::col(crate::part(key, "box"))
+    let area = view::col(crate::part(key, "box"))
         .fill(Role::InputFill)
         .stroke(Role::HairlineControlStrong)
         .radius(cx.theme.metrics.radius.field)
         .clip()
-        .height(height)
-        .children(states)
-        .child(view::editor(key, id, style).grow())
+        .height(height);
+    with_field_states(
+        area,
+        crate::part(key, "box"),
+        (lit.hovered, lit.focused, false),
+        cx.theme.metrics.radius.field,
+        cx,
+    )
+    .child(view::editor(key, id, style).grow())
 }

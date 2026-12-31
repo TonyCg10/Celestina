@@ -364,6 +364,7 @@ impl<E: Host> Browser<E> {
             // The toolkit has no folder chooser yet: the path is typed.
             Event::ChooseFolder(id) => return self.ui.settings_type(id),
             Event::Action(action) => match action {
+                ActionId::VaultNever => self.forget_never(),
                 ActionId::HomeRestore => self.profile.settings.home_hidden.clear(),
                 ActionId::DarkSites => {
                     return self.ui.open_dark_sites(self.guard.dark_sites());

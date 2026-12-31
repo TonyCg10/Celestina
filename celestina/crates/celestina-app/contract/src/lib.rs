@@ -687,6 +687,14 @@ pub trait Effects {
     }
     /// Moves the popup `id` to `placement` at `size`, keeping its surface.
     fn move_popup(&mut self, _id: PopupId, _placement: Placement, _size: (f32, f32)) {}
+    /// Opens a panel over `rect` of the window
+    /// ([`celestina_wayland::SurfaceCtl::open_panel`]); `None` by default,
+    /// and the panel is painted in the window.
+    fn open_panel(&mut self, _rect: Rect) -> Option<PopupId> {
+        None
+    }
+    /// Moves the panel `id` over `rect`.
+    fn move_panel(&mut self, _id: PopupId, _rect: Rect) {}
     /// Asks the popup `id` for its next frame.
     fn redraw_popup(&mut self, _id: PopupId) {}
     /// The window's xdg-foreign handle, the parent of a file dialog; `None`
@@ -1503,6 +1511,12 @@ impl Effects for SurfaceCtl<'_> {
     }
     fn move_popup(&mut self, id: PopupId, placement: Placement, size: (f32, f32)) {
         SurfaceCtl::move_popup(self, id, placement, size);
+    }
+    fn open_panel(&mut self, rect: Rect) -> Option<PopupId> {
+        Some(SurfaceCtl::open_panel(self, rect))
+    }
+    fn move_panel(&mut self, id: PopupId, rect: Rect) {
+        SurfaceCtl::move_panel(self, id, rect);
     }
     fn redraw_popup(&mut self, id: PopupId) {
         SurfaceCtl::redraw_popup(self, id);

@@ -1,11 +1,15 @@
-//! The pieces the menu's screens are made of: header, sections, cards, rows,
-//! chips, the scrolling body and the bottom tabs.
+//! The pieces the menu's screens are made of: header, plate sections, rows, switches, the scrolling body and the bottom tabs.
 
 use celestina_app::{
-    controls::{button, button_with_icon, icon_button, ButtonKind, ImageHandle, Label},
+    controls::{
+        button, button_with_icon, card as plate, check_capsule_mark, row, section_label,
+        segment_key, segmented, segmented_tabs, tall_row, tool_button, ButtonKind, ImageHandle,
+        Label, RowState,
+    },
     scroll_area, Key, ViewCx,
 };
 use celestina_paint::{Role, Weight};
+use celestina_tokens::{control, icon};
 use celestina_ui::{view, View};
 
 use berilo_copy as copy;
@@ -14,18 +18,8 @@ use berilo_vault_io::{
     menu::{MenuShown, Screen},
 };
 
-use super::State;
-use crate::kit::{centred, glyph, text_style, BUTTON};
-
-/// The preview's header, row, chip, icon box and bottom tab heights.
-const HEAD: f32 = 40.0;
-pub(crate) const ROW: f32 = 52.0;
-const CHIP: f32 = 28.0;
-const ICON_BOX: f32 = 28.0;
-const GLYPH: f32 = 18.0;
-const ROW_GLYPH: f32 = 20.0;
-/// What the body is tall before its first layout says.
-const FIRST_BODY: f32 = 200.0;
+use super::{State, Tab, MAX_HEIGHT};
+use crate::kit::{centred, glyph, text_style};
 
 pub(crate) fn k_body() -> Key {
     Key::named("vm-body")
@@ -33,6 +27,15 @@ pub(crate) fn k_body() -> Key {
 pub(crate) fn k_scroll() -> Key {
     Key::named("vm-scroll")
 }
+/// What scrolls, one key per screen: the tree swaps it as the page changes.
+pub(crate) fn k_content(screen: Screen) -> Key {
+    Key::indexed("vm-content", screen as u64)
+}
+pub(crate) fn k_tabs() -> Key {
+    Key::named("vm-tabs")
+}
+/// The tabs in the order they show.
+pub(crate) const TABS: [Tab; 3] = [Tab::Vault, Tab::Generator, Tab::Trash];
 
 pub(crate) fn text(key: Key, s: &str, size: f32, weight: Weight, role: Role) -> View {
     view::text(key, s, text_style(size, weight, role))
@@ -51,43 +54,23 @@ pub(crate) fn elided(key: Key, s: &str, size: f32, weight: Weight, role: Role) -
     text(key, s, size, weight, role).elide().min_width(0.0)
 }
 
-pub(crate) fn small_button(
-    key: Key,
-    icon: &'static str,
-    label: &'static str,
-    enabled: bool,
-    cx: &ViewCx<'_>,
-) -> View {
-    icon_button(key, icon, Label::new(label), enabled, cx).size(BUTTON, BUTTON)
+/// A filled round button of the header, named on hover.
+pub(crate) fn tool(key: Key, icon: &'static str, name: &'static str, cx: &ViewCx<'_>) -> View {
+    tool_button(key, icon, Label::new(name), true, true, cx)
 }
 
-/// A pill that is `on` or not.
-pub(crate) fn chip(key: Key, label: &str, on: bool, cx: &ViewCx<'_>) -> View {
-    let kind = if on {
-        ButtonKind::Main
-    } else {
-        ButtonKind::Normal
-    };
-    button(key, label, kind, true, cx).height(CHIP)
-}
-
-/// A row of the header's height: what leads, the title and what follows.
+/// A row of the header: what leads, the title and what follows.
 pub(crate) fn head(back: bool, title: &str, actions: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let side = cx.theme.control.capsule_height;
     let lead = if back {
-        small_button(
-            Key::named("vm-back"),
-            "chevron-left",
-            copy::VAULT_BACK,
-            true,
-            cx,
-        )
+        tool(Key::named("vm-back"), "chevron-left", copy::VAULT_BACK, cx)
     } else {
         let mut lead = centred(view::row(Key::named("vm-lead")))
-            .width(HEAD - cx.theme.spacing.xs)
+            .width(side)
             .child(glyph(
                 Key::named("vm-lead-key"),
                 "key",
-                ROW_GLYPH,
+                icon::MD,
                 Role::TextHi,
             ));
         lead.style.justify_content = taffy::JustifyContent::CENTER;
@@ -102,8 +85,8 @@ pub(crate) fn head(back: bool, title: &str, actions: Vec<View>, cx: &ViewCx<'_>)
     )
     .grow();
     let mut row = centred(view::row(Key::named("vm-head")))
-        .height(HEAD)
-        .gap(cx.theme.spacing.xs)
+        .height(side + cx.theme.spacing.xs)
+        .gap(cx.theme.spacing.sm)
         .child(lead)
         .child(title)
         .children(actions);
@@ -112,11 +95,12 @@ pub(crate) fn head(back: bool, title: &str, actions: Vec<View>, cx: &ViewCx<'_>)
 }
 
 /// The part that takes what is left of the card and scrolls.
-pub(crate) fn body(state: &State, children: Vec<View>, cx: &ViewCx<'_>) -> View {
-    let content = view::col(Key::named("vm-content"))
-        .gap(cx.theme.spacing.xs)
+pub(crate) fn body(state: &State, screen: Screen, children: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let content = view::col(k_content(screen))
+        .gap(cx.theme.spacing.lg)
         .children(children);
-    let tall = state.body.unwrap_or(FIRST_BODY);
+    // Before the first layout says how tall it is.
+    let tall = state.body.unwrap_or(MAX_HEIGHT / 4.0);
     let mut body = view::col(k_body()).grow().clip().child(scroll_area(
         k_scroll(),
         &state.scroll,
@@ -128,98 +112,103 @@ pub(crate) fn body(state: &State, children: Vec<View>, cx: &ViewCx<'_>) -> View 
     body
 }
 
-/// A row that keeps its own height at the bottom of the card.
+/// A row that keeps its own height outside what scrolls.
 pub(crate) fn foot(key: &str, mut row: View) -> View {
     row.key = Key::named(key);
     row.style.flex_shrink = 0.0;
     row
 }
 
-pub(crate) fn line(key: &str) -> View {
-    let mut line = view::row(Key::named(key)).fill(Role::Divider).height(1.0);
-    line.style.flex_shrink = 0.0;
-    line
+/// The three tabs, `at` lit.
+pub(crate) fn tabs(at: Tab, cx: &ViewCx<'_>) -> View {
+    let items = [
+        ("key", copy::VAULT_TAB_VAULT),
+        ("wand-sparkles", copy::VAULT_TAB_GENERATOR),
+        ("user-trash", copy::VAULT_TAB_TRASH),
+    ];
+    let selected = TABS.iter().position(|tab| *tab == at).unwrap_or(0);
+    segmented_tabs(k_tabs(), &items, selected, cx).shrink(0.0)
 }
 
-/// The three tabs, `screen`'s lit.
-pub(crate) fn tabs(screen: Screen, cx: &ViewCx<'_>) -> View {
-    let tab = |key: &str, icon: &'static str, label: &str, on: bool| {
-        let role = if on { Role::Accent } else { Role::TextHi };
-        let mut tab = view::col(Key::named(key))
-            .grow()
-            .padding_xy(0.0, cx.theme.spacing.xs)
-            .gap(cx.theme.spacing.xs)
-            .radius(cx.theme.metrics.radius.field)
-            .interactive()
-            .focusable()
-            .child(glyph(Key::named(&format!("{key}-icon")), icon, GLYPH, role))
-            .child(text(
-                Key::named(&format!("{key}-label")),
-                label,
-                cx.theme.type_scale.caption,
-                Weight::Regular,
-                role,
-            ));
-        tab.style.align_items = taffy::AlignItems::CENTER;
-        if on {
-            tab = tab.fill(Role::AccentSoft);
+/// A segmented choice whose segments share the whole width.
+pub(crate) fn modes(key: Key, options: &[&str], selected: usize, cx: &ViewCx<'_>) -> View {
+    let mut modes = segmented(key, options, selected, cx).shrink(0.0);
+    for (i, segment) in modes.children.iter_mut().enumerate() {
+        if segment.key == segment_key(&key, i) {
+            segment.style.flex_grow = 1.0;
+            segment.style.flex_basis = taffy::Dimension::length(0.0);
+            segment.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
         }
-        tab
-    };
-    let row = view::row(Key::named("vm-tabs"))
-        .child(tab(
-            "vm-tab-vault",
-            "key",
-            copy::VAULT_TAB_VAULT,
-            screen == Screen::List,
-        ))
-        .child(tab(
-            "vm-tab-generator",
-            "view-refresh",
-            copy::VAULT_TAB_GENERATOR,
-            screen == Screen::Generator,
-        ))
-        .child(tab(
-            "vm-tab-trash",
-            "user-trash",
-            copy::VAULT_TAB_TRASH,
-            screen == Screen::Trash,
-        ));
-    foot("vm-tabs", row)
+    }
+    modes
 }
 
-/// A section's title and, at its end, how many it holds.
-pub(crate) fn section(key: &str, title: &str, count: Option<usize>, cx: &ViewCx<'_>) -> View {
-    let mut row = view::row(Key::named(key))
-        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs)
-        .child(
-            elided(
+/// A plate of rows.
+pub(crate) fn card(key: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
+    plate(Key::named(key), rows, cx).shrink(0.0)
+}
+
+/// A plate under its label and, at the label's end, how many it holds.
+pub(crate) fn section(
+    key: &str,
+    title: &str,
+    count: Option<usize>,
+    rows: Vec<View>,
+    cx: &ViewCx<'_>,
+) -> View {
+    let mut head = view::row(Key::named(&format!("{key}-head"))).child(
+        view::col(Key::named(&format!("{key}-label-box")))
+            .grow()
+            .min_width(0.0)
+            .child(section_label(
                 Key::named(&format!("{key}-title")),
                 title,
-                cx.theme.type_scale.row_secondary,
-                Weight::Semibold,
-                Role::TextHi,
-            )
-            .grow(),
-        );
+                cx,
+            )),
+    );
     if let Some(count) = count {
-        row = row.child(text(
+        head = head.child(text(
             Key::named(&format!("{key}-count")),
             &count.to_string(),
-            cx.theme.type_scale.caption,
-            Weight::Regular,
+            cx.theme.type_scale.mini,
+            Weight::Label,
             Role::TextFaint,
         ));
+        head = head
+            .padding_sides(0.0, 0.0, 0.0)
+            .margin(0.0, cx.theme.spacing.lg, 0.0, 0.0);
     }
-    row
+    view::col(Key::named(key))
+        .shrink(0.0)
+        .child(head)
+        .child(card(&format!("{key}-card"), rows, cx))
 }
 
-pub(crate) fn card(key: &str, rows: Vec<View>, cx: &ViewCx<'_>) -> View {
-    view::col(Key::named(key))
-        .fill(Role::Card)
-        .radius(cx.theme.metrics.radius.field)
-        .padding(cx.theme.spacing.xs)
-        .children(rows)
+/// What a row of a plate holds that is not a list row: inset as its text.
+pub(crate) fn inset(key: Key, mut child: View, cx: &ViewCx<'_>) -> View {
+    child.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    view::col(key)
+        .padding_xy(cx.theme.spacing.sm, cx.theme.spacing.xs)
+        .child(child)
+}
+
+/// A label and its check capsule; the whole row switches it.
+pub(crate) fn switch_row(key: Key, label: &str, on: bool, enabled: bool, cx: &ViewCx<'_>) -> View {
+    let words = elided(
+        Key::named("vm-switch-label"),
+        label,
+        cx.theme.type_scale.body,
+        Weight::Regular,
+        Role::TextHi,
+    )
+    .grow();
+    let mark = check_capsule_mark(key, Key::named(&format!("{key:?}-mark")), on, true, cx);
+    let state = if enabled {
+        RowState::Control
+    } else {
+        RowState::Disabled
+    };
+    row(key, vec![words, mark.shrink(0.0)], state, cx)
 }
 
 pub(crate) fn kind_name(kind: ItemKind) -> &'static str {
@@ -232,6 +221,15 @@ pub(crate) fn kind_name(kind: ItemKind) -> &'static str {
     }
 }
 
+/// A box of one size for what leads a row.
+fn lead_box(key: Key, child: View) -> View {
+    let side = control::ICON_BUTTON_SIZE;
+    let mut boxed = centred(view::row(key)).size(side, side).child(child);
+    boxed.style.justify_content = taffy::JustifyContent::CENTER;
+    boxed.style.flex_shrink = 0.0;
+    boxed
+}
+
 /// The type's glyph, in the box a site's icon will stand in.
 pub(crate) fn icon_box(key: Key, kind: ItemKind) -> View {
     let name = match kind {
@@ -241,17 +239,10 @@ pub(crate) fn icon_box(key: Key, kind: ItemKind) -> View {
         ItemKind::Identity => "smile",
         ItemKind::SshKey => "terminal",
     };
-    let mut boxed = centred(view::row(key))
-        .size(ICON_BOX, ICON_BOX)
-        .child(glyph(
-            Key::named("vm-kind-glyph"),
-            name,
-            ROW_GLYPH,
-            Role::TextHi,
-        ));
-    boxed.style.justify_content = taffy::JustifyContent::CENTER;
-    boxed.style.flex_shrink = 0.0;
-    boxed
+    lead_box(
+        key,
+        glyph(Key::named("vm-kind-glyph"), name, icon::MD, Role::TextHi),
+    )
 }
 
 /// An item's row: its box, name over `sub`, and `actions`.
@@ -269,29 +260,28 @@ pub(crate) fn item_row(
         .child(elided(
             Key::named("vm-row-name"),
             name,
-            cx.theme.type_scale.body,
+            cx.theme.type_scale.row_title,
             Weight::Regular,
             Role::TextHi,
         ))
         .child(elided(
             Key::named("vm-row-sub"),
             sub,
-            cx.theme.type_scale.caption,
+            cx.theme.type_scale.row_secondary,
             Weight::Regular,
-            Role::TextFaint,
+            Role::TextLo,
         ));
     words.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
-    centred(view::row(key))
-        .height(ROW)
-        .padding_xy(cx.theme.spacing.sm, 0.0)
-        .gap(cx.theme.spacing.sm)
-        .child(row_icon(kind, site))
-        .child(words)
-        .children(actions)
+    let actions = actions.into_iter().map(|action| action.shrink(0.0));
+    let children = std::iter::once(row_icon(kind, site, cx))
+        .chain([words])
+        .chain(actions)
+        .collect();
+    tall_row(key, children, RowState::Static, cx)
 }
 
 /// A row's icon box: its site's picture, else the type's glyph.
-fn row_icon(kind: ItemKind, site: Option<ImageHandle>) -> View {
+fn row_icon(kind: ItemKind, site: Option<ImageHandle>, cx: &ViewCx<'_>) -> View {
     let key = Key::named("vm-row-icon");
     let Some(image) = site else {
         return icon_box(key, kind);
@@ -300,15 +290,10 @@ fn row_icon(kind: ItemKind, site: Option<ImageHandle>) -> View {
         Key::named("vm-row-site"),
         image.id,
         image.size,
-        ROW_GLYPH / 4.0,
+        cx.theme.radius_xs,
     )
-    .size(ROW_GLYPH, ROW_GLYPH);
-    let mut held = centred(view::row(key))
-        .size(ICON_BOX, ICON_BOX)
-        .child(picture);
-    held.style.justify_content = taffy::JustifyContent::CENTER;
-    held.style.flex_shrink = 0.0;
-    held
+    .size(icon::MD, icon::MD);
+    lead_box(key, picture)
 }
 
 /// A screen with nothing but its words: locked, off or not read yet.
@@ -321,7 +306,7 @@ pub(crate) fn message(off: Option<&str>, shown: &MenuShown, cx: &ViewCx<'_>) -> 
     col = col.child(glyph(
         Key::named("vm-locked-icon"),
         "lock",
-        BUTTON,
+        control::ICON_BUTTON_SIZE,
         Role::TextHi,
     ));
     match off {
@@ -381,46 +366,44 @@ pub(crate) fn confirm(line: &str, cx: &ViewCx<'_>) -> View {
     foot("vm-confirm-row", col)
 }
 
-/// The notice and the offline line, at the top of what scrolls.
+/// The notice of the last thing done, which stays in sight over what scrolls.
+pub(crate) fn notice(shown: &MenuShown, cx: &ViewCx<'_>) -> Option<View> {
+    let words = shown.notice?;
+    let col = view::col(Key::named("vm-notice-row"))
+        .padding_xy(cx.theme.spacing.sm, 0.0)
+        .child(note("vm-notice", words, Role::TextHi, cx));
+    Some(foot("vm-notice-row", col))
+}
+
+/// The offline line, at the top of what scrolls.
 pub(crate) fn warnings(shown: &MenuShown, cx: &ViewCx<'_>) -> Vec<View> {
-    let mut out = Vec::new();
-    if let Some(notice) = shown.notice {
-        out.push(foot(
-            "vm-notice-row",
-            view::col(Key::named("vm-notice-row")).child(note(
-                "vm-notice",
-                notice,
-                Role::TextHi,
+    if !shown.offline {
+        return Vec::new();
+    }
+    let col = view::col(Key::named("vm-offline"))
+        .gap(cx.theme.spacing.xs)
+        .padding_xy(cx.theme.spacing.sm, 0.0)
+        .child(note(
+            "vm-offline-title",
+            copy::VAULT_OFFLINE,
+            Role::TextHi,
+            cx,
+        ))
+        .child(note(
+            "vm-offline-line",
+            copy::VAULT_OFFLINE_LINE,
+            Role::TextFaint,
+            cx,
+        ))
+        .child(
+            view::row(Key::named("vm-offline-actions")).child(button_with_icon(
+                Key::named("vm-retry"),
+                "view-refresh",
+                copy::VAULT_RETRY,
+                ButtonKind::Normal,
+                true,
                 cx,
             )),
-        ));
-    }
-    if shown.offline {
-        let col = view::col(Key::named("vm-offline"))
-            .gap(cx.theme.spacing.xs)
-            .child(note(
-                "vm-offline-title",
-                copy::VAULT_OFFLINE,
-                Role::TextHi,
-                cx,
-            ))
-            .child(note(
-                "vm-offline-line",
-                copy::VAULT_OFFLINE_LINE,
-                Role::TextFaint,
-                cx,
-            ))
-            .child(
-                view::row(Key::named("vm-offline-actions")).child(button_with_icon(
-                    Key::named("vm-retry"),
-                    "view-refresh",
-                    copy::VAULT_RETRY,
-                    ButtonKind::Normal,
-                    true,
-                    cx,
-                )),
-            );
-        out.push(foot("vm-offline", col));
-    }
-    out
+        );
+    vec![foot("vm-offline", col)]
 }

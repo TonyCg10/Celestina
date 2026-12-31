@@ -5,7 +5,7 @@ use celestina_ui::TextFit::{self, End, Middle};
 use celestina_ui::{DrawPart, DrawShape, Key, UiEvent, View, ViewKind};
 
 use super::*;
-use crate::controls::testing::{Bench, Stage};
+use crate::usage::bench::Bench;
 
 fn list_key() -> Key {
     Key::named("usage")
@@ -25,14 +25,12 @@ fn row(name: &str, share: f32, tone: Tone) -> UsageRow {
     }
 }
 
-fn bench(rows: Vec<UsageRow>) -> Bench<Stage> {
+fn bench(rows: Vec<UsageRow>) -> Bench {
     let state = ListState::new();
-    Bench::new(Stage::new(move |cx| {
-        usage_list(list_key(), &state, &rows, SIZE, "Empty folder", cx)
-    }))
+    Bench::new(move |cx| usage_list(list_key(), &state, &rows, SIZE, "Empty folder", cx))
 }
 
-fn draw(b: &Bench<Stage>, row: &str, part_name: &str) -> Vec<DrawPart> {
+fn draw(b: &Bench, row: &str, part_name: &str) -> Vec<DrawPart> {
     match &b
         .view_of(part(Key::named(row), part_name))
         .expect("part")
@@ -50,7 +48,7 @@ fn text_of(view: &View) -> &str {
     }
 }
 
-fn fill_of(b: &Bench<Stage>, name: &str) -> Option<Role> {
+fn fill_of(b: &Bench, name: &str) -> Option<Role> {
     match &b.view_of(Key::named(name)).expect("row").kind {
         ViewKind::Box { fill, .. } => *fill,
         other => panic!("not a box: {other:?}"),
@@ -124,9 +122,7 @@ fn the_cursor_row_sits_on_the_selected_fill_and_a_click_reports_the_row() {
         s.set_cursor(Some(1));
         s
     };
-    let mut b = Bench::new(Stage::new(move |cx| {
-        usage_list(list_key(), &state, &rows, SIZE, "", cx)
-    }));
+    let mut b = Bench::new(move |cx| usage_list(list_key(), &state, &rows, SIZE, "", cx));
     assert_eq!(fill_of(&b, "b"), Some(Role::SelectedWash));
     assert_eq!(fill_of(&b, "a"), None);
     b.click(Key::named("a"));

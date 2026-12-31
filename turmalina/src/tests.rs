@@ -1391,7 +1391,7 @@ fn a_selected_key_has_an_outline() {
     let outline_of = |at: u8| {
         let key = Part::Cap(at).key(Node::Main);
         // The selected mark's key, as `pieces::tile_selected` names it.
-        find(&view, Key::named(&format!("{key:?}/chosen")))
+        find(&view, Key::named(&format!("{key:?}/chosen-outline")))
     };
     assert!(outline_of(1).is_some());
     assert!(outline_of(0).is_none());

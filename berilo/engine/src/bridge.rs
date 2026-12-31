@@ -2,6 +2,8 @@
 //! tell Berilo, parsed from untyped arguments. Anything else is dropped.
 //! No message grants anything; the receiver checks gestures and URLs.
 
+use zeroize::Zeroizing;
+
 pub const MAX_TEXT: usize = 8 * 1024 * 1024;
 pub const MAX_PNG: usize = 32 * 1024 * 1024;
 pub const MAX_FIELDS: u32 = 64;
@@ -18,10 +20,43 @@ pub const MAX_PER_SECOND: u32 = 100;
 /// and PNG) fits once.
 pub const MAX_BYTES_PER_SECOND: usize = 2 * MAX_TEXT + MAX_PNG;
 
+/// Text a page sent, which may be a password: wiped on drop, never printed.
+#[derive(Clone, PartialEq)]
+pub struct Typed(Zeroizing<String>);
+
+impl Typed {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The text for a holder that does not wipe it.
+    fn into_plain(mut self) -> String {
+        std::mem::take(&mut *self.0)
+    }
+}
+
+impl From<String> for Typed {
+    fn from(text: String) -> Self {
+        Self(Zeroizing::new(text))
+    }
+}
+
+impl From<&str> for Typed {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
+    }
+}
+
+impl std::fmt::Debug for Typed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Typed")
+    }
+}
+
 /// One argument as the renderer forwards it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Arg {
-    Str(String),
+    Str(Typed),
     Num(f64),
     Bool(bool),
     Bytes(Vec<u8>),
@@ -127,10 +162,13 @@ pub enum BridgeMessage {
         audio: bool,
     },
     DisplayStop,
-    FormValues {
-        user: String,
-        password: String,
+    /// The person sent a form that makes an account. It never gets an answer.
+    Signup {
+        user: Typed,
+        password: Typed,
     },
+    /// The password field of the last [`Self::Signup`] went away.
+    SignupGone,
     PkgStorage {
         package: String,
         op: PkgOp,
@@ -173,8 +211,12 @@ pub struct FrameRef {
 }
 
 fn text(arg: Option<Arg>, max: usize) -> Option<String> {
+    typed(arg, max).map(Typed::into_plain)
+}
+
+fn typed(arg: Option<Arg>, max: usize) -> Option<Typed> {
     match arg {
-        Some(Arg::Str(s)) if s.len() <= max => Some(s),
+        Some(Arg::Str(s)) if s.as_str().len() <= max => Some(s),
         _ => None,
     }
 }
@@ -262,12 +304,16 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
             exact(0)?;
             BridgeMessage::DisplayStop
         }
-        "form-values" => {
+        "signup" => {
             exact(2)?;
-            BridgeMessage::FormValues {
-                user: text(it.next(), MAX_CREDENTIAL)?,
-                password: text(it.next(), MAX_CREDENTIAL)?,
+            BridgeMessage::Signup {
+                user: typed(it.next(), MAX_CREDENTIAL)?,
+                password: typed(it.next(), MAX_CREDENTIAL)?,
             }
+        }
+        "signup-gone" => {
+            exact(0)?;
+            BridgeMessage::SignupGone
         }
         "pkg-storage" => {
             exact(4)?;
@@ -413,7 +459,7 @@ mod tests {
     use super::*;
 
     fn s(v: &str) -> Arg {
-        Arg::Str(v.to_owned())
+        Arg::Str(v.into())
     }
 
     #[test]
@@ -520,10 +566,7 @@ mod tests {
     #[test]
     fn sizes_are_capped() {
         let big = "a".repeat(MAX_TEXT + 1);
-        assert_eq!(
-            parse("copy", vec![Arg::Str(big), s(""), Arg::Bool(false)]),
-            None
-        );
+        assert_eq!(parse("copy", vec![s(&big), s(""), Arg::Bool(false)]), None);
         assert_eq!(
             parse(
                 "copy",
@@ -534,16 +577,40 @@ mod tests {
         assert_eq!(
             parse(
                 "pkg-storage",
-                vec![
-                    s("p"),
-                    s("set"),
-                    Arg::Str("k".repeat(MAX_PKG_KEY + 1)),
-                    s("v")
-                ]
+                vec![s("p"), s("set"), s(&"k".repeat(MAX_PKG_KEY + 1)), s("v")]
             ),
             None
         );
         assert!(parse("copy", vec![s("t"), s("<b>t</b>"), Arg::Bool(false)]).is_some());
+    }
+
+    #[test]
+    fn a_signup_is_two_texts_of_bounded_size() {
+        assert_eq!(
+            parse("signup", vec![s("ana"), s("clave")]),
+            Some(BridgeMessage::Signup {
+                user: "ana".into(),
+                password: "clave".into()
+            })
+        );
+        let over = "c".repeat(MAX_CREDENTIAL + 1);
+        for args in [
+            vec![s("ana")],
+            vec![s("ana"), s("clave"), s("clave")],
+            vec![s("ana"), Arg::Num(1.0)],
+            vec![Arg::Bool(true), s("clave")],
+            vec![s("ana"), s(&over)],
+            vec![s(&over), s("clave")],
+        ] {
+            assert_eq!(parse("signup", args), None);
+        }
+        assert_eq!(
+            parse("signup-gone", vec![]),
+            Some(BridgeMessage::SignupGone)
+        );
+        assert_eq!(parse("signup-gone", vec![s("ana")]), None);
+        assert_eq!(parse("form-values", vec![s("ana"), s("clave")]), None);
+        assert_eq!(format!("{:?}", s("clave")), "Str(Typed)");
     }
 
     #[test]

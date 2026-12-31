@@ -18,7 +18,8 @@ use berilo_vault_io::{
     items::{Field, GenSpec, ItemKind},
     menu::{
         icons::Icons, Ask, CustomShown, DetailShown, FieldShown, FormFieldShown, FormShown,
-        GenShown, ListShown, MenuClick, MenuShown, Page, RowShown, Screen, Slot, TrashShown,
+        GenMode, GenShown, ListShown, MenuClick, MenuShown, Page, RowShown, Screen, Slot,
+        TrashShown,
     },
 };
 
@@ -72,6 +73,31 @@ fn input(field: Field, value: &str) -> FormFieldShown {
     }
 }
 
+fn made(mode: GenMode, output: &str) -> GenShown {
+    let words = matches!(mode, GenMode::Phrase | GenMode::UserWords);
+    let len = if words { 5 } else { 20 };
+    GenShown {
+        mode,
+        spec: GenSpec {
+            len,
+            words,
+            ..spec()
+        },
+        output: Some(output.into()),
+        hidden: false,
+        mail: "ana@example.org".into(),
+        number: true,
+        capital: false,
+    }
+}
+
+/// The generator in `mode`, its page changed by `change`.
+fn generator(mode: GenMode, change: impl FnOnce(&mut GenShown)) -> MenuShown {
+    let mut gen = made(mode, "cobrelince42");
+    change(&mut gen);
+    shown(Screen::Generator, Page::Generator(gen))
+}
+
 fn form(kind: ItemKind) -> Page {
     Page::Form(FormShown {
         id: None,
@@ -101,7 +127,6 @@ fn form(kind: ItemKind) -> Page {
         error: Some(("not saved", LONG)),
         unconfirmed: false,
         can_take_from_page: true,
-        spec: spec(),
     })
 }
 
@@ -166,11 +191,10 @@ fn screens() -> Vec<MenuShown> {
         shown(Screen::Form, form(ItemKind::Card)),
         shown(
             Screen::Generator,
-            Page::Generator(GenShown {
-                spec: spec(),
-                output: Some("Kv9#tR2m!xQ7pLd4Kv9#tR2m!xQ7pLd4Kv9#tR2m!xQ7pLd4".into()),
-                hidden: false,
-            }),
+            Page::Generator(made(
+                GenMode::Password,
+                "Kv9#tR2m!xQ7pLd4Kv9#tR2m!xQ7pLd4Kv9#tR2m!xQ7pLd4",
+            )),
         ),
         shown(
             Screen::Trash,
@@ -179,6 +203,9 @@ fn screens() -> Vec<MenuShown> {
                 rows: vec![row("t", false)],
             }),
         ),
+        generator(GenMode::Phrase, |_| {}),
+        generator(GenMode::UserWords, |_| {}),
+        generator(GenMode::UserPlus, |gen| gen.mail = "".into()),
     ]
 }
 
@@ -251,7 +278,11 @@ fn keys_map_back_to_clicks() {
     assert_eq!(open, Some(VaultClick::Menu(MenuClick::Open("f".into()))));
     let fill = list.click_of(Key::indexed("vm-fill", 0));
     assert_eq!(fill, Some(VaultClick::Menu(MenuClick::Fill("s".into()))));
-    let choose = list.click_of(Pick::Kind.anchor());
+    let mut plain = screens().swap_remove(2);
+    if let Page::List(rows) = &mut plain.page {
+        rows.confirm = None;
+    }
+    let choose = state(plain).click_of(Pick::Kind.anchor());
     assert_eq!(choose, Some(VaultClick::Choose(Pick::Kind)));
     assert_eq!(list.click_of(Key::named("other")), None);
     let detail = state(screens().swap_remove(4));
@@ -347,10 +378,73 @@ fn a_creation_nobody_confirmed_offers_no_retry() {
 }
 
 #[test]
-fn a_length_is_taken_only_in_range() {
-    let state = state(screens().swap_remove(7));
-    assert_eq!(state.typed(LENGTH, "2"), None);
-    assert_eq!(state.typed(LENGTH, "24"), Some(MenuClick::GenLength(24)));
+fn the_slider_counts_from_the_modes_shortest() {
+    let password = state(generator(GenMode::Password, |_| {}));
+    let slider = Key::named("vm-length");
+    assert_eq!(password.slid(slider, 4), Some(MenuClick::GenLength(12)));
+    let phrase = state(generator(GenMode::Phrase, |_| {}));
+    assert_eq!(phrase.slid(slider, 4), Some(MenuClick::GenLength(7)));
+    assert_eq!(phrase.slid(Key::named("other"), 4), None);
+    let user = state(generator(GenMode::UserWords, |_| {}));
+    assert_eq!(user.slid(slider, 4), None);
+}
+
+/// The clicks the screen on show offers for the generator's switches.
+fn switches(menu: MenuShown) -> Vec<GenOption> {
+    let state = state(menu);
+    let bound = state.shown().map(|shown| bindings(&state, shown));
+    bound
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(_, click)| match click {
+            VaultClick::Menu(MenuClick::Gen(option)) => Some(option),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_switch_that_would_be_ignored_is_disabled() {
+    use GenOption::{DigitsOnly, Nonconfusable, Symbols, UserCapital, UserNumber};
+    let password = |digits, confusable| {
+        switches(generator(GenMode::Password, |gen| {
+            gen.spec.digits_only = digits;
+            gen.spec.nonconfusable = confusable;
+        }))
+    };
+    assert_eq!(password(false, false), [Symbols, DigitsOnly, Nonconfusable]);
+    assert_eq!(password(true, false), [DigitsOnly]);
+    assert_eq!(password(false, true), [DigitsOnly, Nonconfusable]);
+    assert_eq!(switches(generator(GenMode::Phrase, |_| {})), []);
+    let words = switches(generator(GenMode::UserWords, |_| {}));
+    assert_eq!(words, [UserNumber, UserCapital]);
+    assert_eq!(switches(generator(GenMode::UserPlus, |_| {})), []);
+}
+
+#[test]
+fn a_tag_without_an_address_asks_for_one() {
+    let words = |mail: &str, output: Option<&str>| {
+        let menu = generator(GenMode::UserPlus, |gen| {
+            gen.mail = mail.into();
+            gen.output = output.map(Into::into);
+        });
+        let theme = Theme::dark().windowed();
+        let view = menu_view(&state(menu), &theme, WIDE);
+        let mut drawn = Vec::new();
+        texts(&view, &mut drawn);
+        drawn.iter().any(|t| t == copy::VAULT_GEN_MAIL_BAD)
+    };
+    assert!(words("ana", None));
+    assert!(words("", None));
+    assert!(!words("ana@example.org", Some("ana+k7mw2q@example.org")));
+    assert!(!words("ana@example.org", None));
+}
+
+#[test]
+fn the_mail_field_is_typed_into_the_model() {
+    let state = state(generator(GenMode::UserPlus, |_| {}));
+    let typed = state.typed(MAIL, "a@example.org");
+    assert_eq!(typed, Some(MenuClick::GenMail("a@example.org".into())));
     assert_eq!(state.typed(FieldId(1), "x"), None);
 }
 
@@ -381,5 +475,241 @@ fn every_screen_lays_out_without_overflow() {
             !matches!(f, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. }))
         });
         assert_eq!(faults, vec![], "{screen:?}");
+    }
+}
+
+/// The window the scroll tests draw in.
+const WIDE: (f32, f32) = (1280.0, 600.0);
+
+/// Lays the menu out, hands the scroll what a tick would and turns the wheel
+/// over `key`: whether the menu took it, and the offset it settled at.
+fn wheeled(state: &mut State, key: Key, dy: f32) -> (bool, f32) {
+    let theme = Theme::dark().windowed();
+    let tree = laid_out(menu_view(state, &theme, WIDE), WIDE);
+    let screen = state.shown().map(|s| s.screen).unwrap_or(Screen::Off);
+    let content = rect_of(&tree, parts::k_content(screen)).h;
+    let view = rect_of(&tree, parts::k_body()).h;
+    state.scroll.set_extent(content, view);
+    let took = state.wheel(key, dy);
+    state
+        .scroll
+        .tick(Instant::now() + std::time::Duration::from_secs(1), true);
+    (took, state.scroll.offset())
+}
+
+/// A list of 61 rows with nothing but rows in it.
+fn long_list() -> MenuShown {
+    let mut menu = screens().swap_remove(2);
+    menu.offline = false;
+    menu.notice = None;
+    if let Page::List(list) = &mut menu.page {
+        list.refusal = None;
+        list.confirm = None;
+        list.suggestions = vec![row("s", true)];
+        list.favorites = vec![row("f", false)];
+        list.all = (0..59).map(|i| row(&i.to_string(), false)).collect();
+    }
+    menu
+}
+
+#[test]
+fn the_wheel_scrolls_the_menu() {
+    let mut menu = state(long_list());
+    let row = Key::indexed("vm-row", 3);
+    let (took, offset) = wheeled(&mut menu, row, 120.0);
+    assert!(took && offset > 0.0, "{offset}");
+    for _ in 0..200 {
+        menu.wheel(row, 400.0);
+    }
+    let (_, end) = wheeled(&mut menu, row, 400.0);
+    let (_, again) = wheeled(&mut menu, row, 400.0);
+    assert!((end - again).abs() < 0.5, "{end} {again}");
+    // A button, the catcher of a gap and the area under the rows.
+    for key in [
+        Key::indexed("vm-copy", 2),
+        Key::named("vm-catcher"),
+        celestina_app::wheel_key(parts::k_scroll()),
+    ] {
+        assert!(menu.wheel(key, -10.0), "{key:?}");
+    }
+}
+
+#[test]
+fn the_wheel_of_another_card_is_not_the_menus() {
+    let mut menu = state(long_list());
+    let (took, offset) = wheeled(&mut menu, Key::named("focus-list-catcher"), 120.0);
+    assert!(!took && offset == 0.0);
+    menu.set(None);
+    assert!(!menu.wheel(Key::named("vm-catcher"), 120.0));
+}
+
+#[test]
+fn each_page_scrolls() {
+    let screens = screens();
+    for at in [4, 5, 7, 8] {
+        let mut menu = shown(screens[at].screen, Page::Locked);
+        menu.page = self::screens().swap_remove(at).page;
+        if let Page::Trash(trash) = &mut menu.page {
+            trash.rows = (0..20).map(|i| row(&i.to_string(), false)).collect();
+        }
+        let screen = menu.screen;
+        let mut state = state(menu);
+        // As short as the card gets.
+        state.body = Some(80.0);
+        let (took, offset) = wheeled(&mut state, Key::named("vm-catcher"), 120.0);
+        assert!(took && offset > 0.0, "{screen:?} {offset}");
+    }
+}
+
+#[test]
+fn back_returns_to_the_same_row() {
+    let mut menu = state(long_list());
+    let (_, left) = wheeled(&mut menu, Key::indexed("vm-row", 3), 120.0);
+    assert!(left > 0.0);
+    menu.set(Some(screens().swap_remove(4)));
+    assert_eq!(menu.scroll.offset(), 0.0);
+    menu.set(Some(screens().swap_remove(5)));
+    assert_eq!(menu.scroll.offset(), 0.0);
+    menu.set(Some(long_list()));
+    assert_eq!(menu.scroll.offset(), left);
+    menu.set(Some(screens().swap_remove(1)));
+    menu.set(Some(long_list()));
+    assert_eq!(menu.scroll.offset(), 0.0);
+}
+
+#[test]
+fn every_binding_has_a_view() {
+    let mut all = screens();
+    all.push(long_list());
+    let mut empty = long_list();
+    if let Page::List(list) = &mut empty.page {
+        list.suggestions.clear();
+        list.favorites.clear();
+        list.all.clear();
+    }
+    all.push(empty);
+    let mut unasked = screens().swap_remove(4);
+    if let Page::Detail(detail) = &mut unasked.page {
+        detail.confirm = None;
+    }
+    all.push(unasked);
+    let theme = Theme::dark().windowed();
+    for menu in all {
+        let screen = menu.screen;
+        let state = state(menu);
+        let tree = laid_out(menu_view(&state, &theme, WIDE), WIDE);
+        let bound = state.shown().map(|shown| bindings(&state, shown));
+        for (key, click) in bound.unwrap_or_default() {
+            assert!(tree.node_by_key(key).is_some(), "{screen:?}: {click:?}");
+        }
+    }
+}
+
+/// The node keyed `key` in `view`.
+fn node(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| node(child, key))
+}
+
+/// The look values of a node: its corner, its insets, its gap and its text.
+fn look(view: &View) -> Vec<String> {
+    let mut out = Vec::new();
+    match &view.kind {
+        celestina_ui::ViewKind::Box { radius, .. } if *radius > 0.0 => {
+            out.push(format!("radius {radius}"));
+        }
+        celestina_ui::ViewKind::Text { style, .. } => out.push(format!("size {}", style.size)),
+        _ => {}
+    }
+    let zero = taffy::LengthPercentage::length(0.0);
+    if view.style.padding.left != zero {
+        out.push(format!("padding {:?}", view.style.padding.left));
+    }
+    if view.style.gap.width != zero {
+        out.push(format!("gap {:?}", view.style.gap.width));
+    }
+    out
+}
+
+#[test]
+fn the_menu_follows_the_theme() {
+    let plain = Theme::dark().windowed();
+    let mut other = plain.clone();
+    other.radius_lg += 5.0;
+    other.radius_md += 3.0;
+    other.radius_button += 3.0;
+    for space in [
+        &mut other.spacing.xs,
+        &mut other.spacing.sm,
+        &mut other.spacing.md,
+        &mut other.spacing.lg,
+    ] {
+        *space += 1.5;
+    }
+    other.metrics.plate_padding += 5.0;
+    for size in [
+        &mut other.type_scale.mini,
+        &mut other.type_scale.caption,
+        &mut other.type_scale.row_secondary,
+        &mut other.type_scale.body,
+        &mut other.type_scale.row_title,
+    ] {
+        *size *= 1.25;
+    }
+    let state = state(long_list());
+    let (a, b) = (
+        menu_view(&state, &plain, WIDE),
+        menu_view(&state, &other, WIDE),
+    );
+    for key in [
+        Key::named("panel"),
+        Key::named("vm-head"),
+        Key::named("vm-title"),
+        Key::named("vm-all-card"),
+        Key::indexed("vm-row", 1),
+        Key::named("vm-row-name"),
+        Key::named("vm-row-sub"),
+        parts::k_tabs(),
+        parts::k_content(Screen::List),
+    ] {
+        let (Some(a), Some(b)) = (node(&a, key), node(&b, key)) else {
+            unreachable!("no node {key:?}");
+        };
+        let (a, b) = (look(a), look(b));
+        assert!(!a.is_empty(), "{key:?}");
+        assert!(
+            a.iter().all(|value| !b.contains(value)),
+            "{key:?} {a:?} {b:?}"
+        );
+    }
+}
+
+#[test]
+fn the_menu_keeps_no_look_constant() {
+    let sources = [
+        include_str!("mod.rs"),
+        include_str!("parts.rs"),
+        include_str!("list.rs"),
+        include_str!("detail.rs"),
+        include_str!("form.rs"),
+        include_str!("generator.rs"),
+        include_str!("trash.rs"),
+        include_str!("sync.rs"),
+    ];
+    // The card's size is layout, not look.
+    let layout = ["WIDTH", "MAX_HEIGHT"];
+    for source in sources {
+        for line in source.lines() {
+            let Some((_, rest)) = line.split_once("const ") else {
+                continue;
+            };
+            let Some((name, kind)) = rest.split_once(':') else {
+                continue;
+            };
+            let number = kind.trim_start().starts_with("f32");
+            assert!(!number || layout.contains(&name), "{line}");
+        }
     }
 }

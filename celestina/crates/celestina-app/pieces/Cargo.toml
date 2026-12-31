@@ -24,3 +24,5 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 
 [dev-dependencies]
 celestina-app = { path = "..", default-features = false, features = ["test-support"] }
+# The synthetic pointer and key events of the usage views' tests.
+celestina-wayland = { path = "../../celestina-wayland" }

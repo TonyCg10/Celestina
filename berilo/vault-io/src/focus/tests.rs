@@ -34,6 +34,9 @@ fn moved() -> Target {
 
 fn control(status: Status) -> Control {
     let mut c = Control::new(&TEXTS);
+    // These tests are about the question a first fill asks, which is off
+    // unless set.
+    c.set_rules(rules(|s| s.vault_confirm = VaultConfirm::First), "x");
     c.status = status;
     c
 }
@@ -765,4 +768,16 @@ fn the_menu_and_the_list_do_not_mix_answers() {
         done(&mut c, password(None), at).as_slice(),
         [Out::Send { kind: "fill", .. }]
     ));
+}
+
+/// Showing the list asks no server for a picture, by any of its answers.
+#[test]
+fn focusing_a_field_asks_for_no_icon() {
+    let now = Instant::now();
+    let mut c = control(Status::Open);
+    let mut outs = c.field(request(FieldKind::Login), now);
+    outs.extend(answer(&mut c, read(items()), now));
+    assert!(matches!(page(&c, now), Some(FocusPage::Accounts(_))));
+    outs.extend(c.tick(now + Duration::from_secs(1)));
+    assert!(!outs.iter().any(|o| matches!(o, Out::Icon { .. })));
 }

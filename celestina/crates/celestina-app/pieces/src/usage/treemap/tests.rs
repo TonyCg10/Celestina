@@ -1,14 +1,11 @@
-//! The treemap's tests: tiles, cursor, marks and clicks on the bench (a window host laid out with a fixed-advance measure).
+//! The treemap's tests: tiles, cursor, marks and clicks on the bench (laid out with a fixed-advance measure).
 
 use celestina_paint::Role;
 use celestina_tokens::generated::opacity;
 use celestina_ui::{DrawPart, DrawShape, Key, TextFit, UiEvent, View, ViewKind};
 
 use super::*;
-use crate::controls::{
-    field::part,
-    testing::{Bench, Stage},
-};
+use crate::usage::bench::Bench;
 
 fn map() -> Key {
     Key::named("map")
@@ -44,10 +41,8 @@ fn halves() -> Vec<Tile> {
     ]
 }
 
-fn bench(tiles: Vec<Tile>, cursor: Option<usize>) -> Bench<Stage> {
-    Bench::new(Stage::new(move |cx| {
-        treemap(map(), &tiles, cursor, SIZE, cx)
-    }))
+fn bench(tiles: Vec<Tile>, cursor: Option<usize>) -> Bench {
+    Bench::new(move |cx| treemap(map(), &tiles, cursor, SIZE, cx))
 }
 
 fn parts(view: &View) -> &[DrawPart] {

@@ -71,7 +71,7 @@ pub use popup::{AnchorEdge, Gravity, Placement, PopupAction};
 #[cfg(feature = "gl")]
 pub use runtime::{
     run, Anchoring, Config, FrameCx, KeyboardInteractivity, Layer, LayerSpec, Margin, OutputEvent,
-    PopupShell, RunReport, Runtime, RuntimeCtl, RuntimeError, Shell, SurfaceCtl,
+    PanelFrame, PopupShell, RunReport, Runtime, RuntimeCtl, RuntimeError, Shell, SurfaceCtl,
 };
 pub use sender::{RuntimeGone, Sender};
 #[cfg(feature = "gl")]

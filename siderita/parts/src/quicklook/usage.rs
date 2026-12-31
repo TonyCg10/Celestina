@@ -7,10 +7,11 @@
 use std::{collections::HashSet, path::PathBuf, time::Instant};
 
 use celestina_app::{
-    controls::{button, treemap, usage_list, ButtonKind, Tile, Tone, UsageRow},
+    controls::{button, ButtonKind},
     list::{ListOutcome, ListState, Rows},
     Key, Rect, UiEvent, ViewCx,
 };
+use celestina_app_pieces::usage::{treemap, usage_list, Tile, Tone, UsageRow};
 use celestina_core::CancellationToken;
 use celestina_paint::{IconKey, Role, TextStyle, Weight};
 use celestina_tokens::generated::{icon, spacing};

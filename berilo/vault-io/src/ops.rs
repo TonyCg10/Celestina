@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use crate::{
-    menu::{Off, Status},
+    menu::{Off, Status, Text},
     rbw::{self, Call, Expected, Failure, Item, Rbw},
     rules::Terms,
     secret::Secret,
@@ -193,6 +193,22 @@ pub fn nonce() -> Option<String> {
     Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// `n` digits from the system's random source.
+pub fn random_digits(n: usize) -> Option<Text> {
+    use std::io::Read;
+    let mut source = std::fs::File::open("/dev/urandom").ok()?;
+    let mut out = zeroize::Zeroizing::new(String::with_capacity(n));
+    let mut byte = [0u8];
+    while out.len() < n {
+        source.read_exact(&mut byte).ok()?;
+        // Past 250 the last digits would come up more often.
+        if byte[0] < 250 {
+            out.push(char::from(b'0' + byte[0] % 10));
+        }
+    }
+    Some(Text::from(std::mem::take(&mut *out)))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -203,6 +219,7 @@ mod tests {
             include_str!("rbw.rs"),
             include_str!("fill.rs"),
             include_str!("focus.rs"),
+            include_str!("save_offer.rs"),
             include_str!("menu/mod.rs"),
             include_str!("menu/list.rs"),
             include_str!("menu/detail.rs"),
@@ -226,6 +243,13 @@ mod tests {
             format!("{:?}", crate::rbw::Failure::WrongPassword),
             "WrongPassword"
         );
+    }
+
+    #[test]
+    fn random_digits_are_digits() {
+        let digits = super::random_digits(64).unwrap_or_default();
+        assert_eq!(digits.as_str().len(), 64);
+        assert!(digits.as_str().bytes().all(|b| b.is_ascii_digit()));
     }
 
     #[test]

@@ -100,7 +100,7 @@ choices! {
     History default Days90 { Off = "off", Days30 = "30d", Days90 = "90d", Year = "1y", Always = "always" }
     OnExit default Keep { Keep = "keep", Clear = "clear" }
     VaultLock default Min15 { Min1 = "1", Min5 = "5", Min15 = "15", Min30 = "30", Min60 = "60" }
-    VaultConfirm default First { First = "first", Always = "always", Never = "never" }
+    VaultConfirm default Never { First = "first", Always = "always", Never = "never" }
     VaultMatch default Domain { Domain = "domain", Host = "host" }
     /// How long a copied secret stays in the clipboard.
     VaultClipboard default Sec30 { Sec10 = "10s", Sec30 = "30s", Min2 = "2m", Never = "never" }

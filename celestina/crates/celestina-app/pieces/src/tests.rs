@@ -57,7 +57,7 @@ fn wrapping(text: &str, style: &TextStyle, max: Option<f32>) -> (f32, f32) {
     }
 }
 
-fn find(view: &View, key: Key) -> Option<&View> {
+pub(crate) fn find(view: &View, key: Key) -> Option<&View> {
     if view.key == key {
         return Some(view);
     }
@@ -247,10 +247,16 @@ fn a_chosen_tile_is_washed_and_outlined_and_can_be_unchosen() {
         chosen.children[0].kind,
         ViewKind::Box {
             fill: Some(Role::SelectedWash),
-            stroke: Some(Role::SelectedBar),
+            stroke: None,
             ..
         }
     ));
+    let outline = &chosen.children[1];
+    assert!(matches!(
+        outline.kind,
+        ViewKind::Box { stroke: Some(Role::SelectedBar), stroke_width, .. } if stroke_width == 1.0
+    ));
+    assert_eq!(outline.opacity, 0.5);
 }
 
 fn side_list(theme: &Theme, width: f32) -> View {

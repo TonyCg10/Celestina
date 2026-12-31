@@ -687,7 +687,7 @@ fn the_generator_makes_one_and_fills_the_form() {
     t.answer(job, Ok(secret("abc123!")));
     let outs = t.click(MenuClick::CopyGenerated);
     assert!(matches!(outs.as_slice(), [Out::Copy(_)]));
-    let outs = t.click(MenuClick::Gen(GenOption::Words));
+    let outs = t.click(MenuClick::GenMode(GenMode::Phrase));
     assert!(matches!(
         outs.as_slice(),
         [Out::Run(Job::Items(ItemJob::Generate(spec)))] if spec.words && spec.len <= 12
@@ -706,6 +706,129 @@ fn the_generator_makes_one_and_fills_the_form() {
         .iter()
         .find(|f| f.field == FormField::Field(Field::Password));
     assert!(password.is_some_and(|f| f.value.as_str() == "zzz" && !f.masked));
+}
+
+fn generated(text: &str) -> ItemAnswer {
+    let mut out = crate::secret::Secret::new();
+    out.push(text.as_bytes());
+    ItemAnswer::Generated(out)
+}
+
+fn job_of(outs: Vec<Out>) -> ItemJob {
+    match outs.into_iter().next() {
+        Some(Out::Run(Job::Items(job))) => job,
+        _ => unreachable!("no job"),
+    }
+}
+
+fn gen_of(t: &T) -> GenShown {
+    match t.shown().page {
+        Page::Generator(gen) => gen,
+        other => unreachable!("not the generator: {other:?}"),
+    }
+}
+
+#[test]
+fn the_generator_waits_for_the_slider() {
+    let mut t = T::open();
+    t.click(MenuClick::Tab(Tab::Generator));
+    let first = t.click(MenuClick::GenLength(30));
+    assert!(matches!(first.as_slice(), [Out::Wake(_)]));
+    t.now += Duration::from_millis(100);
+    let more = t.click(MenuClick::GenLength(31));
+    assert!(more.is_empty(), "one wake at a time");
+    t.now += Duration::from_millis(100);
+    let left = Duration::from_millis(50);
+    let still = t.c.tick(t.now);
+    assert!(matches!(still.as_slice(), [Out::Wake(rest)] if *rest == left));
+    t.now += Duration::from_millis(100);
+    let job = job_of(t.c.tick(t.now));
+    assert!(matches!(job, ItemJob::Generate(spec) if spec.len == 31));
+    assert!(t.c.tick(t.now).is_empty(), "once");
+}
+
+#[test]
+fn a_length_left_before_it_rests_is_asked_for_on_the_way_back() {
+    let mut t = T::open();
+    let job = job_of(t.click(MenuClick::Tab(Tab::Generator)));
+    t.answer(job, Ok(generated("vieja")));
+    t.click(MenuClick::GenLength(30));
+    t.click(MenuClick::Tab(Tab::Vault));
+    let job = job_of(t.click(MenuClick::Tab(Tab::Generator)));
+    assert!(matches!(job, ItemJob::Generate(spec) if spec.len == 30));
+    assert_eq!(gen_of(&t).output, None);
+}
+
+#[test]
+fn the_generator_makes_user_names() {
+    let mut t = T::open();
+    t.click(MenuClick::Tab(Tab::Generator));
+    let job = job_of(t.click(MenuClick::GenMode(GenMode::UserWords)));
+    assert!(matches!(job, ItemJob::Generate(spec) if spec.words && spec.len == 3));
+    t.answer(job, Ok(generated("copper lynx barn")));
+    let user = gen_of(&t).output.unwrap_or_default();
+    let digits = user.as_str().strip_prefix("copperlynx").unwrap_or_default();
+    assert!(digits.len() == 2 && digits.bytes().all(|b| b.is_ascii_digit()));
+
+    let job = job_of(t.click(MenuClick::GenMode(GenMode::UserPlus)));
+    assert!(
+        matches!(job, ItemJob::Generate(spec) if !spec.words && !spec.symbols && spec.len == 8)
+    );
+    t.answer(job, Ok(generated("K7MW2QXY")));
+    // Every login of the list is "toni", which is no mail.
+    assert_eq!(gen_of(&t).output, None);
+    assert!(t
+        .click(MenuClick::GenMail("ana@example.org".into()))
+        .is_empty());
+    let output = gen_of(&t).output.unwrap_or_default();
+    assert_eq!(output.as_str(), "ana+k7mw2q@example.org");
+    t.c.set_sharing(true);
+    let hidden = gen_of(&t);
+    assert_eq!((hidden.output, hidden.mail.as_str()), (None, ""));
+}
+
+#[test]
+fn the_mail_starts_with_the_most_used_one() {
+    let mut t = T::open();
+    let mut listed = entries();
+    for (entry, user) in
+        listed
+            .iter_mut()
+            .zip(["b@example.org", "a@example.org", "a@example.org", "toni"])
+    {
+        entry.user = Some(user.into());
+    }
+    t.answer(ItemJob::List, Ok(ItemAnswer::List(listed)));
+    t.click(MenuClick::Tab(Tab::Generator));
+    t.click(MenuClick::GenMode(GenMode::UserPlus));
+    assert_eq!(gen_of(&t).mail.as_str(), "a@example.org");
+}
+
+#[test]
+fn the_forms_wands_fill_the_user_and_the_password() {
+    let mut t = T::open();
+    t.click(MenuClick::Tab(Tab::Generator));
+    t.click(MenuClick::GenMode(GenMode::UserPlus));
+    t.click(MenuClick::Tab(Tab::Vault));
+    t.click(MenuClick::New);
+    let user = job_of(t.click(MenuClick::GenerateUser));
+    assert!(matches!(user, ItemJob::Generate(spec) if spec.words && spec.len == 3));
+    let password = job_of(t.click(MenuClick::Generate));
+    assert!(matches!(password, ItemJob::Generate(spec) if !spec.words && spec.len == 16));
+    t.answer(user, Ok(generated("copper lynx barn")));
+    t.answer(password, Ok(generated("zzz")));
+    let form = t.form();
+    let value = |field| {
+        let found = form
+            .fields
+            .iter()
+            .find(|f| f.field == FormField::Field(field));
+        found
+            .map(|f| f.value.as_str().to_owned())
+            .unwrap_or_default()
+    };
+    assert!(value(Field::Username).starts_with("copperlynx"));
+    assert_eq!(value(Field::Password), "zzz");
 }
 
 #[test]
@@ -951,7 +1074,7 @@ fn ruled(url: &str, confirm: VaultConfirm, matching: VaultMatch) -> Menu {
 }
 
 fn plain(url: &str) -> Menu {
-    ruled(url, VaultConfirm::default(), VaultMatch::default())
+    ruled(url, VaultConfirm::First, VaultMatch::default())
 }
 
 #[test]

@@ -43,6 +43,9 @@
 - BER-22: the accounts of a site list under the focused field; Glance sits over the blurred page;
   Ctrl+K opens a finder; a resting pointer shows a tab's picture; `+` and `−` size the open image
   viewer. `berilo-ui` is a package of its own. Not seen on screen.
+- BER-24: the vault menu scrolls and has the compositor's glass on a surface of its own; user name
+  generator; a chosen account fills at once; a card offers to save a new account. Needs the niri fork's
+  plates in popups. Not seen on screen, not run against a real site or vault.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

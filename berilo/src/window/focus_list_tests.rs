@@ -76,21 +76,27 @@ fn items() -> Vec<Item> {
 }
 
 /// A bench on a login page, and what its vault was asked to do.
-struct Desk {
-    b: Bench,
+pub(super) struct Desk {
+    pub(super) b: Bench,
     /// The second window, when the test has one.
     other: Option<Win>,
-    jobs: mpsc::Receiver<Job>,
+    pub(super) jobs: mpsc::Receiver<Job>,
     /// The pointer of the window worked in.
     pointer: Interaction,
 }
 
 impl Desk {
-    fn new(mode: SidebarMode) -> Self {
+    pub(super) fn new(mode: SidebarMode) -> Self {
         let mut b = Bench::new();
         b.browser.ui.set_mode(mode);
         let (send, jobs) = mpsc::channel();
         b.browser.vault_jobs = Some(send);
+        // The question a first fill asks, which is off unless set.
+        let asks = berilo_settings::Settings {
+            vault_confirm: berilo_settings::VaultConfirm::First,
+            ..berilo_settings::Settings::default()
+        };
+        b.browser.vault.set_rules((&asks).into(), "x");
         b.browser.guard.loaded(Loaded::default(), Instant::now());
         let mut desk = Self {
             b,
@@ -103,7 +109,7 @@ impl Desk {
         desk
     }
 
-    fn with_other(mode: SidebarMode) -> (Self, Option<WindowId>) {
+    pub(super) fn with_other(mode: SidebarMode) -> (Self, Option<WindowId>) {
         let mut desk = Self::new(mode);
         let profile = desk.b.browser.profile().id.clone();
         let urls = vec![URL.to_owned()];
@@ -118,7 +124,7 @@ impl Desk {
         (desk, window)
     }
 
-    fn view(&mut self, window: Option<WindowId>) -> ViewId {
+    pub(super) fn view(&mut self, window: Option<WindowId>) -> ViewId {
         assert!(self.b.browser.enter(window));
         match self.b.browser.active_view() {
             Some(view) => view,
@@ -127,7 +133,7 @@ impl Desk {
     }
 
     /// Hands `f` the browser and the window worked in.
-    fn on<R>(
+    pub(super) fn on<R>(
         &mut self,
         window: Option<WindowId>,
         f: impl FnOnce(&mut super::Browser<Fake>, &mut Win, &mut Interaction) -> R,
@@ -156,7 +162,7 @@ impl Desk {
 
     /// Frames until the card is where it stays: tick, view, layout. The
     /// window's page keeps the keys.
-    fn frames(&mut self, window: Option<WindowId>) {
+    pub(super) fn frames(&mut self, window: Option<WindowId>) {
         for _ in 0..4 {
             self.on(window, |browser, win, pointer| {
                 let mut cx = TickCx::new(Instant::now(), true, &mut win.tree, win.view.as_ref())
@@ -176,7 +182,7 @@ impl Desk {
             .focus_moved(Instant::now() - ARM_AFTER - Duration::from_millis(1));
     }
 
-    fn bridge(&mut self, window: Option<WindowId>, message: BridgeMessage) {
+    pub(super) fn bridge(&mut self, window: Option<WindowId>, message: BridgeMessage) {
         let event = EngineEvent::Bridge {
             view: self.view(window),
             frame: frame_ref(),
@@ -186,7 +192,7 @@ impl Desk {
     }
 
     /// The person presses on a field and the page reports it.
-    fn focus_field(&mut self, window: Option<WindowId>, kind: FieldKind) {
+    pub(super) fn focus_field(&mut self, window: Option<WindowId>, kind: FieldKind) {
         self.press_at(window, self.page_point(window));
         let Some(rect) = FieldRect::clamped(0.4, 0.3, 0.2, 0.05) else {
             unreachable!("a sane rectangle");
@@ -195,7 +201,7 @@ impl Desk {
         self.bridge(window, BridgeMessage::Field { kind, sure, rect });
     }
 
-    fn read(&mut self, items: Vec<Item>) -> u32 {
+    pub(super) fn read(&mut self, items: Vec<Item>) -> u32 {
         let token = match self.jobs.try_iter().last() {
             Some(Job::Focus {
                 token,
@@ -216,7 +222,7 @@ impl Desk {
         assert!(self.drawn(window, k_card()));
     }
 
-    fn drawn(&mut self, window: Option<WindowId>, key: Key) -> bool {
+    pub(super) fn drawn(&mut self, window: Option<WindowId>, key: Key) -> bool {
         self.on(window, |_, win, _| win.tree.node_by_key(key).is_some())
     }
 
@@ -234,7 +240,7 @@ impl Desk {
     }
 
     /// The presses and keys the page got since the last call.
-    fn page_got(&mut self) -> Vec<InputEvent> {
+    pub(super) fn page_got(&mut self) -> Vec<InputEvent> {
         std::mem::take(&mut self.b.browser.engine.inputs)
             .into_iter()
             .filter(|event| {
@@ -248,7 +254,7 @@ impl Desk {
             .collect()
     }
 
-    fn page_point(&self, window: Option<WindowId>) -> (f32, f32) {
+    pub(super) fn page_point(&self, window: Option<WindowId>) -> (f32, f32) {
         let win = self.other.as_ref().filter(|_| window.is_some());
         let tree = &win.unwrap_or(&self.b.main).tree;
         let Some(page) = tree.node_by_key(page_key()) else {
@@ -260,7 +266,7 @@ impl Desk {
 
     /// A press and its release at a point, as the host routes them: a raw
     /// area first, else the press outside and the window's own nodes.
-    fn press_at(&mut self, window: Option<WindowId>, (x, y): (f32, f32)) {
+    pub(super) fn press_at(&mut self, window: Option<WindowId>, (x, y): (f32, f32)) {
         self.on(window, |browser, win, pointer| {
             let now = Instant::now();
             if let Some(key) = win.tree.raw_area_at(x, y, now) {
@@ -317,11 +323,11 @@ impl Desk {
         });
     }
 
-    fn page_has_keys(&mut self) -> bool {
+    pub(super) fn page_has_keys(&mut self) -> bool {
         self.b.main.cx().focused() == Some(page_key())
     }
 
-    fn click(&mut self, window: Option<WindowId>, key: Key) {
+    pub(super) fn click(&mut self, window: Option<WindowId>, key: Key) {
         let at = self.on(window, |_, win, _| {
             let Some(node) = win.tree.node_by_key(key) else {
                 unreachable!("{key:?} is not drawn");

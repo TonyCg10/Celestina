@@ -65,9 +65,8 @@ use celestina_app::{
         button, card, check_capsule, icon_button, icon_switch, icon_toggle, pointer_area, row,
         secret_text_field, section_label, segment_key, segmented, segmented_icons, select, slider,
         slider_mute_key, spinner, text_editor, text_field, thumbnail, thumbnail_height,
-        tool_button, treemap, usage_list, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label,
-        PointerSpec, RowState, SliderGlyph, SliderSpec, ThumbState, Tile, ToggleGlyph, Tone,
-        UsageRow,
+        tool_button, ButtonKind, ButtonMask, CursorShape, ImageHandle, Label, PointerSpec,
+        RowState, SliderGlyph, SliderSpec, ThumbState, ToggleGlyph,
     },
     list::{list, ListOutcome, ListState, Rows},
     run, scroll_area, Anchoring, App, AppCx, FieldId, Glide, ImageCx, Key, LayerId, LayerOutput,
@@ -76,6 +75,7 @@ use celestina_app::{
     WindowInput, WindowOptions,
 };
 use celestina_app_kit::grid::GridLayout;
+use celestina_app_pieces::usage::{treemap, usage_list, Tile, Tone, UsageRow};
 use celestina_media::{
     grid::{grid, GridState},
     media_cell::{cell_event, cell_pointer, media_cell, CellEvent, MediaCell, MediaKind},

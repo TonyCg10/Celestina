@@ -12,6 +12,7 @@ pub mod nonces;
 mod ops;
 pub mod rbw;
 pub mod rules;
+pub mod save_offer;
 pub mod worker;
 pub use berilo_core::secret;
 pub use ops::*;

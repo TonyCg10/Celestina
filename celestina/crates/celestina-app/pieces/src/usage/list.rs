@@ -1,7 +1,7 @@
 //! The usage list (unit USAGE of the Hematita plan; design §5.4): a folder's
 //! children, biggest first, in the look of `CelestinaUsageList.qml`: icon,
 //! name over a bar of the share in the entry's tone, and the size over the
-//! share and detail, on the virtual [`list`](crate::list). The product owns
+//! share and detail, on the virtual [`list`](celestina_app::list). The product owns
 //! what marking, entering and going up mean.
 #![forbid(unsafe_code)]
 
@@ -10,9 +10,9 @@ use celestina_tokens::generated::{border, icon, radius, spacing};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, Plate, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{field::part, Tone};
-use crate::list::{list, ListState, Rows};
-use crate::{Rect, ViewCx};
+use super::{part, Tone};
+use celestina_app::list::{list, ListState, Rows};
+use celestina_app::{Rect, ViewCx};
 
 #[cfg(test)]
 mod tests;

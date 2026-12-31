@@ -1699,6 +1699,9 @@ pub mod opacity {
     /// A disabled control's content.
     pub const DISABLED_CONTENT: f32 = 0.55;
 
+    /// The outline of a selected tile or key.
+    pub const SELECTED_OUTLINE: f32 = 0.5;
+
     /// Content that is unavailable.
     pub const UNAVAILABLE_CONTENT: f32 = 0.4;
 

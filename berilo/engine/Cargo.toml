@@ -47,6 +47,9 @@ thiserror = "2"
 tracing = "0.1"
 # Certificate fingerprints for per-tab exceptions (threat model 5.4; approved).
 sha2 = "0.10"
+# What a page typed for a new account is wiped on drop (threat model 6.1);
+# plan-approved for vault text and already locked.
+zeroize = "1"
 
 [features]
 # The security harness's extra switches (`CefEngine::start_for_harness`);

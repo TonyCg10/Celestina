@@ -190,6 +190,11 @@ impl<E: Host> Browser<E> {
         }
     }
 
+    /// Whether `window` has a list, one still being read included.
+    pub(super) fn focus_list_up(&self, window: Option<WindowId>) -> bool {
+        self.focus_list_in(window) && self.focus_list_stands()
+    }
+
     /// The window's own list as it would be drawn now.
     fn focus_shown_here(&self) -> Option<FocusShown> {
         let here = self.focus_list_in(self.window) && self.focus_list_stands();
@@ -353,9 +358,16 @@ impl<E: Host> Browser<E> {
             return None;
         }
         let shown = self.vault.focus.as_ref()?.shown(Instant::now());
-        let web = &self.drawn(window)?.ui.web;
+        let drawn = self.drawn(window)?;
+        let tab = drawn.active.and_then(|id| {
+            Some(focus_list::TabSite {
+                url: &drawn.profile.tab(id)?.url,
+                icon: drawn.ui.favicons.of(id)?,
+            })
+        });
+        let web = &drawn.ui.web;
         web.focus_list
-            .view(&shown, self.field.as_ref()?.rect, &web.vault, cx)
+            .view(&shown, self.field.as_ref()?.rect, &web.vault, tab, cx)
     }
 
     /// Whether some window has a list to close by a press outside it.

@@ -40,6 +40,7 @@ pub(super) struct Pane {
     menu: Option<OpenMenu>,
     pub(super) notice: Option<NoticeLayer>,
     labels: Labels,
+    panels: super::panels::Panels,
     scroll_input: ScrollInput,
     area: super::area::AreaState,
     geometry: Option<((f32, f32), f32)>,
@@ -60,6 +61,7 @@ impl Pane {
             menu: None,
             notice: None,
             labels: Labels::default(),
+            panels: super::panels::Panels::default(),
             scroll_input: ScrollInput::default(),
             area: super::area::AreaState::default(),
             geometry: None,
@@ -149,6 +151,7 @@ impl<A: App> Host<A> {
         swap(&mut self.menu, &mut pane.menu);
         swap(&mut self.notice, &mut pane.notice);
         swap(&mut self.labels, &mut pane.labels);
+        swap(&mut self.panels, &mut pane.panels);
         swap(&mut self.scroll_input, &mut pane.scroll_input);
         swap(&mut self.area, &mut pane.area);
         swap(&mut self.geometry, &mut pane.geometry);

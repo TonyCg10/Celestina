@@ -7,8 +7,8 @@ use celestina_ui::{
 use celestina_wayland::{InputEvent, Modifiers};
 
 use super::{
-    error_key, part, secret_text_field, secret_text_field_of, secret_text_field_of_enabled, select,
-    text_field, text_field_of,
+    error_key, icon_field, part, secret_text_field, secret_text_field_of,
+    secret_text_field_of_enabled, select, text_field, text_field_of,
 };
 use crate::controls::testing::{Bench, Stage, XKB_KEY_RETURN};
 use crate::{App, AppCx, Pose, SecretInput};
@@ -731,4 +731,20 @@ fn window_height() -> f32 {
     celestina_paint::Theme::for_window(&Default::default())
         .metrics
         .button
+}
+
+#[test]
+fn an_icon_field_wears_its_glyph_before_the_typed_text() {
+    let bench = Bench::new(Stage::new(|cx| {
+        wide(icon_field(field_key(), FIELD, "search", "Name", true, cx))
+    }));
+    let glyph = bench.rect(part(field_key(), "icon"));
+    let input = bench.rect(field_key());
+    let plate = bench.rect(part(field_key(), "plate"));
+    assert!(
+        glyph.x > plate.x && glyph.x + glyph.w <= input.x,
+        "{glyph:?} {input:?}"
+    );
+    assert!(glyph.y > plate.y && glyph.y + glyph.h < plate.y + plate.h);
+    assert_eq!(plate.h, bench.rect(part(field_key(), "frame")).h);
 }

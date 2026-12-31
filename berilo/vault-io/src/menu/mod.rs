@@ -17,8 +17,9 @@ use berilo_engine::ViewId;
 
 pub(crate) use detail::unix_now;
 pub use detail::{totp_left, DetailShown, FieldShown, Slot};
+pub(crate) use form::new_login;
 pub use form::{CustomShown, FormField, FormFieldShown, FormShown};
-pub use generator::{GenOption, GenShown};
+pub use generator::{plus_address, GenMode, GenOption, GenShown};
 pub use list::{Confirm, ListShown, Pick, RowShown};
 pub use trash::TrashShown;
 
@@ -176,13 +177,18 @@ pub enum MenuClick {
     HideField(FormField),
     /// A new password into the form.
     Generate,
+    /// A new user name into the form.
+    GenerateUser,
     /// Also `"Reintentar"`, and `"Guardar"` of the question.
     Save,
     /// `"Descartar"` of the question.
     Discard,
     /// `"Cancelar"` of either question.
     KeepEditing,
+    GenMode(GenMode),
     Gen(GenOption),
+    /// The address the plus mode tags, as typed.
+    GenMail(Text),
     GenLength(u8),
     Regenerate,
     CopyGenerated,
@@ -250,7 +256,7 @@ enum Place {
 }
 
 /// What an answer the menu waits for is for. One not waited for is dropped.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Want {
     Meta,
     Show(Slot),
@@ -268,6 +274,7 @@ enum Want {
     Move,
     Output,
     FormPassword,
+    FormUser,
 }
 
 pub struct Menu {
@@ -395,7 +402,7 @@ impl Menu {
         self.confirm = None;
         self.ask = None;
         self.leave = Leave::Back;
-        self.generator.output = None;
+        self.generator.wipe();
         self.pending.clear();
         self.loading = false;
         self.closing = false;
@@ -444,7 +451,7 @@ impl Menu {
     }
 
     /// After a write: a sync first when the local copy did not get it.
-    fn refresh(&mut self, synced: bool) -> Vec<Out> {
+    pub(crate) fn refresh(&mut self, synced: bool) -> Vec<Out> {
         let mut outs = Vec::new();
         if !synced {
             outs.push(run(ItemJob::Sync));
@@ -525,8 +532,9 @@ impl Menu {
             }
             Tab::Generator if self.managed == Some(true) => {
                 self.go(Place::Generator);
-                if self.generator.output.is_none() {
-                    return self.generate(Want::Output);
+                // A length left before it rested asks for its own value.
+                if self.generator.made.is_none() || self.generator.due.is_some() {
+                    return self.regenerate();
                 }
                 Vec::new()
             }
@@ -623,13 +631,19 @@ impl Menu {
                 Vec::new()
             }
             MenuClick::Generate => self.form_generate(),
+            MenuClick::GenerateUser => self.form_generate_user(),
+            MenuClick::GenMode(mode) => {
+                self.generator.set_mode(mode);
+                self.regenerate()
+            }
             MenuClick::Gen(option) => {
                 self.generator.toggle(option);
                 self.regenerate()
             }
-            MenuClick::GenLength(len) => {
-                self.generator.set_len(len);
-                self.regenerate()
+            MenuClick::GenLength(len) => self.set_length(len, now),
+            MenuClick::GenMail(mail) => {
+                self.generator.set_mail(mail);
+                Vec::new()
             }
             MenuClick::Regenerate => self.regenerate(),
             MenuClick::CopyGenerated => self.copy_generated(),
@@ -739,11 +753,18 @@ impl Menu {
                 self.refresh(synced)
             }
             (Want::Output, ItemAnswer::Generated(secret)) => {
-                self.generator.output = secret.as_str().map(Text::new);
+                if !secret.as_str().is_some_and(|s| self.generator.take(s)) {
+                    self.notice = Some(self.texts.no_answer);
+                }
                 Vec::new()
             }
             (Want::FormPassword, ItemAnswer::Generated(secret)) => {
                 self.form_password(secret.as_str().map(Text::new), now)
+            }
+            (Want::FormUser, ItemAnswer::Generated(secret)) => {
+                let user = secret.as_str().and_then(|s| self.generator.user_name(s));
+                self.form_user(user);
+                Vec::new()
             }
             _ => Vec::new(),
         }
@@ -787,23 +808,26 @@ impl Menu {
         }
     }
 
-    /// Hides what has been on show for [`REVEAL_FOR`].
-    pub fn tick(&mut self, now: Instant) {
+    /// Hides what has been on show for [`REVEAL_FOR`], and asks for what
+    /// the slider left.
+    pub fn tick(&mut self, now: Instant) -> Vec<Out> {
         match &mut self.place {
             Place::Detail(detail) => detail.expire(now),
             Place::Form(form) => form.expire(now),
             _ => {}
         }
+        self.settle_length(now)
     }
 
-    /// When the next shown value hides.
+    /// When the next shown value hides or the slider's is asked for.
     pub fn next_deadline(&self) -> Option<Instant> {
         let shown = match &self.place {
             Place::Detail(detail) => detail.first_shown(),
             Place::Form(form) => form.first_shown(),
             _ => None,
         };
-        shown.map(|at| at + REVEAL_FOR)
+        let hides = shown.map(|at| at + REVEAL_FOR);
+        hides.into_iter().chain(self.generator.due).min()
     }
 
     pub fn shown(&self, now: Instant) -> MenuShown {
@@ -822,7 +846,10 @@ impl Menu {
                 Place::List => Page::List(self.list_shown()),
                 Place::Detail(detail) => Page::Detail(self.detail_shown(detail, now)),
                 Place::Form(form) => Page::Form(self.form_shown(form, now)),
-                Place::Generator => Page::Generator(self.generator.shown(self.sharing)),
+                Place::Generator => {
+                    let shown = self.generator.shown(self.sharing, self.usual_mail());
+                    Page::Generator(shown)
+                }
                 Place::Trash => Page::Trash(self.trash_shown()),
             },
         };

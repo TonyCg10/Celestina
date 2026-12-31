@@ -231,6 +231,27 @@ impl fmt::Debug for Redacted {
     }
 }
 
+impl InputEvent {
+    /// The event with its point moved by `by`: a panel's event in the
+    /// coordinates of the surface it is a panel of. One without a point is
+    /// unchanged.
+    #[must_use]
+    pub fn moved(mut self, by: (f32, f32)) -> InputEvent {
+        if let InputEvent::PointerMotion { x, y }
+        | InputEvent::PointerPress { x, y, .. }
+        | InputEvent::PointerRelease { x, y, .. }
+        | InputEvent::Axis { x, y, .. }
+        | InputEvent::AxisStop { x, y }
+        | InputEvent::DropMotion { x, y, .. }
+        | InputEvent::Dropped { x, y, .. } = &mut self
+        {
+            *x += by.0;
+            *y += by.1;
+        }
+        self
+    }
+}
+
 /// Whether a key press can name a typed character: its text has one that is
 /// not a control character, or its keysym is outside the function, cursor,
 /// modifier and function-key ranges (keypad digits and operators included in
@@ -759,6 +780,21 @@ mod tests {
     /// A wheel notch keeps the compositor's pixels and says it was a notch
     /// (`value120`, or the older `discrete`), so an application can move a
     /// whole step of its own; a touchpad's pixels are no notch at all.
+    #[test]
+    fn a_panels_event_moves_to_its_parents_coordinates() {
+        let press = |x, y| InputEvent::PointerPress {
+            x,
+            y,
+            button: 0x110,
+            serial: 4,
+        };
+        assert_eq!(press(5.0, 6.5).moved((700.0, 40.0)), press(705.0, 46.5));
+        let stop = |x, y| InputEvent::AxisStop { x, y };
+        assert_eq!(stop(1.0, 2.0).moved((700.0, 40.0)), stop(701.0, 42.0));
+        let leave = InputEvent::PointerLeave;
+        assert_eq!(leave.clone().moved((700.0, 40.0)), leave);
+    }
+
     #[test]
     fn a_wheel_notch_is_counted_and_a_touchpad_is_not() {
         let wheel = Some(wl_pointer::AxisSource::Wheel);

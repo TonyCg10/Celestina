@@ -18,6 +18,7 @@ use super::{
     nonces::Nonces,
     rbw::{Call, Env, Expected, Failure, Paths, Rbw},
     rules::{valid_server, Terms},
+    save_offer::{Never, NEVER_FILE},
 };
 
 pub const ACCOUNT_FILE: &str = "boveda/cuenta.toml";
@@ -427,18 +428,23 @@ impl Worker {
                 let _ = seen.save(&self.data.join(SEEN_FILE));
                 return None;
             }
+            Job::SaveNever(never) => {
+                let _ = never.save(&self.data.join(NEVER_FILE));
+                return None;
+            }
         })
     }
 }
 
-/// Starts the worker; the jobs' sender, and the first-fill record read on
-/// the way (sent back through `seen`).
+/// Starts the worker; the jobs' sender, and what Berilo keeps beside the
+/// vault, read on the way (sent back through `kept`): the first-fill record
+/// and the hosts never asked about.
 pub fn start<M: Send + 'static>(
     data: PathBuf,
     nonces: Nonces,
     sender: Sender<M>,
     done: impl Fn(Done) -> M + Send + 'static,
-    seen: impl FnOnce(Seen) -> M + Send + 'static,
+    kept: impl FnOnce(Seen, Never) -> M + Send + 'static,
 ) -> Option<mpsc::Sender<Job>> {
     let (jobs, rx): (mpsc::Sender<Job>, Receiver<Job>) = mpsc::channel();
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
@@ -446,7 +452,8 @@ pub fn start<M: Send + 'static>(
         .name("berilo-vault".to_owned())
         .spawn(move || {
             let record = Seen::load(&data.join(SEEN_FILE)).unwrap_or_default();
-            if sender.send(seen(record)).is_err() {
+            let never = Never::load(&data.join(NEVER_FILE)).unwrap_or_default();
+            if sender.send(kept(record, never)).is_err() {
                 return;
             }
             let mut worker = Worker {

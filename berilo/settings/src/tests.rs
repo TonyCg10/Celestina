@@ -1,6 +1,7 @@
 //! Tests of the registry, the file, the typed texts and the shortcuts.
 
 use super::*;
+use crate::VaultConfirm;
 
 fn dir(name: &str) -> std::path::PathBuf {
     std::env::temp_dir().join(format!("berilo-settings-{name}-{}", std::process::id()))
@@ -24,7 +25,31 @@ fn every_id_is_there_once_and_in_page_order() {
 }
 
 #[test]
+fn an_account_fills_without_asking_unless_set() {
+    assert_eq!(Settings::default().vault_confirm, VaultConfirm::Never);
+    for set in [VaultConfirm::First, VaultConfirm::Always] {
+        let settings = Settings {
+            vault_confirm: set,
+            ..Settings::default()
+        };
+        let text = to_text(&settings).unwrap_or_default();
+        assert_eq!(parse(&text).settings.vault_confirm, set, "{text}");
+    }
+}
+
+/// The factory's one risky value is the author's choice (2026-12-31): no
+/// filling question. It keeps its risk line and is not reported as lowered.
+#[test]
 fn no_default_lowers_a_protection() {
+    let chosen: Vec<&str> = ALL
+        .iter()
+        .filter(|s| {
+            let value = s.value(&Settings::default());
+            value.is_some_and(|v| s.lowers(&v))
+        })
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(chosen, ["vault_confirm"]);
     let factory = Settings::default();
     let low: Vec<&str> = lowered(&factory).iter().map(|s| s.id).collect();
     assert!(low.is_empty(), "{low:?}");
@@ -82,9 +107,10 @@ fn every_lowered_value_goes_back_to_its_default() {
     }
     settings.zoom = Zoom::P125;
     settings.own_rules.push("||ads.example^".into());
+    // All but the one whose risky value is the factory's.
     assert_eq!(
         lowered(&settings).len(),
-        ALL.iter().filter(|s| !s.risky.is_empty()).count()
+        ALL.iter().filter(|s| !s.risky.is_empty()).count() - 1
     );
     settings.restore_safe();
     assert!(lowered(&settings).is_empty());
@@ -496,6 +522,19 @@ fn the_vault_icons_are_on_until_switched_off_and_stay_so() {
     let loaded = parse(&text);
     assert!(loaded.bad.is_empty(), "{text}");
     assert!(!loaded.settings.vault_icons, "{text}");
+}
+
+#[test]
+fn the_offer_to_save_is_on_until_switched_off_and_stays_so() {
+    assert!(Settings::default().vault_offer_save);
+    let settings = Settings {
+        vault_offer_save: false,
+        ..Settings::default()
+    };
+    let text = to_text(&settings).unwrap_or_default();
+    let loaded = parse(&text);
+    assert!(loaded.bad.is_empty(), "{text}");
+    assert!(!loaded.settings.vault_offer_save, "{text}");
 }
 
 #[test]

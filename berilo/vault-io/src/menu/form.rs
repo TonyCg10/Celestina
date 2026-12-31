@@ -5,7 +5,7 @@ use std::time::Instant;
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use super::{
-    super::items::{Field, GenSpec, ItemKind, SaveBody},
+    super::items::{Field, ItemKind, SaveBody},
     detail::{fields_of, is_secret},
     fresh, ItemJob, Menu, MenuClick, Out, Place, Text, Want, REVEAL_FOR,
 };
@@ -194,6 +194,17 @@ impl Form {
     }
 }
 
+/// The save request of a new login, by the same serialiser as the form's.
+/// `None` when it does not fit.
+pub(crate) fn new_login(name: &str, user: &Text, password: &str, uri: &str) -> Option<SaveBody> {
+    let mut form = Form::new(None, ItemKind::Login);
+    form.set(Field::Name, Text::new(name));
+    form.set(Field::Username, user.clone());
+    form.set(Field::Password, Text::new(password));
+    form.uris.push(Text::new(uri));
+    form.body()
+}
+
 struct Changes<'a>(&'a Form);
 
 /// The values under `card` or `identity`.
@@ -315,8 +326,6 @@ pub struct FormShown {
     /// The failed save may have created the item: no `"Reintentar"`.
     pub unconfirmed: bool,
     pub can_take_from_page: bool,
-    /// The generator's options, which the form's own switches change.
-    pub spec: GenSpec,
 }
 
 impl Menu {
@@ -515,7 +524,25 @@ impl Menu {
         Vec::new()
     }
 
-    /// `"Generar"` in the form, with the generator's options.
+    /// The user field's wand: two words, with the generator's options.
+    pub(super) fn form_generate_user(&mut self) -> Vec<Out> {
+        match &self.place {
+            Place::Form(form) if form.kind == ItemKind::Login && !form.loading() => {
+                self.generate(Want::FormUser)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    pub(super) fn form_user(&mut self, user: Option<Text>) {
+        if let (Place::Form(form), Some(user)) = (&mut self.place, user) {
+            if !form.saving {
+                form.set(Field::Username, user);
+            }
+        }
+    }
+
+    /// The password field's wand, with the generator's options.
     pub(super) fn form_generate(&mut self) -> Vec<Out> {
         match &self.place {
             Place::Form(form) if form.kind == ItemKind::Login && !form.loading() => {
@@ -657,7 +684,6 @@ impl Menu {
             error: form.error,
             unconfirmed: form.unconfirmed,
             can_take_from_page: form.kind == ItemKind::Login && self.target.is_some(),
-            spec: self.generator.spec(),
         }
     }
 }

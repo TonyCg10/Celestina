@@ -28,6 +28,8 @@ pub struct Rules {
     pub fill: FillRules,
     /// The menu asks for the sites' icons.
     pub icons: bool,
+    /// A sign-up may bring up the offer to save its account.
+    pub offer_save: bool,
     /// `None` leaves a copied secret in the clipboard.
     pub clear_after: Option<Duration>,
     pub terms: Terms,
@@ -43,6 +45,7 @@ impl From<&Settings> for Rules {
                 matching: values.vault_match,
             },
             icons: values.vault_icons,
+            offer_save: values.vault_offer_save,
             clear_after: values.vault_clipboard.secs().map(Duration::from_secs),
             terms: Terms {
                 lock_minutes: values.vault_lock.number().clamp(1, 60),

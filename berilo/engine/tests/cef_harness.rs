@@ -37,6 +37,8 @@ mod permissions;
 mod policy;
 #[path = "cef_harness_cases/servers.rs"]
 mod servers;
+#[path = "cef_harness_cases/signup.rs"]
+mod signup;
 #[path = "cef_harness_cases/site_data.rs"]
 mod site_data;
 
@@ -2689,6 +2691,35 @@ fn main() -> ExitCode {
         (
             "user_only_fill_never_touches_a_password_field",
             fields::user_only_fill_never_touches_a_password_field,
+        ),
+        ("signup_page_reports_once", signup::signup_page_reports_once),
+        (
+            "mismatched_passwords_report_nothing",
+            signup::mismatched_passwords_report_nothing,
+        ),
+        (
+            "a_signup_the_browser_holds_reports_nothing",
+            signup::a_signup_the_browser_holds_reports_nothing,
+        ),
+        (
+            "a_login_form_reports_no_signup",
+            signup::a_login_form_reports_no_signup,
+        ),
+        (
+            "a_scripted_submit_reports_nothing",
+            signup::a_scripted_submit_reports_nothing,
+        ),
+        (
+            "formless_signup_takes_the_button_beside_it",
+            signup::formless_signup_takes_the_button_beside_it,
+        ),
+        (
+            "a_signup_sent_by_a_plain_button_is_reported",
+            signup::a_signup_sent_by_a_plain_button_is_reported,
+        ),
+        (
+            "a_signup_goes_with_its_document",
+            signup::a_signup_goes_with_its_document,
         ),
         ("notification_through_bridge", notification_through_bridge),
         (

@@ -9,7 +9,7 @@ use std::{
     time::Instant,
 };
 
-use celestina_app::controls::field_states;
+use celestina_app::controls::with_field_states;
 use celestina_app::{
     controls::{button, ButtonKind},
     list::{ListOutcome, ListState, Rows},
@@ -1378,38 +1378,39 @@ impl Picker {
 
     fn name_field(&self, frame: &Frame<'_, '_>, rect: Rect) -> View {
         let body = frame.cx.theme.type_scale.body;
-        frame
+        let pill = frame
             .middle(view::row(Key::named("sidp-name-pill")))
             .size(rect.w, rect.h)
             .radius(frame.cx.theme.radius_sm)
             .fill(Role::InputFill)
             .padding_xy(14.0, 0.0) // style: allow off the spacing ladder
-            .absolute(rect.x, rect.y)
-            .children(field_states(
-                Key::named("sidp-name-pill"),
-                (
-                    frame.cx.lit(name_key()).hovered,
-                    frame.cx.lit(name_key()).focused,
-                    false,
-                ),
-                frame.cx.theme.radius_sm,
-                frame.cx,
-            ))
-            .child(
-                view::field(
-                    name_key(),
-                    NAME_FIELD,
-                    copy::PICK_NAME_HINT,
-                    TextStyle {
-                        size: body,
-                        weight: Weight::Regular,
-                        tabular: false,
-                        role: Role::TextHi,
-                    },
-                )
-                .width((rect.w - 28.0).max(0.0)) // style: allow fixed geometry
-                .stretched(),
+            .absolute(rect.x, rect.y);
+        with_field_states(
+            pill,
+            Key::named("sidp-name-pill"),
+            (
+                frame.cx.lit(name_key()).hovered,
+                frame.cx.lit(name_key()).focused,
+                false,
+            ),
+            frame.cx.theme.radius_sm,
+            frame.cx,
+        )
+        .child(
+            view::field(
+                name_key(),
+                NAME_FIELD,
+                copy::PICK_NAME_HINT,
+                TextStyle {
+                    size: body,
+                    weight: Weight::Regular,
+                    tabular: false,
+                    role: Role::TextHi,
+                },
             )
+            .width((rect.w - 28.0).max(0.0)) // style: allow fixed geometry
+            .stretched(),
+        )
     }
 
     fn bottom(&self, frame: &Frame<'_, '_>, rect: Rect) -> View {

@@ -57,6 +57,8 @@ impl<E: Host> Browser<E> {
         self.vault.set_sharing(self.screen_is_shared());
         self.settle_focus_list();
         self.settle_menu_field();
+        self.settle_offers();
+        let never = self.vault.never().len();
         let settings = self.vault_settings();
         let back = self.live_window();
         for window in self.windows() {
@@ -70,6 +72,8 @@ impl<E: Host> Browser<E> {
             }
             changed |= self.draw_vault();
             changed |= self.flush_focus_list();
+            changed |= self.flush_offer();
+            changed |= self.ui.set_vault_never(never);
             if changed {
                 self.redraw_here(cx);
             }
@@ -220,10 +224,18 @@ impl<E: Host> Browser<E> {
     }
 
     /// What the menu's fields say, before the interface sees the event and
-    /// before anything writes into them.
+    /// before anything writes into them, and the wheel over the card.
     pub(super) fn vault_event(&mut self, ev: &UiEvent, cx: &mut AppCx<'_>) -> bool {
+        if let UiEvent::Scroll(key, _, dy) = ev {
+            let ours = self.ui.web.vault.wheel(*key, *dy);
+            if ours {
+                cx.redraw();
+            }
+            return ours;
+        }
         let menu = &self.ui.web.vault;
         let click = match ev {
+            UiEvent::SliderChanged(key, level) => menu.slid(*key, *level),
             UiEvent::FieldChanged(id) => cx.field_text(*id).and_then(|text| menu.typed(*id, text)),
             UiEvent::EditorChanged(id) => cx.editor(*id).and_then(|e| menu.notes_typed(e)),
             _ => None,

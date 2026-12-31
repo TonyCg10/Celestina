@@ -12,11 +12,14 @@ mod sync;
 mod tests;
 mod trash;
 
-use std::collections::HashMap;
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
 
 use celestina_app::{
-    controls::{icon_button, ImageHandle, Label},
-    Key, Rect, ScrollState, SecretInput, ViewCx,
+    controls::{icon_button, segment_key, ImageHandle, Label},
+    wheel_key, Key, Rect, ScrollState, SecretInput, ViewCx,
 };
 use celestina_app_pieces::{self as pieces, Confirm};
 use celestina_ui::{view, EditorId, FieldId, View};
@@ -29,17 +32,15 @@ use berilo_vault_io::{
 
 use berilo_copy as copy;
 
-/// The preview's card: width, and how tall it gets in a tall window.
+/// The card's width at text scale 1, and how tall it gets in a tall window.
 pub const WIDTH: f32 = 440.0;
 pub const MAX_HEIGHT: f32 = 800.0;
-/// The height of the notes field.
-pub(crate) const NOTES_HEIGHT: f32 = 88.0;
 
 const PREFIX: &str = "vm-ask";
 const IDS: u64 = 0x766d_0000;
 /// The list's and the trash's search field.
 pub const SEARCH: FieldId = FieldId(IDS);
-pub(crate) const LENGTH: FieldId = FieldId(IDS + 1);
+pub(crate) const MAIL: FieldId = FieldId(IDS + 1);
 pub const NOTES: EditorId = EditorId(IDS);
 const INPUTS: u64 = IDS + 0x100;
 const URIS: u64 = IDS + 0x1000;
@@ -164,6 +165,10 @@ pub fn key_button(cx: &ViewCx<'_>) -> View {
 #[derive(Default)]
 pub struct State {
     shown: Option<MenuShown>,
+    /// The nodes of the card as last built: the wheel over one is the menu's.
+    keys: RefCell<HashSet<Key>>,
+    /// The list's scroll while another screen is on show.
+    list_scroll: Option<ScrollState>,
     secrets: Vec<(FormField, SecretInput)>,
     pub scroll: ScrollState,
     body: Option<f32>,
@@ -190,12 +195,40 @@ impl State {
             return false;
         }
         let screen = |s: &Option<MenuShown>| s.as_ref().map(|s| s.screen);
-        if screen(&self.shown) != screen(&shown) {
-            self.scroll = ScrollState::new();
+        let (before, after) = (screen(&self.shown), screen(&shown));
+        if before != after {
+            // Another screen starts at its top; the list comes back where
+            // it was left.
+            let left = std::mem::replace(&mut self.scroll, ScrollState::new());
+            if before == Some(Screen::List) {
+                self.list_scroll = Some(left);
+            }
+            match after {
+                Some(Screen::List) => {
+                    if let Some(kept) = self.list_scroll.take() {
+                        self.scroll = kept;
+                    }
+                }
+                None | Some(Screen::Locked | Screen::Off) => self.list_scroll = None,
+                _ => {}
+            }
+        }
+        if shown.is_none() {
+            self.keys.get_mut().clear();
         }
         self.shown = shown;
         self.refill();
         true
+    }
+
+    /// A wheel over `key`; `true` when it was the menu's, which scrolls it.
+    pub fn wheel(&mut self, key: Key, dy: f32) -> bool {
+        let ours = self.shown.is_some()
+            && (key == wheel_key(parts::k_scroll()) || self.keys.get_mut().contains(&key));
+        if ours {
+            self.scroll.wheel(dy);
+        }
+        ours
     }
 
     /// The masked fields hold what the form holds.
@@ -269,15 +302,17 @@ impl State {
         let shown = self.shown.as_ref()?;
         let (w, h) = cx.size;
         let edge = cx.theme.spacing.sm;
+        let width = (WIDTH * cx.text_scale).min(w - 2.0 * edge);
         let (x, y) = self.key.map_or(fallback, |key| {
-            (key.x + key.w - WIDTH, key.y + key.h + edge)
+            (key.x + key.w - width, key.y + key.h + edge)
         });
-        let x = x.min(w - WIDTH - edge).max(edge);
+        let x = x.min(w - width - edge).max(edge);
         let tall = (h - y - edge).clamp(0.0, MAX_HEIGHT);
-        let card = crate::kit::floating_card(view::col(panel), cx)
+        let catcher = Key::named("vm-catcher");
+        let card = crate::kit::liquid_card(view::col(panel), catcher, cx)
             .padding(edge)
-            .gap(edge)
-            .width(WIDTH)
+            .gap(cx.theme.spacing.md)
+            .width(width)
             .height(tall)
             .clip()
             .fades_in()
@@ -291,7 +326,11 @@ impl State {
             Page::Generator(gen) => generator::page(self, shown, gen, cx),
             Page::Trash(trash) => trash::page(self, shown, trash, cx),
         };
-        Some(card.children(children))
+        let card = card.children(children);
+        let mut keys = self.keys.borrow_mut();
+        keys.clear();
+        collect_keys(&card, &mut keys);
+        Some(card)
     }
 
     /// The click a key of the menu, or of its question, stands for.
@@ -311,7 +350,7 @@ impl State {
             .find(|(k, _)| *k == key);
             return click.map(|(_, click)| VaultClick::Menu(click));
         }
-        bindings(shown)
+        bindings(self, shown)
             .into_iter()
             .find(|(k, _)| *k == key)
             .map(|(_, click)| click)
@@ -376,31 +415,56 @@ fn folders(list: &ListShown) -> Vec<(String, bool, MenuClick)> {
     .collect()
 }
 
+fn collect_keys(view: &View, out: &mut HashSet<Key>) {
+    out.insert(view.key);
+    for child in &view.children {
+        collect_keys(child, out);
+    }
+}
+
 /// Every button of the screen on show and what it asks.
-pub(crate) fn bindings(shown: &MenuShown) -> Vec<(Key, VaultClick)> {
-    let mut out: Vec<(Key, MenuClick)> = [
-        ("vm-unlock", MenuClick::Unlock),
-        ("vm-lock", MenuClick::Lock),
-        ("vm-sync", MenuClick::Sync),
-        ("vm-retry", MenuClick::Sync),
-        ("vm-new", MenuClick::New),
-        ("vm-back", MenuClick::Back),
-        ("vm-tab-vault", MenuClick::Tab(Tab::Vault)),
-        ("vm-tab-generator", MenuClick::Tab(Tab::Generator)),
-        ("vm-tab-trash", MenuClick::Tab(Tab::Trash)),
-    ]
-    .into_iter()
-    .map(|(key, click)| (Key::named(key), click))
-    .collect();
+pub(crate) fn bindings(state: &State, shown: &MenuShown) -> Vec<(Key, VaultClick)> {
+    let mut out: Vec<(Key, MenuClick)> = Vec::new();
+    let mut picks: Vec<Pick> = Vec::new();
     match &shown.page {
-        Page::List(list) => list::bindings(list, &mut out),
+        Page::Off(_) => {}
+        Page::Locked => out.push((Key::named("vm-unlock"), MenuClick::Unlock)),
+        page => {
+            // A detail has its actions where the tabs are.
+            if !matches!(page, Page::Detail(_)) {
+                for (i, tab) in parts::TABS.into_iter().enumerate() {
+                    let key = segment_key(&parts::k_tabs(), i);
+                    out.push((key, MenuClick::Tab(tab)));
+                }
+            }
+            if shown.offline {
+                out.push((Key::named("vm-retry"), MenuClick::Sync));
+            }
+            if matches!(page, Page::Detail(_) | Page::Form(_) | Page::Trash(_)) {
+                out.push((Key::named("vm-back"), MenuClick::Back));
+            }
+        }
+    }
+    match &shown.page {
+        Page::List(list) => {
+            list::bindings(list, shown, &mut out);
+            if list.confirm.is_none() {
+                picks.extend([Pick::Kind, Pick::Folder]);
+            }
+        }
         Page::Detail(detail) => detail::bindings(detail, &mut out),
-        Page::Form(form) => form::bindings(form, &mut out),
+        Page::Form(form) => {
+            form::bindings(state, form, &mut out);
+            if !form.loading {
+                picks.push(Pick::FormFolder);
+            }
+        }
         Page::Generator(gen) => generator::bindings(gen, &mut out),
         Page::Trash(trash) => trash::bindings(trash, &mut out),
         Page::Off(_) | Page::Locked => {}
     }
-    let picks = [Pick::Kind, Pick::Folder, Pick::FormFolder]
+    let picks = picks
+        .into_iter()
         .map(|pick| (pick.anchor(), VaultClick::Choose(pick)));
     out.into_iter()
         .map(|(key, click)| (key, VaultClick::Menu(click)))
@@ -414,6 +478,7 @@ pub(crate) fn gen_key(option: GenOption) -> Key {
         GenOption::Symbols => "vm-gen-symbols",
         GenOption::DigitsOnly => "vm-gen-digits",
         GenOption::Nonconfusable => "vm-gen-nonconfusable",
-        GenOption::Words => "vm-gen-words",
+        GenOption::UserNumber => "vm-gen-number",
+        GenOption::UserCapital => "vm-gen-capital",
     })
 }

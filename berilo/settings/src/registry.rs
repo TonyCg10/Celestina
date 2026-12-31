@@ -81,6 +81,7 @@ pub enum ActionId {
     FactoryReset,
     PackageBlocked,
     ImportBrowsers,
+    VaultNever,
 }
 
 /// A switch whose value lives outside the file (the profile).
@@ -154,8 +155,13 @@ pub fn setting(id: &str) -> Option<&'static Setting> {
 
 /// The rows whose value lowers a protection now.
 pub fn lowered(settings: &Settings) -> Vec<&'static Setting> {
+    let factory = Settings::default();
     ALL.iter()
-        .filter(|s| s.value(settings).is_some_and(|v| s.lowers(&v)))
+        // What the factory has was not lowered: it keeps its risk line only.
+        .filter(|s| {
+            let now = s.value(settings).filter(|v| s.lowers(v));
+            now.is_some_and(|v| s.value(&factory) != Some(v))
+        })
         .collect()
 }
 
@@ -491,6 +497,8 @@ pub static ALL: &[Setting] = &[
     row!(Vault 1, "globe", switch vault_icons),
     row!(Vault 2, "check", choice vault_confirm: VaultConfirm, risk [2]),
     row!(Vault 2, "key", switch vault_on_focus),
+    row!(Vault 2, "key", switch vault_offer_save),
+    row!(Vault 2, "list-x", action "vault_never" VaultNever),
     row!(Vault 2, "globe", choice vault_match: VaultMatch),
     row!(Vault 2, "copy", choice vault_clipboard: VaultClipboard, risk [3]),
     row!(Vault 3, "view-refresh", choice vault_sync: VaultSync),

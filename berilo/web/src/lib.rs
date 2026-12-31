@@ -20,6 +20,7 @@ pub mod hover;
 pub mod kit;
 pub mod loading;
 pub mod notice;
+pub mod save_offer;
 pub mod secret_field;
 pub mod suggestions;
 pub mod tab_preview;
@@ -84,6 +85,7 @@ pub struct Web {
     pub preview: tab_preview::Card,
     pub vault: vault_menu::State,
     pub focus_list: focus_list::State,
+    pub save_offer: save_offer::State,
 }
 
 impl Web {

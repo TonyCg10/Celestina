@@ -1287,3 +1287,70 @@ fn a_fill_or_password_field_makes_the_page_private_until_it_commits() {
     guard.on_event(&error, now);
     assert!(guard.private_page(A));
 }
+
+#[test]
+fn a_signup_is_a_task_and_never_a_message_to_the_page() {
+    let page = "https://a.example/alta";
+    let (mut guard, now) = steered(page, |_| {});
+    let main = a_frame("m", page, true);
+    let inner = a_frame("i", "https://cuentas.a.example/", false);
+    let ad = a_frame("ad", "https://ads.example/", false);
+    let signup = || BridgeMessage::Signup {
+        user: "ana".into(),
+        password: "clave".into(),
+    };
+    let gone = |frame: &str| Task::SignupGone {
+        view: A,
+        frame: frame.into(),
+    };
+    assert_eq!(says(&mut guard, &ad, signup(), now), []);
+    let tasks = says(&mut guard, &main, signup(), now);
+    let printed = format!("{tasks:?}");
+    assert!(!printed.contains("ana") && !printed.contains("clave"));
+    assert_eq!(
+        tasks,
+        [Task::Signup {
+            view: A,
+            frame: "m".into(),
+            origin: "https://a.example".into(),
+            user: "ana".into(),
+            password: "clave".into(),
+        }]
+    );
+    let field_left = says(&mut guard, &main, BridgeMessage::SignupGone, now);
+    assert_eq!(field_left, [gone("m")]);
+
+    // A frame's new document, then the page's.
+    guard.input(A, now);
+    assert_eq!(says(&mut guard, &inner, signup(), now).len(), 1);
+    let ready = |frame: &FrameRef| EngineEvent::FrameReady {
+        view: A,
+        frame: frame.clone(),
+    };
+    assert!(!guard.on_event(&ready(&ad), now).contains(&gone("i")));
+    assert!(guard.on_event(&ready(&inner), now).contains(&gone("i")));
+
+    assert_eq!(says(&mut guard, &inner, signup(), now).len(), 1);
+    at(&mut guard, A, "https://a.example/alta#error", now);
+    let committed = EngineEvent::CertState {
+        view: A,
+        error: false,
+    };
+    assert_eq!(guard.on_event(&committed, now), [gone("i")]);
+    assert_eq!(guard.on_event(&committed, now), []);
+}
+
+#[test]
+fn a_signup_on_a_certificate_exception_is_dropped() {
+    let page = "https://a.example/alta";
+    let (mut guard, now) = steered(page, |_| {});
+    let main = a_frame("m", page, true);
+    for (error, taken) in [(true, 0), (false, 1)] {
+        guard.on_event(&EngineEvent::CertState { view: A, error }, now);
+        let signup = BridgeMessage::Signup {
+            user: "ana".into(),
+            password: "clave".into(),
+        };
+        assert_eq!(says(&mut guard, &main, signup, now).len(), taken, "{error}");
+    }
+}

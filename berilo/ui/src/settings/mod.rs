@@ -40,6 +40,8 @@ pub struct State {
     pub(crate) default_browser: Option<bool>,
     pub engine_weeks: Option<u32>,
     pub(crate) vault: Option<VaultSettingsShown>,
+    /// The sites whose sign-ups bring up no offer to save them.
+    vault_never: usize,
     pub(crate) confirm_disconnect: bool,
     pub(crate) email_invalid: bool,
     pub(crate) email_fill: Option<String>,
@@ -65,6 +67,7 @@ impl Default for State {
             default_browser: None,
             engine_weeks: None,
             vault: None,
+            vault_never: 0,
             confirm_disconnect: false,
             email_invalid: false,
             email_fill: None,
@@ -117,6 +120,7 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
     let mut facts = Facts {
         notes: vec![
             ("never_sleep", copy::sites_count(values.never_sleep.len())),
+            ("vault_never", copy::sites_count(ui.settings.vault_never)),
             (
                 "permission_sites",
                 copy::sites_count(ui.settings.permission_sites.1),
@@ -166,6 +170,9 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
     }
     if profile.is_some_and(|p| p.settings.home_hidden.is_empty()) {
         facts.disabled.push("home_restore");
+    }
+    if ui.settings.vault_never == 0 {
+        facts.disabled.push("vault_never");
     }
     facts
 }
@@ -355,6 +362,11 @@ impl Ui {
     /// The weeks the engine is out of date, when it is past the threshold.
     pub fn set_engine_weeks(&mut self, weeks: Option<u32>) {
         self.settings.engine_weeks = weeks;
+    }
+
+    /// `true` when the page shows something else now.
+    pub fn set_vault_never(&mut self, sites: usize) -> bool {
+        std::mem::replace(&mut self.settings.vault_never, sites) != sites
     }
 
     /// `true` when the page shows something else now.

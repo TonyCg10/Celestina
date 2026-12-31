@@ -182,6 +182,8 @@ settings! {
     vault_icons: bool = true,
     /// The accounts of the site show under a login field that gets the focus.
     vault_on_focus: bool = true,
+    /// After a sign-up Berilo offers to save the account.
+    vault_offer_save: bool = true,
     /// The own password is kept only in the agent's memory, so Berilo asks the
     /// master password once per start.
     vault_master_on_start: bool = false,

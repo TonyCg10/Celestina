@@ -404,6 +404,8 @@ pub struct View {
     pub carries: bool,
     /// A box that blurs the window drawn behind it ([`View::frosted`]).
     pub frosted: bool,
+    /// Painted on a surface of its own ([`View::own_surface`]).
+    pub own_surface: bool,
     /// When a reconciliation shrinks it, it is drawn from its old height to
     /// its new one on the slide's clock ([`View::eases_height`]).
     pub eases_height: bool,
@@ -456,6 +458,7 @@ impl View {
             slides: false,
             carries: false,
             frosted: false,
+            own_surface: false,
             eases_height: false,
             ring_outset: 0.0,
             ring_on: None,
@@ -796,6 +799,18 @@ impl View {
     pub fn frosted(mut self) -> View {
         self.frosted = true;
         self
+    }
+
+    /// The node and what is in it stay in this tree (layout, keys, focus,
+    /// pointer) but a window host paints them on a popup of the window, so
+    /// the compositor makes the glass behind them ([`crate::OwnSurface`]):
+    /// with [`View::haze`] the card is the liquid of a menu, and its
+    /// [`View::glass_plate`]s are the compositor's plates. Where no popup
+    /// holds it (under an open dialog, on a layer) it is painted in place,
+    /// [`View::frosted`].
+    pub fn own_surface(mut self) -> View {
+        self.own_surface = true;
+        self.frosted()
     }
 
     /// The liquid glass of anything that floats over the window's own

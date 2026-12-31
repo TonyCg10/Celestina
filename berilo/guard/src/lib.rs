@@ -10,7 +10,9 @@ use std::{
 };
 
 use berilo_core::{permissions::Permissions, site};
-use berilo_engine::bridge::{BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, ViewerState};
+use berilo_engine::bridge::{
+    BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState,
+};
 use berilo_engine::{
     Answer, CdpCall, DownloadId, DownloadState, EngineEvent, PermissionKind, Request, RequestId,
     ViewId,
@@ -176,6 +178,20 @@ pub enum Task {
     FieldGone {
         view: ViewId,
         frame: FrameRef,
+    },
+    /// The person sent a form that makes an account at `origin` (6.1), what
+    /// they typed in it included. Nothing goes to the page for it.
+    Signup {
+        view: ViewId,
+        frame: String,
+        origin: String,
+        user: Typed,
+        password: Typed,
+    },
+    /// The form of that frame's last [`Task::Signup`] is gone.
+    SignupGone {
+        view: ViewId,
+        frame: String,
     },
 }
 
@@ -611,7 +627,7 @@ impl Guard {
             EngineEvent::Url { view, url } => {
                 let changed = site_of_url(url) != self.urls.get(view).and_then(|u| site_of_url(u));
                 self.urls.insert(*view, url.clone());
-                if let Outcome::Key { form: None, .. } = self.bridge.committed(*view) {
+                if let Outcome::Key { form: None, .. } = self.bridge.committed(*view, url) {
                     self.keys.remove(view);
                 }
                 self.commits.entry(*view).or_default().top();
@@ -636,7 +652,7 @@ impl Guard {
                 } else {
                     self.cert_errors.remove(view);
                 }
-                Vec::new()
+                self.signups_left(*view, None)
             }
             EngineEvent::Capturing {
                 view,
@@ -675,10 +691,13 @@ impl Guard {
             }
             EngineEvent::Loading { .. } => self.dark_calls(ev),
             EngineEvent::FrameReady { view, frame } => {
+                let mut tasks = Vec::new();
                 if !frame.main {
                     self.commits.entry(*view).or_default().frame(&frame.id);
+                    tasks = self.signups_left(*view, Some(&frame.id));
                 }
-                self.config(*view, frame)
+                tasks.extend(self.config(*view, frame));
+                tasks
             }
             EngineEvent::Bridge {
                 view,
@@ -959,6 +978,18 @@ impl Guard {
         sites
     }
 
+    /// The new accounts whose document `frame` (the top one for `None`) left.
+    fn signups_left(&mut self, view: ViewId, frame: Option<&str>) -> Vec<Task> {
+        self.bridge
+            .document(view, frame)
+            .into_iter()
+            .filter_map(|outcome| match outcome {
+                Outcome::SignupGone { view, frame } => Some(Task::SignupGone { view, frame }),
+                _ => None,
+            })
+            .collect()
+    }
+
     fn bridge_message(
         &mut self,
         view: ViewId,
@@ -975,6 +1006,10 @@ impl Guard {
                 }
         ) {
             self.private.insert(view);
+        }
+        // As no fill goes there (7.5).
+        if matches!(message, BridgeMessage::Signup { .. }) && self.on_cert_exception(view) {
+            return Vec::new();
         }
         // A frame that gets no fill must not use up the input that opens the
         // list of one that does.
@@ -1039,7 +1074,7 @@ impl Guard {
                 let actions = self.prompts.ask_clipboard(view, frame.id, images, now);
                 self.tasks_of(actions, now)
             }
-            // The vault (7.6) and screen share (6.4) take these.
+            // Screen share (6.4) takes these.
             Outcome::DisplayMedia { view, frame } => {
                 let tab = berilo_share::Tab {
                     top_url: self.urls.get(&view).cloned().unwrap_or_default(),
@@ -1086,7 +1121,21 @@ impl Guard {
             {
                 vec![Task::Viewer { view, frame, state }]
             }
-            Outcome::FormValues { .. } | Outcome::Viewer { .. } | Outcome::Nothing => Vec::new(),
+            Outcome::Signup {
+                view,
+                frame,
+                origin,
+                user,
+                password,
+            } => vec![Task::Signup {
+                view,
+                frame,
+                origin,
+                user,
+                password,
+            }],
+            Outcome::SignupGone { view, frame } => vec![Task::SignupGone { view, frame }],
+            Outcome::Viewer { .. } | Outcome::Nothing => Vec::new(),
         }
     }
 

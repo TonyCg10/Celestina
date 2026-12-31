@@ -269,6 +269,8 @@ change in Cuprita.
   (`material.plate.passes` 4, `offset` 3.5), saturation 1.35, brightness 0.56
   over the liquid, radius 20, a hard edge white 13 %. A floating surface has
   one liquid layer and its rows and controls sit straight on it, with no plate.
+  The exception is a floating panel with pages of content (the vault menu): it
+  puts that content on plates over its liquid. Menus of rows stay plain.
 - **Ink:** text and glyphs on the liquid carry `0 1px 1.5px` black 34 % and
   `0 0 1px` black 28 %. Plates carry none.
 - **Shape:** radii, insets and heights follow §5.1. A capsule is half its
@@ -310,7 +312,8 @@ Selection is the accent, not a level:
 | Row, side-list item, current tab in a list, "active" indicator | `selectedWash` (accent 15 %) and a leading bar `selectedBar`, `selectionIndicatorWidth` (3) wide |
 | Segment | the wash, no bar |
 | Current choice in a menu | the leading bar, accent text and a check |
-| Tile, thumbnail, key | the wash and a 2 px accent outline |
+| Tile, key | the wash and a 1 px accent outline at half strength (`selectedOutline`) |
+| Thumbnail | the wash and a 2 px accent outline |
 
 Accent hover and press mix towards white or black, whichever moves away from
 the ink, and hover stands at least 1.15:1 from rest. The focus ring and links
@@ -605,6 +608,8 @@ The app base's controls take their anatomy from `[control]`.
 | Tool button | `capsuleHeight` | 36 circle (`controls::tool_button`, `tool_switch`) for an icon-only control in an app bar or tool row. Filled with `controlFill` at rest when the same bar or row holds a text button, field, segmented control or select; else no fill. A list row's icon button stays 32 and plain; the game row's play button is a filled 36 |
 | Icon toggle | `iconToggleSize` | 34 square |
 | Check capsule | `checkCapsuleWidth`, `checkCapsuleHeight` | 44 × 28 |
+| Panel tabs | `capsuleHeight` | `controls::segmented_tabs`: a segmented control on a plate, each segment an icon and its label, equal widths, the selected wash sliding |
+| Search field | `fieldHeight` | `controls::icon_field`: the field with its glyph before the typed text |
 | Capsule slider | `sliderHeight`, `sliderHeightHover`, `sliderFillMin` | 28 high, 34 under the pointer, fill never under 30 |
 | Field | `fieldHeight`, `fieldRadius` | 34 high and radius 10 at `Normal` and `Current` (§5.1). In an app window the field, the segmented control and the select are `metrics.button` high (36), as every bar control |
 | Menu row | §5.1 | floating row height and row radius: 36 and 12 at `Normal` and `Current` |

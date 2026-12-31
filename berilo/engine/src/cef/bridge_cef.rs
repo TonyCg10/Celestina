@@ -71,7 +71,7 @@ wrap_v8_handler! {
 /// the whole message.
 fn forward(list: &ListValue, i: usize, value: &V8Value) -> bool {
     if value.is_string() != 0 {
-        let s = text(value.string_value());
+        let s = zeroize::Zeroizing::new(text(value.string_value()));
         if s.len() > bridge::MAX_TEXT {
             return false;
         }
@@ -249,7 +249,7 @@ pub fn received(browser: &Browser, frame: &Frame, message: &ProcessMessage) -> b
             t if t == ValueType::STRING => {
                 let s = text(list.string(i));
                 bytes = bytes.saturating_add(s.len());
-                Arg::Str(s)
+                Arg::Str(s.into())
             }
             t if t == ValueType::BOOL => Arg::Bool(list.bool(i) != 0),
             t if t == ValueType::DOUBLE => Arg::Num(list.double(i)),

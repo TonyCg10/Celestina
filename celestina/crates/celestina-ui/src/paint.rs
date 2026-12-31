@@ -274,7 +274,9 @@ impl Tree {
             .collect()
     }
 
-    fn paint_scoped(&mut self, painter: &mut Painter, now: Instant, scope: Scope, hidden: &[Key]) {
+    /// Drops what has faded out and shapes the text a walk at `now` draws;
+    /// the theme to draw it with.
+    pub(crate) fn shape(&mut self, painter: &mut Painter, now: Instant) -> Theme {
         self.prune(now);
         let dpr = self.dpr;
         for slot in self.slots.iter_mut().flatten() {
@@ -318,7 +320,11 @@ impl Tree {
             }
         }
         self.shape_marquees(painter.text(), dpr);
-        let theme = painter.theme().clone();
+        painter.theme().clone()
+    }
+
+    fn paint_scoped(&mut self, painter: &mut Painter, now: Instant, scope: Scope, hidden: &[Key]) {
+        let theme = self.shape(painter, now);
         let base = match scope {
             Scope::Inside(root) => self.slide_of(root, now),
             Scope::Only(id) => self
@@ -337,7 +343,7 @@ impl Tree {
     /// frosted node first paints the window behind it blurred, unless this
     /// walk is `frosting`, painting that.
     #[allow(clippy::too_many_arguments)]
-    fn paint_visits(
+    pub(crate) fn paint_visits(
         &self,
         painter: &mut Painter,
         now: Instant,
@@ -390,7 +396,10 @@ impl Tree {
                         }
                         // A frosted node fades plainly: its frost is a layer
                         // already, and a layer inside a layer draws plainly.
-                        if layered != Some(id) && sigma >= MIN_SWAP_BLUR && !slot.frosted {
+                        if layered != Some(id)
+                            && sigma >= MIN_SWAP_BLUR
+                            && (frosting || !slot.frosted)
+                        {
                             let rect = blur_reach(translated(drawn(slot, now), shift), sigma);
                             painter.layer(rect, sigma, &mut |p| {
                                 self.paint_visits(
@@ -479,9 +488,10 @@ impl Tree {
         painter.pop_state();
     }
 
-    /// `visits` without the subtrees of the nodes keyed in `hidden`.
-    fn without(&self, visits: Vec<Visit>, hidden: &[Key]) -> Vec<Visit> {
-        if hidden.is_empty() {
+    /// `visits` without the subtrees of the nodes keyed in `hidden`, nor of
+    /// those painted elsewhere ([`Tree::set_apart`]).
+    pub(crate) fn without(&self, visits: Vec<Visit>, hidden: &[Key]) -> Vec<Visit> {
+        if hidden.is_empty() && self.apart.is_empty() {
             return visits;
         }
         let mut inside: Option<NodeId> = None;
@@ -489,7 +499,9 @@ impl Tree {
         for v in visits {
             match v {
                 Visit::Enter(id) => {
-                    if inside.is_none() && self.slot(id).is_some_and(|s| hidden.contains(&s.key)) {
+                    let out_of_it =
+                        self.is_apart(id) || self.slot(id).is_some_and(|s| hidden.contains(&s.key));
+                    if inside.is_none() && out_of_it {
                         inside = Some(id);
                     }
                     if inside.is_none() {
@@ -509,7 +521,7 @@ impl Tree {
     }
 
     /// The accumulated slide of `id` and its ancestors.
-    fn slide_of(&self, id: NodeId, now: Instant) -> (f32, f32) {
+    pub(crate) fn slide_of(&self, id: NodeId, now: Instant) -> (f32, f32) {
         let mut sum = (0.0, 0.0);
         let mut at = Some(id);
         while let Some(n) = at {
@@ -576,7 +588,9 @@ impl Tree {
                     None => (shown.map(Ink::of), wash.map(Ink::of)),
                 };
                 // The compositor draws a plate: no fill, its hard edge only.
-                let compositor_plate = self.plate_edge.filter(|_| slot.glass_plate);
+                let compositor_plate = self
+                    .plate_edge
+                    .filter(|_| slot.glass_plate && !self.on_frost(id));
                 if let Some(ink) = fill.filter(|_| compositor_plate.is_none()) {
                     painter.fill_rounded(plate, *radius, ink_color(|r| painter.color(r), ink));
                 }

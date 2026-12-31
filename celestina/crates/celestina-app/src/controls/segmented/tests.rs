@@ -4,7 +4,7 @@ use celestina_paint::{Role, Weight};
 use celestina_settings::Appearance;
 use celestina_ui::{view, Ink, Key, UiEvent, ViewKind};
 
-use super::{segment_key, segmented, segmented_icons, selected_key};
+use super::{segment_key, segmented, segmented_icons, segmented_tabs, selected_key};
 use crate::controls::field::part;
 use crate::controls::testing::{
     Bench, Stage, XKB_KEY_LEFT, XKB_KEY_RETURN, XKB_KEY_RIGHT, XKB_KEY_SPACE,
@@ -353,4 +353,37 @@ fn segments_wash_without_bar() {
     assert_eq!(parts.len(), 1, "no bar");
     assert_eq!(parts[0].ink, Ink::of(Role::SelectedWash));
     assert!(plate.children.is_empty());
+}
+
+#[test]
+fn tab_segments_share_a_plate_and_carry_icon_and_label() {
+    let bench = Bench::new(Stage::new(|cx| {
+        let items = [
+            (ICONS[0], "Screen"),
+            (ICONS[1], "A longer one"),
+            (ICONS[2], "R"),
+        ];
+        view::col(Key::named("wide"))
+            .width(400.0)
+            .child(segmented_tabs(key(), &items, 1, cx))
+    }));
+    let rects: Vec<_> = (0..3).map(|i| bench.rect(segment_key(&key(), i))).collect();
+    assert!(
+        rects.iter().all(|r| (r.w - rects[0].w).abs() <= 1.0),
+        "{rects:?}"
+    );
+    let whole = bench.rect(key());
+    assert!(
+        rects[2].x + rects[2].w > whole.x + whole.w - 8.0,
+        "{rects:?}"
+    );
+    for index in 0..3 {
+        let own = segment_key(&key(), index);
+        let icon = bench.rect(part(own, "icon"));
+        let label = bench.rect(part(own, "label"));
+        assert!(icon.x + icon.w <= label.x, "{index}");
+    }
+    let control = bench.view_of(key());
+    assert!(control.is_some_and(|control| control.glass_plate));
+    assert_eq!(bench.rect(selected_key(&key())), rects[1]);
 }

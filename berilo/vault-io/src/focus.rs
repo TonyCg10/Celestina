@@ -79,6 +79,19 @@ impl Found {
         Self(items)
     }
 
+    /// Whether a login of `site` has this user name, case ignored. Without a
+    /// name to go by, any login of the site counts: a page that sets a new
+    /// password looks like one that makes an account.
+    pub(crate) fn has(self, site: &Key, user: &str) -> bool {
+        fn folded(name: &str) -> impl Iterator<Item = char> + '_ {
+            name.trim().chars().flat_map(char::to_lowercase)
+        }
+        self.0.iter().any(|i| {
+            matching::offered(&i.uris, site)
+                && (user.is_empty() || folded(&i.user).eq(folded(user)))
+        })
+    }
+
     /// The site's rows by name; everything else is wiped here.
     fn of_site(mut self, site: &Key, with_user: bool) -> Vec<RowShown> {
         let mut rows: Vec<RowShown> = self

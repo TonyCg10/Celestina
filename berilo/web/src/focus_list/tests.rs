@@ -5,6 +5,7 @@ use std::time::Instant;
 use berilo_vault_io::{items::ItemKind, menu::Text};
 use celestina_app::{
     controls::testing::{laid_out, rect_of, texts},
+    controls::ImageHandle,
     ControlSurface, SurfaceLook,
 };
 use celestina_paint::Theme;
@@ -50,6 +51,16 @@ fn code(name: &str, code: Option<&str>) -> CodeRow {
 }
 
 fn drawn(shown: &FocusShown, rect: FieldRect, page: (f32, f32)) -> (Tree, Vec<String>) {
+    drawn_over(shown, rect, page, None)
+}
+
+/// As [`drawn`], with the tab's page and its icon.
+fn drawn_over(
+    shown: &FocusShown,
+    rect: FieldRect,
+    page: (f32, f32),
+    tab: Option<TabSite<'_>>,
+) -> (Tree, Vec<String>) {
     let mut state = State::default();
     state.set_page(page);
     let theme = Theme::dark().windowed();
@@ -65,7 +76,7 @@ fn drawn(shown: &FocusShown, rect: FieldRect, page: (f32, f32)) -> (Tree, Vec<St
         view::raw_area(Key::named("page"))
             .size(page.0, page.1)
             .clip()
-            .children(state.view(shown, rect, &icons, cx))
+            .children(state.view(shown, rect, &icons, tab, cx))
     });
     let mut words = Vec::new();
     texts(&view, &mut words);
@@ -76,11 +87,11 @@ fn drawn(shown: &FocusShown, rect: FieldRect, page: (f32, f32)) -> (Tree, Vec<St
 fn the_card_hangs_under_the_field_and_goes_over_it_when_there_is_no_room() {
     let height = 200.0;
     let rect = field(0.25, 0.5, 0.2, 0.1);
-    let (x, y) = place(rect, (800.0, 800.0), height);
+    let (x, y) = place(rect, (800.0, 800.0), WIDTH, height);
     assert_eq!(x, 200.0);
     assert!((y - 490.0).abs() < 0.1, "{y}");
     let low = field(0.25, 0.8, 0.2, 0.1);
-    let (_, y) = place(low, (800.0, 800.0), height);
+    let (_, y) = place(low, (800.0, 800.0), WIDTH, height);
     assert!((y - 430.0).abs() < 0.1, "{y}");
 }
 
@@ -177,4 +188,39 @@ fn an_unread_code_shows_no_digits_and_no_time() {
         !words.iter().any(|t| *t == copy::focus_left(18)),
         "{words:?}"
     );
+}
+
+/// Whether a row of the list on a page of `url`, whose tab has an icon,
+/// leads with that icon, and whether with a letter.
+fn leads(url: &str) -> (bool, bool) {
+    let accounts = shown(FocusPage::Accounts(vec![account("Bank")]), None);
+    let tab = TabSite {
+        url,
+        icon: ImageHandle {
+            id: celestina_paint::PixmapId(7),
+            size: (32, 32),
+        },
+    };
+    let rect = field(0.2, 0.2, 0.3, 0.05);
+    let (tree, _) = drawn_over(&accounts, rect, PAGE, Some(tab));
+    let has = |key| tree.node_by_key(Key::named(key)).is_some();
+    (has("focus-list-site"), has("focus-list-letter"))
+}
+
+#[test]
+fn the_list_shows_the_tabs_icon() {
+    let host = shown(FocusPage::Empty, None).host;
+    assert_eq!(leads(&format!("https://{host}/sign-in?a=1")), (true, false));
+}
+
+#[test]
+fn a_frame_of_another_host_shows_the_letter() {
+    let host = shown(FocusPage::Empty, None).host;
+    for url in [
+        "https://shop.example/pay".to_owned(),
+        format!("https://{host}.evil.example/"),
+        "about:blank".to_owned(),
+    ] {
+        assert_eq!(leads(&url), (false, true), "{url}");
+    }
 }

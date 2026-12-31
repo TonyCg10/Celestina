@@ -29,7 +29,7 @@ six on 2026-12-20; the rest of the document assumes it.
 | Id | Decision | Recommended | Otherwise |
 |---|---|---|---|
 | D1 | Where `rbw` comes from. The Arch package freezes a TLS stack with 2026 advisories and upstream has been silent since 2025-12-30 (audit F1–F3) | The suite builds `rbw` 1.15.0 from the audited commit with its own refreshed lockfile and two patches (require the MAC; KDF floor), installed as `/usr/lib/berilo/rbw` and `rbw-agent` | Arch package plus removing the emSign anchor from the system store by hand: F1 returns with the next advisory, F2 and F3 stay open |
-| D2 | A real item pointed at another host by a hostile server (audit F2, F4, F5) | First fill of an item on a host needs one more click that names the item and the host; Berilo remembers the pair | Fill on one click whenever the URI matches |
+| D2 | A real item pointed at another host by a hostile server (audit F2, F4, F5) | Optional first-fill confirmation, off by default; author's decision 2026-12-31. Berilo still records each (item, host) pair, and a fill still needs a native click or key on the frame's own site. Defence lost by default (T6): a hostile server can relabel an item's address, and that item is then offered on the other host and fills on one choice, with no line naming both. An item of another site, picked by search, still asks | Turn the confirmation on (section 11, V3): first fill of an item on a host, or every fill, needs one more click that names the item and the host |
 | D3 | Invalid certificate. The spec lets the person continue except on HSTS hosts; CEF does not tell Berilo which hosts those are | Continue only on local hosts (private and loopback addresses, `localhost`, single-label names, `.local`, `.lan`, `.home.arpa`, `.internal`, `.test`); never on a public host | Continue on public hosts too: needs an HSTS source Berilo does not have |
 | D4 | Locking the vault with the session. Celestina's lock publishes nothing another app can see | The lock sets logind's `LockedHint` when it engages and clears it when it ends (new sensitive chunk 22, in BER-1's landing) | Vault locks on idle, sleep and exit only; a manual session lock leaves it open until the timeout |
 | D5 | Copying a password or a one-time code to the system clipboard. The spec's anti-goal keeps a secret in Berilo no longer than one fill | Allowed from the panel on a click; cleared after 30 s if Berilo still owns the selection | No copy: a form Berilo cannot fill has no way out but the web vault |
@@ -83,7 +83,7 @@ Terms used below:
 | T3 | Hostile list or import file | Malformed or huge input to parsers in the unsandboxed process; rules that inject script or style; rules that unblock | Size, line, count and time caps; typed parsing; only bundled scriptlets, no `trusted-` ones; style injection limited; phishing engine apart from the blocker (5.7, 8) | A list that blocks too much, or stops blocking, until the next update |
 | T4 | Another process of the same user | Read and write Berilo's files, `rbw`'s config and socket, start programs, set the environment of a later launch | No debugging port or pipe (4.2); no secret in arguments, environment, files or logs; pinentry only when Berilo asked (7.3); config checked before unlock (7.2); vault locked when not in use (7.4) | **Not defended in full.** While the vault is unlocked it can ask the agent for any item (audit F6). It can replace a file Berilo trusts between check and use. With `ptrace_scope` 0 it can read memory |
 | T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; `own.json` (7.8) holds the vault keys sealed under the own password; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF, and `own.json` at the cost of the own password, with no limit on tries |
-| T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); first-fill confirmation (D2); fill never without a click; the only fetch named by vault data is a site icon (7.9) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who confirms a first fill on the wrong host loses that password |
+| T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); optional first-fill confirmation, off by default (D2); fill never without a click; the only fetch named by vault data is a site icon (7.9) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who chooses such an item on the wrong host loses that password |
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
 
 ## 4. Engine
@@ -423,17 +423,38 @@ a second from a frame, that frame is ignored until it navigates.
 | `copy` | text ≤ 8 MiB, HTML ≤ 8 MiB, PNG ≤ 32 MiB | Section 6.3 | None |
 | `display-media`, `display-stop` | wants audio (ignored) | Section 6.4 | Frames or a rejection, after native checks |
 | `clipboard-read` | whether it takes a picture | Section 6.3 | The selection or a refusal, after native checks |
-| `form-values` | user and password of the reported form | Only within 2 s of a native `read-form` request to that frame (7.6) | None |
+| `signup` | user ≤ 4096 B (may be empty) and password, 1 to 4096 B | Handed to Berilo's window as a possible new account of that frame's origin. Taken only within 2 s of real input to that document's view, from `https:` or loopback, from the top frame or one whose site (scheme included) equals the top's, not on a certificate exception, and once a second per frame | None, ever |
+| `signup-gone` | nothing | That frame's last taken `signup` has lost its form. Told once; the page script says it when the password field leaves or is hidden, and on leaving the document. A new document in the frame, or in the top one, counts the same | None, ever |
 | `pkg-storage` | package id, op, key ≤ 256 B, value ≤ 64 KiB | Section 6.2 | That package's own stored value for that site |
 
-Berilo to page: `config` (packages and their settings), `read-form`, `fill`, `fill-code` and
+Berilo to page: `config` (packages and their settings), `fill`, `fill-code` and
 `fill-user` (the user name alone) (7.5, 7.6), `paste` and `clipboard-answer` (6.3), screen frames (6.4),
 `viewer-size`. Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
 
 Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; add
 `bridge_sender_is_cef_frame` (a frame claiming another origin in its payload is ignored),
-`bridge_flood_ignored`, `form_values_refused_without_request`.
+`bridge_flood_ignored`, `a_signup_without_input_is_dropped`, `a_signup_of_a_foreign_frame_is_dropped`,
+`a_signup_over_http_is_dropped`, `an_oversized_signup_is_dropped`, `a_signup_gets_no_reply` and, in the
+CEF harness, `a_scripted_submit_reports_nothing`.
+
+New account (`signup`):
+
+- The password crosses from the renderer to Berilo before the person says yes to anything, whenever they
+  send a form that looks like a sign-up, also with the offer off, no vault set up or a site never asked
+  about: the page must not be able to tell those apart. Berilo's window then drops it without a copy. The
+  page already had it: it was typed into its own field.
+- The script posts only for a trusted click on the button that sends, a trusted Enter in a field, or a
+  submit within 1 s of the person acting in that form. Where no submit button sends the fields, any named
+  button after them counts, also one that shows the password or cancels: the last report replaces the
+  others, and Berilo offers nothing until the form goes. This keeps an honest page's own `requestSubmit` or
+  `click()` quiet. It is no defence: the script runs in the page's world, so a hostile page can post any
+  pair, or keep a real one from being posted, whenever the native conditions above hold.
+- All a hostile page gains is to offer a pair for its own origin: the origin is the committed URL's, never
+  the page's word. It learns nothing: taken, dropped, vault locked or setting off look the same to it.
+- In Berilo's code both texts are held in a buffer wiped on drop, whose `Debug` prints no text, and go to
+  no log. Not wiped: the page's own strings, V8's and Chromium's message buffers and CEF's strings on both
+  sides, as with a fill (7.7).
 
 A page cannot write a setting through `viewer`: only the key does. Forging it costs the page its own `+`
 and `−` and tells it the size, which it can measure on a picture anyway. A frame of another site cannot
@@ -713,10 +734,12 @@ Matching an item to the frame, on ASCII lower-case hosts after IDNA; never on Un
 - Search over every item is possible; choosing one whose site differs is a first fill with a stronger
   warning that names both sites, default button cancel.
 
-First fill (D2): Berilo keeps `~/.local/share/berilo/boveda/vistos.toml` (0600): item id, host, date.
-A pair (item, host) not in it needs one more native click on a line that reads
-`"Vas a enviar la contraseña de «<name>» a <host>"`. Then the pair is recorded. The person can ask for
-the line at every fill, or for none (11, V3); without it the pair is recorded all the same.
+First fill (D2): Berilo keeps `~/.local/share/berilo/boveda/vistos.toml` (0600): item id, host, date. Each
+fill records its pair. The confirmation is off unless set (11, V3; author's decision 2026-12-31). With it
+on for the first fill, a pair (item, host) not in the file needs one more native click on a line that reads
+`"Vas a enviar la contraseña de «<name>» a <host>"`, then the pair is recorded; it can also be asked at
+every fill. With it off, nothing names the host before the password is sent: the address bar and the list's
+head are what the person has, and an item whose address a hostile server relabelled (T6) fills there.
 
 Fill, on the click:
 
@@ -754,9 +777,22 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
   `"<name> · código"` and the click asks. A code is wiped when its time is over.
 - Two-step login: under a field for the user name alone, the choice sends `fill-user` with the user name.
   No password is read and no pair is recorded in `vistos.toml`.
-- Save and edit: started by the person in the menu, never by a page event. `item save` on standard input;
-  nothing of the item is in the process list. `"Tomar de la página"` puts the target frame's origin in
-  the item's address and reads nothing from the page.
+- Save and edit: started by the person, never by a page event. `item save` on standard input; nothing of
+  the item is in the process list. The one exception is the card of a sign-up (6.1, `signup`): a page
+  event may bring the card up, and only a native click on it, half a second after it appears, saves.
+  - It comes up when the form goes, within 30 s, over its own tab: never for a glance, with the setting
+    `"Ofrecer guardar cuentas nuevas"` off, for a host answered `"No preguntar en este sitio"`, or for a
+    user or password with a line break or NUL. While a screen is shared it hides.
+  - It says the host of the frame's origin and the user as the page sent it, cut to one line and without
+    control or bidirectional characters; never the password. The page hears nothing of the card.
+  - With the vault open, an account of the same site (as a fill matches it) and user brings up no card;
+    with no user, any account of the site. A locked vault is read after the unlock, before writing. A
+    retry reads again, as a save that timed out may have arrived.
+  - The item gets the frame's own origin, `http:` on loopback included.
+  - **Accepted risk:** a page can bring up the card with a user and password it made up. A click then
+    saves a useless account of that site, and nothing else.
+- In the menu, `"Tomar de la página"` puts the target frame's origin in the item's address and reads
+  nothing from the page.
 - Offline: `rbw` works from its encrypted cache; a failed `sync` leaves the menu read and copy only.
 - Master password reprompt set on an item in Bitwarden is enforced by the agent and shows the pinentry
   inside the fill flow.
@@ -777,6 +813,14 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
 - `RLIMIT_CORE` 0 for the whole tree (4.1). `PR_SET_DUMPABLE` 0 on the main process is tried in chunk 3
   and kept only if the sandbox probe and the site list still pass; with `ptrace_scope` 0 the vault
   settings show a warning.
+- The account of a sign-up is held by the window, one per tab: the user in a zeroizing buffer, the
+  password in the secret type. Wiped 30 s after the report if the form stays, 2 minutes after the card
+  appears or was last answered, and at once when it is saved, found in the vault, refused, or its tab,
+  window, profile or engine goes, the account is disconnected, the setting is turned off, the session
+  locks or the machine sleeps. The save request is a zeroizing buffer that lives until `rbw` answers.
+  Not wiped: the user as drawn, and Chromium's message buffers.
+- `~/.local/share/berilo/boveda/sin-ofrecer.toml` (0600): the hosts never asked about, 500 at most.
+  Ajustes empties it.
 - Disk: nothing from the vault but `vistos.toml` and `rbw`'s own encrypted cache. This machine swaps to
   zram only.
 - The menu holds what it has read (items, folders, revealed values) in zeroizing buffers until it closes
@@ -901,7 +945,7 @@ does not accept such a copy. A file with an error stays as `ajustes.toml.malo` b
 | Chunk 20 | The harness holds every test named in this document; `berilo/AGENTS.md` lists the sensitive files and the `rbw` refresh procedure |
 | Chunk 21 (S) | 6.4: main world, native checks in order, prompt every time, no audio, ends on session lock |
 | New chunk 22 (S) | D4: Celestina's lock calls `SetLockedHint(true)` on its session when it engages and `false` when it ends; a failure of the call never delays or blocks the lock. Tests with the fake logind. Model Opus, high; reviewed with the S chunks |
-| Review Focus | Add: first fill asks once per host; a page cannot open the unlock dialog; no request leaves an idle browser; a public host with a bad certificate cannot be passed |
+| Review Focus | Add: first fill asks once per host when set to; a page cannot open the unlock dialog; no request leaves an idle browser; a public host with a bad certificate cannot be passed |
 
 Spec lines this document narrows:
 
@@ -931,7 +975,7 @@ Not covered by this model: IME (not installed), DRM, passkeys, sync between mach
 (spec non-goals); the security of sites themselves; a compromised kernel, compositor or root.
 
 Residual risks the author accepts by approving: T1 engine bugs between Arch updates; T4 as stated; T5
-without disk encryption; T6 invented items and a first fill confirmed on the wrong host; frozen
+without disk encryption; T6 invented items and a fill chosen on the wrong host; frozen
 revocation data between CEF updates (4.2); `rsa` timing advisories inside `rbw` with no patched release
 (audit).
 
@@ -967,7 +1011,7 @@ and P7, which are stricter than before. A test in `berilo-settings` checks that 
 | D3 | Open PDFs when done | Off | On | A site makes the default viewer parse its file. Only a file whose content and name are a PDF's, that the person started, from no listed host; never the class `Executable` |
 | V1 | Lock the vault on sleep | On | Off | The vault is open after waking, within its idle time |
 | V2 | Lock the vault with the session | On | Off | The vault stays open behind the lock screen, within its idle time |
-| V3 | Confirm a fill | First per host | Never | D2 is gone: a hostile server or a lookalike in the item list gets the password on one click. An item of another site still asks |
+| V3 | Confirm a fill | Never (author, 2026-12-31) | Never | D2 is off: a hostile server or a lookalike in the item list gets the password on one click. An item of another site still asks |
 | V4 | Clear a copied secret | 30 s | Never | The password stays in the clipboard, readable by any app |
 | V5 | Vault server | Bitwarden | Own | That server holds the encrypted vault and can do what T6 says. `https:` only. The connected account stays locked until the person disconnects it (7.2) |
 

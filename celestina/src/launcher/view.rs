@@ -1963,7 +1963,6 @@ mod tests {
         assert!(first.children.iter().any(|c| matches!(
             c.kind,
             ViewKind::Box {
-                fill: Some(Role::SelectedWash),
                 stroke: Some(Role::SelectedBar),
                 ..
             }

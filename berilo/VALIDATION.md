@@ -920,7 +920,7 @@ landing and its deploy, then the new pinentry, which the deploy does not put in
 - **Related implementation:** BER-22
 - **Requires:** BER-22 landed and Berilo restarted
 - **Procedure:** open a login page you have an account for and click the user field; move with ↓ and press Enter; open it again and press Escape, then type a character.
-- **Pass condition:** the list hangs under the field, the first fill on the host asks a second time, the chosen account is filled, and Escape or typing closes it.
+- **Pass condition:** the list hangs under the field, the chosen account is filled at once (VAL-BER-24 changed the default), and Escape or typing closes it.
 - **Result:** not run
 - **Evidence:** none yet
 
@@ -991,6 +991,86 @@ landing and its deploy, then the new pinentry, which the deploy does not put in
 - **Requires:** BER-22 landed and Berilo restarted
 - **Procedure:** rest the pointer on a thumbnail and press `+` and `−`; restart Berilo; then type `+` in a text field of the page.
 - **Pass condition:** the picture steps between three sizes with its name on the badge, the size is kept, and the field receives the `+`.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-1 — Every page of the vault menu scrolls
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** open the vault menu; turn the wheel over the list, over an item with many fields, over its form, over the generator and over the trash; look at the foot of an item's page.
+- **Pass condition:** each page scrolls to its last line, and the item's buttons stay in the foot while its body moves.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-2 — The menu looks like the settings
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** open Berilo's settings and, in another window, the vault menu, side by side; click a field of the form; pick a tile of the generator; open the menu and the account list over a playing video.
+- **Pass condition:** controls, text and spacing match; the focused field draws no square around it; the selected tile has the thinner outline; the glass blurs the video and it plays without dropped frames.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-3 — The length of a phrase
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** in the generator choose a phrase and move its length from end to end; copy one.
+- **Pass condition:** the count of words follows the slider, the phrase stays inside its box and the copy is the phrase shown.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-4 — Both kinds of user name
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** in the generator make a user name of words and one from an e-mail address, and use each in a new item.
+- **Pass condition:** each has its own shape, and the item gets the one shown.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-5 — A fill asks nothing
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** on a site never filled before, pick its account from the list under the field and, after a reload, from the vault menu.
+- **Pass condition:** the fields are filled on the first click with no question; an account of another site still asks.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-6 — The site's logo in the account list
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** click the user field of a site whose tab shows an icon, with the vault icons off and then on.
+- **Pass condition:** each account of the site shows its logo in both cases, never a letter while the tab has an icon.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-7 — The offer after a sign-up
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** make a test account on a site with the vault open, and another with it locked; also send a sign-up the site refuses.
+- **Pass condition:** the card comes up at the top right only after the form is gone, saves on one click and says so; the locked vault asks to unlock first and then saves; the refused one shows no card; the item has the site, the user and a password that signs in.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-24-8 — Never on this site
+
+- **Status:** pending
+- **Related implementation:** BER-24
+- **Requires:** BER-24 landed and Berilo restarted
+- **Procedure:** on the card choose the line that never asks again; sign up on that site once more; then empty the list in the vault settings.
+- **Pass condition:** the second sign-up shows no card, the settings row counts one site, and after emptying it counts none and its button is dimmed.
 - **Result:** not run
 - **Evidence:** none yet
 

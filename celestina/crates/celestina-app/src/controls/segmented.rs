@@ -5,7 +5,7 @@
 use celestina_paint::{Role, Weight};
 use celestina_tokens::{border, icon};
 use celestina_ui::{view, Ink, Key, View};
-use taffy::{LengthPercentageAuto, Position};
+use taffy::{Dimension, JustifyContent, LengthPercentageAuto, Position};
 
 use super::field::{centred, ghost_ink, part, plate, text_style};
 use super::Label;
@@ -78,6 +78,43 @@ pub fn segmented_icons(
             .label(label.text(true))
             .child(glyph)
     })
+}
+
+/// [`segmented`] as the tabs of a panel: each segment has its icon and its
+/// label, all as wide as each other across the control, which is a plate of
+/// the window ([`View::glass_plate`]). `items` is each segment's icon name
+/// and label. Keys, keyboard and activation are those of [`segmented`].
+pub fn segmented_tabs(
+    key: Key,
+    items: &[(&'static str, &str)],
+    selected: usize,
+    cx: &ViewCx<'_>,
+) -> View {
+    let space = cx.theme.spacing;
+    let tabs = card(key, items.len(), selected, cx, |segment, index, chosen| {
+        let Some((name, text)) = items.get(index) else {
+            return segment;
+        };
+        let (weight, role) = if chosen {
+            (Weight::Semibold, Role::TextHi)
+        } else {
+            (Weight::Regular, Role::TextLo)
+        };
+        let style = text_style(cx.theme.type_scale.body, weight, role);
+        let glyph = view::icon(part(segment.key, "icon"), name, icon::SM).tint(role);
+        let words = view::text(part(segment.key, "label"), text, style).elide();
+        let mut segment = segment
+            .grow()
+            .min_width(0.0)
+            .padding_xy(space.sm, 0.0)
+            .gap(space.sm)
+            .child(glyph)
+            .child(words);
+        segment.style.flex_basis = Dimension::length(0.0);
+        segment.style.justify_content = JustifyContent::CENTER;
+        segment
+    });
+    tabs.glass_plate()
 }
 
 /// The key of the selected plate of the control keyed `key`.

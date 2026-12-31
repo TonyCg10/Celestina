@@ -18,7 +18,7 @@ use celestina_ui::{
 };
 use taffy::{AlignItems, LengthPercentageAuto, Position};
 
-use super::{field_states, state_amounts, StateRoles};
+use super::{state_amounts, with_field_states, StateRoles};
 use crate::{Lit, SecretInput, ViewCx};
 
 #[cfg(test)]
@@ -55,12 +55,6 @@ fn cover(mut view: View) -> View {
         top: edge,
         bottom: edge,
     };
-    view
-}
-
-/// `view` as the box its absolutely placed children are placed in.
-fn holding(mut view: View) -> View {
-    view.style.position = Position::Relative;
     view
 }
 
@@ -127,6 +121,35 @@ pub fn text_field(
     } else {
         dimmed(frame, key)
     }
+}
+
+/// [`text_field`] with `icon_name` before what is typed, as a search box
+/// wears its glyph.
+pub fn icon_field(
+    key: Key,
+    field: FieldId,
+    icon_name: &'static str,
+    placeholder: &str,
+    enabled: bool,
+    cx: &ViewCx<'_>,
+) -> View {
+    let mut frame = text_field(key, field, placeholder, None, enabled, cx);
+    let mut glyph = view::icon(part(key, "icon"), icon_name, icon::SM).tint(Role::TextLo);
+    glyph.style.align_self = Some(AlignItems::CENTER);
+    glyph.style.margin.right = LengthPercentageAuto::length(cx.theme.spacing.sm);
+    let plate = part(key, "plate");
+    for child in &mut frame.children {
+        if child.key == plate {
+            // Before the input, after the states' layers, which are absolute.
+            let at = child
+                .children
+                .iter()
+                .position(|c| c.key == key)
+                .unwrap_or(0);
+            child.children.insert(at, glyph.clone());
+        }
+    }
+    frame
 }
 
 /// `frame` with its plate at the disabled content opacity: the error line
@@ -272,7 +295,7 @@ fn framed(
     error: Option<&str>,
     cx: &ViewCx<'_>,
 ) -> View {
-    let mut plate = holding(view::row(part(key, "plate")))
+    let mut plate = view::row(part(key, "plate"))
         .fill(Role::InputFill)
         .stroke(Role::HairlineControlStrong)
         .radius(cx.theme.metrics.radius.field)
@@ -281,13 +304,14 @@ fn framed(
         .padding_xy(control::TEXT_FIELD_PADDING_HORIZONTAL, 0.0);
     plate.style.min_size.width = LengthPercentageAuto::length(0.0);
     let hovered = cx.lit(key).hovered;
-    let states = field_states(
+    let plate = with_field_states(
+        plate,
         key,
         (hovered, focused, error.is_some()),
         cx.theme.metrics.radius.field,
         cx,
     );
-    let plate = plate.children(states).children(content);
+    let plate = plate.children(content);
 
     let mut frame = view::col(part(key, "frame"))
         .gap(cx.theme.spacing.xs)

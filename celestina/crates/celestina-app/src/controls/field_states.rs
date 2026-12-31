@@ -10,16 +10,22 @@ use crate::{Glide, ViewCx};
 const SLOT_EDGE: u8 = SLOT_OWN;
 const SLOT_WASH: u8 = SLOT_OWN + 1;
 
-/// The two layers of an input box keyed `key`, to put under its content: a
+/// The input box `plate` with the two layers of its states, keyed from `key`;
+/// call it before adding its content, which goes over them: a
 /// wash that fades in while the pointer is over it and an edge that fades in
 /// while it is typed in (`focused`) or refused (`error`). The box itself
 /// takes [`celestina_ui::Plate::Field`], so a press changes nothing.
-pub fn field_states(
+pub fn with_field_states(
+    mut plate: View,
     key: Key,
     (hovered, focused, error): (bool, bool, bool),
     radius: f32,
     cx: &ViewCx<'_>,
-) -> [View; 2] {
+) -> View {
+    // Else the layers span the nearest positioned ancestor, not the box.
+    if plate.style.position != Position::Absolute {
+        plate.style.position = Position::Relative;
+    }
     let travel = Glide::standard(Motion::Normal.duration(&cx.theme.motion));
     let amount = |on: bool| if on { 1.0 } else { 0.0 };
     let layer = |name: &str| {
@@ -49,5 +55,5 @@ pub fn field_states(
         amount(focused || error),
         travel,
     ));
-    [wash, edge]
+    plate.child(wash).child(edge)
 }

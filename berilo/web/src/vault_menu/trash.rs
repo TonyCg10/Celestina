@@ -1,11 +1,14 @@
 //! The trash tab: its search and its rows with `"Restaurar"`. Nothing here deletes for good.
 
-use celestina_app::{controls::text_field, Key, ViewCx};
+use celestina_app::{
+    controls::{icon_button, icon_field, Label},
+    Key, ViewCx,
+};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
 
 use berilo_copy as copy;
-use berilo_vault_io::menu::{MenuClick, MenuShown, TrashShown};
+use berilo_vault_io::menu::{MenuClick, MenuShown, Tab, TrashShown};
 
 use super::{list::sub, parts, State, SEARCH};
 
@@ -25,11 +28,11 @@ pub(super) fn page(
     trash: &TrashShown,
     cx: &ViewCx<'_>,
 ) -> Vec<View> {
-    let search = view::col(Key::named("vm-search-row")).child(text_field(
+    let search = view::col(Key::named("vm-search-row")).child(icon_field(
         Key::indexed("vm-input", SEARCH.0),
         SEARCH,
+        "search",
         copy::VAULT_SEARCH_TRASH,
-        None,
         true,
         cx,
     ));
@@ -37,15 +40,16 @@ pub(super) fn page(
         parts::head(true, copy::VAULT_TAB_TRASH, Vec::new(), cx),
         parts::foot("vm-search-row", search),
     ];
+    out.extend(parts::notice(shown, cx));
     let rows: Vec<View> = trash
         .rows
         .iter()
         .enumerate()
         .map(|(i, row)| {
-            let restore = parts::small_button(
+            let restore = icon_button(
                 k_restore(i),
                 "undo",
-                copy::VAULT_RESTORE,
+                Label::new(copy::VAULT_RESTORE),
                 shown.writable,
                 cx,
             );
@@ -86,7 +90,7 @@ pub(super) fn page(
         Role::TextFaint,
         cx,
     ));
-    out.push(parts::body(state, body, cx));
-    out.push(parts::tabs(shown.screen, cx));
+    out.push(parts::body(state, shown.screen, body, cx));
+    out.push(parts::tabs(Tab::Trash, cx));
     out
 }

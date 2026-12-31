@@ -1696,6 +1696,27 @@ mod settings_page {
     }
 
     #[test]
+    fn the_never_list_is_counted_and_emptied_only_when_it_holds_a_site() -> Result<(), String> {
+        let (mut ui, mut p) = opened();
+        goes_to(&mut ui, &mut p, Section::Vault);
+        let key = prefs_ui::k_setting("vault_never");
+        for (sites, says) in [(0, "Ninguno"), (2, "2 sitios")] {
+            ui.set_vault_never(sites);
+            let view = window_of(&ui, &p);
+            let live = find(&view, key).ok_or("no button")?.interactive;
+            assert_eq!(live, sites > 0);
+            has_all(&shown_texts(&ui, &p), &[says]);
+        }
+        assert_eq!(
+            ui.click(key, &mut p),
+            vec![Effect::SettingsAsk(Box::new(prefs_ui::Event::Action(
+                crate::prefs::ActionId::VaultNever
+            )))]
+        );
+        Ok(())
+    }
+
+    #[test]
     fn the_vault_page_shows_each_state() {
         let (mut ui, mut p) = opened();
         goes_to(&mut ui, &mut p, Section::Vault);
@@ -3370,6 +3391,20 @@ mod home_page {
             && inner.y >= outer.y - 0.5
             && inner.x + inner.w <= outer.x + outer.w + 0.5
             && inner.y + inner.h <= outer.y + outer.h + 0.5
+    }
+
+    /// Class: a layer placed on a whole box fills a further ancestor when the box is not positioned.
+    #[test]
+    fn the_state_layers_of_both_searches_stay_in_their_box() {
+        let (p, id) = blank();
+        let ui = home_ui(&p, id, &[]);
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        for key in [home::k_search(), address::k_address()] {
+            for layer in ["wash", "edge"] {
+                let layer = Key::named(&format!("{key:?}/{layer}"));
+                assert_eq!(rect_of(&tree, layer), rect_of(&tree, key));
+            }
+        }
     }
 
     #[test]

@@ -19,6 +19,7 @@ use super::{
     },
     rbw::{Failure, Item},
     rules::{Rules, Terms},
+    save_offer::{Never, Offer},
     secret::Secret,
 };
 
@@ -60,6 +61,8 @@ pub enum Job {
     },
     Lock,
     SaveSeen(Seen),
+    /// The hosts whose sign-ups bring up no offer.
+    SaveNever(Never),
     /// What the settings say now; an account of another server stays locked.
     Rules(Terms),
     /// Settings: save the account, configure `rbw`, then log in.
@@ -162,7 +165,7 @@ pub struct Control {
     /// The worker runs, so the rules may reach it.
     started: bool,
     /// What `rbw suite` said; `None` until asked.
-    managed: Option<bool>,
+    pub(crate) managed: Option<bool>,
     own: OwnKind,
     own_notice: Option<OwnNotice>,
     /// The deletion the setting asked for runs.
@@ -178,6 +181,11 @@ pub struct Control {
     checking: bool,
     /// The sites' icons, while the vault is open.
     pub icons: Icons,
+    /// The new accounts that may be saved, one per view at most.
+    pub(crate) offers: Vec<Offer>,
+    /// When the wake that waits for the first of them comes.
+    pub(crate) offer_wake: Option<Instant>,
+    pub(crate) never: Never,
 }
 
 /// The menu's copy, given by the window.
@@ -273,6 +281,9 @@ impl Control {
             idle_at: None,
             checking: false,
             icons: Icons::default(),
+            offers: Vec::new(),
+            offer_wake: None,
+            never: Never::default(),
         }
     }
 
@@ -304,6 +315,9 @@ impl Control {
             self.close_focus();
         }
         let before = std::mem::replace(&mut self.rules, rules).terms;
+        if !self.rules.offer_save {
+            self.offers.clear();
+        }
         if !self.rules.icons || before.server != self.rules.terms.server {
             self.icons.clear();
         }
@@ -325,6 +339,9 @@ impl Control {
     pub(crate) fn set_status(&mut self, status: Status) {
         self.status = status;
         self.focus_status();
+        if matches!(status, Status::Off(_)) {
+            self.offers.clear();
+        }
         if status != Status::Open {
             self.icons.clear();
             self.idle_at = None;
@@ -350,6 +367,7 @@ impl Control {
 
     /// logind said the session locks or the machine sleeps.
     pub fn signalled(&mut self, signal: &Signal) -> Vec<Out> {
+        self.offers_signalled(signal);
         if super::lock::locks_by(signal, self.rules.on_sleep, self.rules.on_session) {
             self.lock_now()
         } else {
@@ -389,6 +407,7 @@ impl Control {
         self.account.working = true;
         self.menu = None;
         self.close_focus();
+        self.offers.clear();
         self.icons.clear();
         self.own = OwnKind::None;
         self.own_notice = None;
@@ -695,6 +714,7 @@ impl Control {
     ) -> Vec<Out> {
         let mut outs = self.answered(done, &now_target, now);
         outs.extend(self.focus_follow(&now_target, now));
+        outs.extend(self.offers_follow(now));
         outs
     }
 
@@ -712,6 +732,10 @@ impl Control {
             return Vec::new();
         }
         if self.locking && opens(&done) {
+            if let Done::Items(job, result) = &done {
+                // The card that waits for it must still say how it ended.
+                let _ = self.offer_saved(job, result, now);
+            }
             return Vec::new();
         }
         if uses_agent(&done) {
@@ -733,6 +757,9 @@ impl Control {
                     return menu.done(Done::Listed(result), now);
                 }
                 Vec::new()
+            }
+            Done::Focus { token, result } if self.offer_reads(token) => {
+                self.offer_listed(token, result, now)
             }
             Done::Focus { token, result } => self.focus_answer(token, result, now_target, now),
             Done::Password {
@@ -909,6 +936,9 @@ impl Control {
         result: Result<ItemAnswer, Failure>,
         now: Instant,
     ) -> Vec<Out> {
+        if let Some(outs) = self.offer_saved(&job, &result, now) {
+            return outs;
+        }
         match (&job, result) {
             (ItemJob::Suite, Ok(ItemAnswer::Suite(managed))) => {
                 self.managed = Some(managed);
@@ -1023,6 +1053,19 @@ impl Control {
         }
     }
 
+    /// An item was written outside the menu: an open menu lists it, and the
+    /// local copy gets it if it did not.
+    pub(crate) fn written(&mut self, synced: bool) -> Vec<Out> {
+        if synced {
+            self.set_offline(false);
+        }
+        match self.menu.as_mut() {
+            Some(menu) => menu.refresh(synced),
+            None if synced => Vec::new(),
+            None => vec![Out::Run(Job::Items(ItemJob::Sync))],
+        }
+    }
+
     /// The person, the session or the machine's sleep locks. The menu is
     /// wiped now: the worker may be waiting on a dialog for minutes.
     pub fn lock_now(&mut self) -> Vec<Out> {
@@ -1046,17 +1089,18 @@ impl Control {
 
     /// The copy's, a shown value's or the agent's time ran out.
     pub fn tick(&mut self, now: Instant) -> Vec<Out> {
-        if let Some(menu) = self.menu.as_mut() {
-            menu.tick(now);
-        }
+        let mut outs = match self.menu.as_mut() {
+            Some(menu) => menu.tick(now),
+            None => Vec::new(),
+        };
         if let Some(list) = self.focus.as_mut() {
             list.expire(now);
         }
-        let mut outs = Vec::new();
         if self.copy_deadline().is_some_and(|at| now >= at) {
             self.copied_at = None;
             outs.push(Out::ClearCopy);
         }
+        outs.extend(self.offers_tick(now));
         if self.idle_deadline().is_some_and(|at| now >= at) {
             self.checking = true;
             outs.push(Out::Run(Job::Status));
@@ -1368,6 +1412,7 @@ pub(crate) mod tests {
     #[test]
     fn fill_sends_once_to_the_reported_frame() -> Result<(), Box<dyn std::error::Error>> {
         let mut c = Control::new(&TEXTS);
+        c.set_rules(rules(|s| s.vault_confirm = VaultConfirm::First), "x");
         open_list(&mut c);
         assert!(
             click(&mut c, fill(), |_| Some(target())).is_empty(),
@@ -1656,6 +1701,7 @@ pub(crate) mod tests {
     #[test]
     fn a_code_fill_asks_once_sends_once_and_closes() -> Result<(), Box<dyn std::error::Error>> {
         let mut c = Control::new(&TEXTS);
+        c.set_rules(rules(|s| s.vault_confirm = VaultConfirm::First), "x");
         open_list(&mut c);
         assert!(click(&mut c, fill_code(), |_| Some(target())).is_empty());
         assert_eq!(

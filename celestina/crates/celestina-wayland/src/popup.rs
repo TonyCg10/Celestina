@@ -40,7 +40,8 @@ use crate::{
     geometry::{PixelRect, Rect},
     input::InputEvent,
     runtime::{
-        require_wm_base, Core, Parent, PopupShell, Runtime, RuntimeError, Shell, SurfaceId, Target,
+        require_wm_base, Core, PanelFrame, Parent, PopupShell, Runtime, RuntimeError, Shell,
+        SurfaceId, Target,
     },
     surface::{Role, Surface},
 };
@@ -363,11 +364,13 @@ fn slide(pos: i32, len: i32, start: i32, room: i32) -> i32 {
     }
 }
 
-/// The positioner for `placement` at `geometry`.
+/// The positioner for `placement` at `geometry`, which the compositor may
+/// adjust by `constraint`.
 pub fn positioner(
     wm: &WmBase,
     placement: &Placement,
     geometry: PositionerGeometry,
+    constraint: ConstraintAdjustment,
 ) -> Result<XdgPositioner, GlobalError> {
     let positioner = XdgPositioner::new(wm)?;
     let a = geometry.anchor;
@@ -376,7 +379,7 @@ pub fn positioner(
     positioner.set_anchor(placement.anchor_edge.to_xdg());
     positioner.set_gravity(placement.gravity.to_xdg());
     positioner.set_offset(placement.offset.0, placement.offset.1);
-    positioner.set_constraint_adjustment(constraint_adjustment());
+    positioner.set_constraint_adjustment(constraint);
     Ok(positioner)
 }
 
@@ -456,6 +459,40 @@ pub enum PopupGrab {
     None,
 }
 
+/// Who draws a popup and takes its input.
+pub enum PopupOwner {
+    /// A shell of its own: a menu, a label.
+    Shell(Box<dyn PopupShell>),
+    /// The shell of the parent surface: a panel of it
+    /// ([`crate::SurfaceCtl::open_panel`]).
+    Parent,
+}
+
+impl PopupOwner {
+    pub(crate) fn is_panel(&self) -> bool {
+        matches!(self, PopupOwner::Parent)
+    }
+
+    /// A panel stands exactly where its parent drew it; any other popup may
+    /// be moved to stay on the output.
+    fn constraint(&self) -> ConstraintAdjustment {
+        match self {
+            PopupOwner::Shell(_) => constraint_adjustment(),
+            PopupOwner::Parent => ConstraintAdjustment::None,
+        }
+    }
+}
+
+/// The placement that puts a panel over `rect` of its parent.
+pub(crate) fn panel_placement(rect: Rect) -> Placement {
+    Placement {
+        anchor: rect,
+        anchor_edge: AnchorEdge::TopLeft,
+        gravity: Gravity::BottomRight,
+        offset: (0, 0),
+    }
+}
+
 /// Popup requests made through `SurfaceCtl`; the runtime applies them right
 /// after the shell call that made them returns.
 #[derive(Default)]
@@ -470,7 +507,7 @@ enum PopupOp {
         parent: SurfaceId,
         placement: Placement,
         size: (f32, f32),
-        shell: Box<dyn PopupShell>,
+        owner: PopupOwner,
         grab: PopupGrab,
     },
     Close(PopupId),
@@ -495,7 +532,7 @@ impl PopupQueue {
         parent: SurfaceId,
         placement: Placement,
         size: (f32, f32),
-        shell: Box<dyn PopupShell>,
+        owner: PopupOwner,
         grab: PopupGrab,
     ) -> PopupId {
         self.next_id += 1;
@@ -505,7 +542,7 @@ impl PopupQueue {
             parent,
             placement,
             size,
-            shell,
+            owner,
             grab,
         });
         id
@@ -540,11 +577,24 @@ pub struct PopupEntry {
     pub id: PopupId,
     pub parent: SurfaceId,
     pub surface: Surface,
-    pub shell: Box<dyn PopupShell>,
+    pub owner: PopupOwner,
+    /// Where the compositor last put it, in its parent's logical px.
+    pub origin: (i32, i32),
     pub frames: u64,
     pub placement: Placement,
     /// It grabbed as it opened ([`PopupGrab::Grab`]).
     pub grabs: bool,
+}
+
+impl PopupEntry {
+    /// It as a panel of its parent, whether or not it is one.
+    pub(crate) fn panel(&self) -> PanelFrame {
+        PanelFrame {
+            id: self.id,
+            parent: self.parent,
+            origin: (self.origin.0 as f32, self.origin.1 as f32),
+        }
+    }
 }
 
 /// Integer positioner geometry: the anchor rect in parent-surface pixels
@@ -609,13 +659,14 @@ impl<S: Shell> Core<S> {
                     parent,
                     placement,
                     size,
-                    shell,
+                    owner,
                     grab,
                 } => {
-                    if let Some(idx) = self.popups.iter().position(|p| p.parent == parent) {
+                    let replaced = self.targets().replaced_by(parent, owner.is_panel());
+                    if let Some(idx) = self.popups.iter().position(|p| Some(p.id) == replaced) {
                         self.close_popup_at(idx, CloseReason::Replaced);
                     }
-                    if let Err(err) = self.open_popup(id, parent, placement, size, shell, grab) {
+                    if let Err(err) = self.open_popup(id, parent, placement, size, owner, grab) {
                         tracing::error!(popup = id.0, %err, "popup: cannot open");
                         self.pending_events.push((
                             parent,
@@ -667,7 +718,8 @@ impl<S: Shell> Core<S> {
             return;
         };
         let geometry = positioner_geometry(placement.anchor, size);
-        let positioner = match positioner(wm, &placement, geometry) {
+        let constraint = self.popups[idx].owner.constraint();
+        let positioner = match positioner(wm, &placement, geometry, constraint) {
             Ok(positioner) => positioner,
             Err(err) => {
                 tracing::warn!(popup = id.0, %err, "popup: cannot reposition");
@@ -711,13 +763,14 @@ impl<S: Shell> Core<S> {
         parent: SurfaceId,
         placement: Placement,
         size: (f32, f32),
-        shell: Box<dyn PopupShell>,
+        owner: PopupOwner,
         grab: PopupGrab,
     ) -> Result<(), RuntimeError> {
         let parent_kind = self.targets().parent_of(parent)?;
         let wm = require_wm_base(self.wm_base.as_ref())?;
         let geometry = positioner_geometry(placement.anchor, size);
-        let positioner = positioner(wm, &placement, geometry).map_err(RuntimeError::Popup)?;
+        let positioner = positioner(wm, &placement, geometry, owner.constraint())
+            .map_err(RuntimeError::Popup)?;
         let wl_surface = self.compositor.create_surface(&self.qh);
         let (popup, output) = match parent_kind {
             Parent::Layer => {
@@ -826,7 +879,8 @@ impl<S: Shell> Core<S> {
             id,
             parent,
             surface,
-            shell,
+            owner,
+            origin: (geometry.anchor.x, geometry.anchor.y),
             frames: 0,
             placement,
             grabs: grab == PopupGrab::Grab,
@@ -892,6 +946,7 @@ impl<S: Shell> Runtime<S> {
             kind = ?config.kind,
             "popup: configured"
         );
+        self.core.popups[idx].origin = config.position;
         let size = (config.width.max(0) as u32, config.height.max(0) as u32);
         match self.core.popups[idx]
             .surface
@@ -912,7 +967,9 @@ impl<S: Shell> Runtime<S> {
         let Some(idx) = self.core.popup_index_by_wl(popup.wl_surface()) else {
             return;
         };
-        self.core.popups[idx].shell.dismissed();
+        if let PopupOwner::Shell(shell) = &mut self.core.popups[idx].owner {
+            shell.dismissed();
+        }
         self.core.close_popup_at(idx, CloseReason::Dismissed);
         self.flush();
     }
@@ -1111,6 +1168,17 @@ mod tests {
     }
 
     #[test]
+    fn a_panel_stands_over_its_rect_and_is_never_moved() {
+        let rect = r(701.0, 48.0, 440.0, 612.0);
+        let g = positioner_geometry(rect, (rect.w, rect.h));
+        assert_eq!(
+            unconstrained(&panel_placement(rect), g),
+            px(701, 48, 440, 612)
+        );
+        assert_eq!(PopupOwner::Parent.constraint(), ConstraintAdjustment::None);
+    }
+
+    #[test]
     fn queue_hands_out_increasing_ids_and_keeps_order() {
         struct Silent;
         impl crate::runtime::PopupShell for Silent {
@@ -1136,14 +1204,14 @@ mod tests {
             parent,
             placement,
             (10.0, 10.0),
-            Box::new(Silent),
+            PopupOwner::Shell(Box::new(Silent)),
             PopupGrab::Grab,
         );
         let b = queue.open(
             parent,
             placement,
             (10.0, 10.0),
-            Box::new(Silent),
+            PopupOwner::Shell(Box::new(Silent)),
             PopupGrab::Grab,
         );
         queue.close(a);
@@ -1152,7 +1220,7 @@ mod tests {
             parent,
             placement,
             (10.0, 10.0),
-            Box::new(Silent),
+            PopupOwner::Shell(Box::new(Silent)),
             PopupGrab::None,
         );
         queue.move_to(c, placement, (12.0, 10.0));

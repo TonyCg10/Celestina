@@ -716,6 +716,8 @@ opaqueMask = "#ffffffff"
 disabled = 0.5
 # A disabled control's content.
 disabledContent = 0.55
+# The outline of a selected tile or key.
+selectedOutline = 0.5
 # Content that is unavailable.
 unavailableContent = 0.4
 # Content whose source is missing.

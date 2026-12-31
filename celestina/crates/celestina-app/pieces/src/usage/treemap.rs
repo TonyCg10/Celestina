@@ -8,14 +8,13 @@
 //! tree's own focus ring is the cursor ring, and the keys of the focused tile
 //! reach the product keyed by that tile. The product walks the cursor and
 //! moves the focus with `AppCx::focus`.
-#![forbid(unsafe_code)]
 
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{border, opacity};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
 
-use super::field::part;
-use crate::{Rect, ViewCx};
+use super::part;
+use celestina_app::{Lit, Rect, ViewCx};
 
 #[cfg(test)]
 mod tests;
@@ -136,7 +135,7 @@ fn tile_view(tile: &Tile, current: bool, stop: bool, field: (f32, f32), cx: &Vie
     let (w, h) = ((r.w * span.0 - gap).max(0.0), (r.h * span.1 - gap).max(0.0));
     let round = (cx.theme.radius_lg - gap).max(0.0);
     let lit = if tile.remainder {
-        crate::Lit::default()
+        Lit::default()
     } else {
         cx.lit(tile.key)
     };

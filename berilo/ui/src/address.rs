@@ -10,7 +10,7 @@ use berilo_core::{
 };
 use berilo_engine::{FetchError, FetchId};
 use berilo_page::suggest::{self, Remote};
-use celestina_app::controls::field_states;
+use celestina_app::controls::with_field_states;
 use celestina_app::{
     controls::{icon_button, Label},
     FieldId, Key, ViewCx,
@@ -632,12 +632,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
         .plate(Plate::Field);
     let typing = ui.address.editing && ui.address.place == AddressPlace::Bar;
     let hovered = cx.lit(k_address()).hovered || (typing && cx.lit(k_address_field()).hovered);
-    plate = plate.children(field_states(
-        k_address(),
-        (hovered, typing, false),
-        radius,
-        cx,
-    ));
+    plate = with_field_states(plate, k_address(), (hovered, typing, false), radius, cx);
     if typing {
         let mut field = view::field(
             k_address_field(),

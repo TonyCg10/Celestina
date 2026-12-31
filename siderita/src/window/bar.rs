@@ -4,7 +4,7 @@
 
 use std::time::{Duration, Instant};
 
-use celestina_app::controls::field_states;
+use celestina_app::controls::with_field_states;
 use celestina_app::{FieldId, Key, Rect, View};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::icon;
@@ -203,12 +203,13 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
     let mut path_pill = pill(frame, path_pill_key(), path).padding_xy(PILL_PAD, 0.0);
     let typed = frame.cx.lit(path_field_key());
     let hovered = typed.hovered || frame.cx.lit(path_pill_key()).hovered;
-    path_pill = path_pill.plate(Plate::Field).children(field_states(
+    path_pill = with_field_states(
+        path_pill.plate(Plate::Field),
         path_pill_key(),
         (hovered, input.editing, false),
         path.h / 2.0,
         frame.cx,
-    ));
+    );
     if input.editing {
         path_pill = path_pill.child(
             view::field(
@@ -277,12 +278,13 @@ pub fn pills(frame: &Frame<'_, '_>, input: &BarInput<'_>, path: Rect, search: Re
     let inset = (search.h - ghost) / 2.0;
     if input.search.expanded {
         let typed = frame.cx.lit(search_field_key());
-        search_pill = search_pill.children(field_states(
+        search_pill = with_field_states(
+            search_pill,
             search_pill_key(),
             (typed.hovered, typed.focused, false),
             search.h / 2.0,
             frame.cx,
-        ));
+        );
         search_pill = search_pill
             .padding_xy(inset, 0.0)
             .child(no_shrink(

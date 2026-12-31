@@ -2,7 +2,7 @@
 
 use celestina_app::ViewCx;
 use celestina_paint::{Role, Theme, Weight};
-use celestina_tokens::generated::{border, icon};
+use celestina_tokens::generated::{border, icon, opacity};
 use celestina_ui::{view, Align, Key, View, ViewKind};
 use taffy::{LengthPercentageAuto, Position};
 
@@ -92,7 +92,7 @@ pub fn hint(key: Key, icon: &'static str, text: &str, cx: &ViewCx<'_>) -> View {
         )
 }
 
-/// `view` as the chosen tile, thumbnail or key: the accent wash and a 2 px
+/// `view` as the chosen tile or key: the accent wash and a thin, faint accent
 /// outline laid over it, to its corners. Apply it only while it is chosen.
 pub fn tile_selected(mut view: View, theme: &Theme) -> View {
     // Else the overlay spans the window, not the tile.
@@ -105,13 +105,18 @@ pub fn tile_selected(mut view: View, theme: &Theme) -> View {
         | ViewKind::Picture { radius, .. } => radius,
         _ => theme.metrics.radius.md,
     };
-    let mut over = view::col(part(view.key, "chosen"))
-        .radius(radius)
-        .fill(Role::SelectedWash)
+    let over = |name| {
+        let mut over = view::col(part(view.key, name))
+            .radius(radius)
+            .absolute(0.0, 0.0);
+        over.style.inset.right = LengthPercentageAuto::length(0.0);
+        over.style.inset.bottom = LengthPercentageAuto::length(0.0);
+        over
+    };
+    let wash = over("chosen").fill(Role::SelectedWash);
+    let outline = over("chosen-outline")
         .stroke(Role::SelectedBar)
-        .stroke_width(border::FOCUS)
-        .absolute(0.0, 0.0);
-    over.style.inset.right = LengthPercentageAuto::length(0.0);
-    over.style.inset.bottom = LengthPercentageAuto::length(0.0);
-    view.child(over)
+        .stroke_width(border::HAIRLINE)
+        .opacity(opacity::SELECTED_OUTLINE);
+    view.child(wash).child(outline)
 }

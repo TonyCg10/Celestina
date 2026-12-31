@@ -6,12 +6,11 @@
 //! `ScanProgress.qml`; the approved preview's analysed and scanning boards).
 
 use celestina_app::{
-    controls::{
-        button, icon_button, spinner, treemap, usage_list, ButtonKind, Label, Tile, Tone, UsageRow,
-    },
+    controls::{button, icon_button, spinner, ButtonKind, Label},
     list::{list, Rows},
     Key, Rect, View, ViewCx,
 };
+use celestina_app_pieces::usage::{treemap, usage_list, Tile, Tone, UsageRow};
 use celestina_app_pieces::{self as pieces, State};
 use celestina_paint::{IconKey, Role, Theme, Weight};
 use celestina_tokens::generated::icon;

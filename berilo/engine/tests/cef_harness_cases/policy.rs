@@ -132,11 +132,14 @@ fn listen_on(port: u16, html: &'static str) -> Result<(u16, Seen), String> {
 /// listens there until its case runs: `no_remote_debugging` counts every
 /// listener of this process.
 pub fn environment_proxy() {
-    let free = TcpListener::bind(("127.0.0.1", 0)).and_then(|l| l.local_addr());
-    if let Ok(address) = free {
+    // Below the kernel's own range (32768 up), or an outgoing connection may
+    // take it before the case listens.
+    let first = 20_000 + (std::process::id() % 10_000) as u16;
+    let free = (first..32_000).find(|port| TcpListener::bind(("127.0.0.1", *port)).is_ok());
+    if let Some(port) = free {
         // Called by `main` before any thread of CEF starts.
-        std::env::set_var("http_proxy", format!("http://{address}"));
-        std::env::set_var("https_proxy", format!("http://{address}"));
+        std::env::set_var("http_proxy", format!("http://127.0.0.1:{port}"));
+        std::env::set_var("https_proxy", format!("http://127.0.0.1:{port}"));
     }
 }
 
@@ -570,11 +573,18 @@ pub fn https_only_asks(h: &mut Harness) -> Result<(), String> {
     if title(h, view, "link", WAIT).is_none() {
         return Err("the local page did not load again".to_owned());
     }
+    // The passed pages may still ask for their icon here; the hop must not
+    // be asked for at all.
     let before = count();
+    let hops = || {
+        let of = |s: &Vec<String>| s.iter().filter(|r| r.contains("/hop")).count();
+        seen.lock().map(|s| of(&s)).unwrap_or(usize::MAX)
+    };
     h.engine.navigate(view, &format!("http://localhost:{hop}/"));
     let (id, url, _) = next_http(h, view)?;
-    if url != format!("{public}/hop") || count() != before {
-        return Err(format!("redirect: {url}"));
+    if url != format!("{public}/hop") || hops() != 0 {
+        let late = seen.lock().map(|s| s[before.min(s.len())..].to_vec());
+        return Err(format!("redirect: {url}, then asked for {late:?}"));
     }
     h.engine.answer(id, Answer::Allow);
     match title(h, view, "web:/hop", WAIT) {

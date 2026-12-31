@@ -7,12 +7,13 @@ use berilo_vault_io::{
     focus::{CodeRow, FocusClick, FocusPage, FocusShown},
     menu::RowShown,
 };
-use celestina_app::{scroll_area, Key, Rect, ScrollState, TickCx, ViewCx};
+use celestina_app::{controls::ImageHandle, scroll_area, Key, Rect, ScrollState, TickCx, ViewCx};
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, View};
+use url::Url;
 
 use crate::{
-    kit::{centred, floating_card, glyph, line, text_style},
+    kit::{centred, glyph, line, liquid_card, text_style},
     vault_menu,
 };
 use berilo_copy as copy;
@@ -22,14 +23,14 @@ use berilo_settings_ui as prefs_ui;
 pub const WIDTH: f32 = 320.0;
 /// Between the field and the card.
 const FROM_FIELD: f32 = 10.0;
-const PADDING: f32 = 6.0;
+const PADDING: f32 = 8.0;
 const GAP: f32 = 2.0;
 const HEAD: f32 = 28.0;
-const ROW: f32 = 48.0;
+const ROW: f32 = 44.0;
 const DIVIDER: f32 = 9.0;
 const SIDE: f32 = 10.0;
-const ICON_BOX: f32 = 28.0;
-const SITE_ICON: f32 = 20.0;
+const ICON_BOX: f32 = 24.0;
+const SITE_ICON: f32 = 24.0;
 const GLYPH: f32 = 18.0;
 const CHIP: f32 = 20.0;
 /// Accounts on show at once; the rest scroll.
@@ -39,6 +40,10 @@ const LINE: f32 = 72.0;
 
 pub fn k_card() -> Key {
     Key::named("focus-list")
+}
+
+fn k_catcher() -> Key {
+    Key::named("focus-list-catcher")
 }
 
 fn k_scroll() -> Key {
@@ -72,8 +77,8 @@ pub fn clicked(key: Key, shown: &FocusShown) -> Option<FocusClick> {
 
 /// The card's top left corner in a page area of `page` px: under the field,
 /// left edges aligned; over it when it does not fit; always inside the area.
-pub fn place(rect: FieldRect, page: (f32, f32), height: f32) -> (f32, f32) {
-    let right = (page.0 - width(page)).max(0.0);
+pub fn place(rect: FieldRect, page: (f32, f32), width: f32, height: f32) -> (f32, f32) {
+    let right = (page.0 - width).max(0.0);
     let x = (rect.x() * page.0).clamp(0.0, right);
     let top = rect.y() * page.1;
     let under = (rect.y() + rect.h()) * page.1 + FROM_FIELD;
@@ -87,8 +92,25 @@ pub fn place(rect: FieldRect, page: (f32, f32), height: f32) -> (f32, f32) {
     (x, y)
 }
 
-fn width(page: (f32, f32)) -> f32 {
-    WIDTH.min(page.0)
+/// The card's width in a page area of `page` px at `scale` of the text.
+fn width(page: (f32, f32), scale: f32) -> f32 {
+    (WIDTH * scale).min(page.0)
+}
+
+/// The page of the tab the field is in, and the icon the tab already has.
+#[derive(Clone, Copy)]
+pub struct TabSite<'a> {
+    pub url: &'a str,
+    pub icon: ImageHandle,
+}
+
+impl TabSite<'_> {
+    /// The icon, when the tab's page is of the field's `host`: a frame of
+    /// another site never wears it.
+    pub(crate) fn of(self, host: &str) -> Option<ImageHandle> {
+        let url = Url::parse(self.url).ok()?;
+        (url.host_str() == Some(host)).then_some(self.icon)
+    }
 }
 
 /// What decides the card's height, so a change of it is a new card.
@@ -150,7 +172,9 @@ impl State {
 
     /// A scroll over `key`; `true` when it was the card's.
     pub fn wheel(&mut self, key: Key, shown: &FocusShown, dy: f32) -> bool {
-        let ours = clicked(key, shown).is_some() || key == celestina_app::wheel_key(k_scroll());
+        let ours = clicked(key, shown).is_some()
+            || key == k_catcher()
+            || key == celestina_app::wheel_key(k_scroll());
         if ours {
             self.scroll.wheel(dy);
         }
@@ -209,17 +233,19 @@ impl State {
         shown: &FocusShown,
         rect: FieldRect,
         icons: &vault_menu::State,
+        tab: Option<TabSite<'_>>,
         cx: &ViewCx<'_>,
     ) -> Option<View> {
         if shown.page == FocusPage::Loading || self.page.0 <= 0.0 {
             return None;
         }
-        let at = place(rect, self.page, self.height(&shown.page));
-        let width = width(self.page);
+        let width = width(self.page, cx.text_scale);
+        let at = place(rect, self.page, width, self.height(&shown.page));
         // Between the row's icon and its chip.
         let room = (width - 2.0 * (PADDING + SIDE + SIDE) - ICON_BOX - CHIP).max(0.0);
         let chosen = |at| shown.selected == Some(at);
-        let mut card = floating_card(view::col(k_card()), cx)
+        let site = tab.and_then(|tab| tab.of(&shown.host));
+        let mut card = liquid_card(view::col(k_card()), k_catcher(), cx)
             .padding(PADDING)
             .gap(GAP)
             .width(width)
@@ -238,7 +264,13 @@ impl State {
                     if let Some(user) = &account.user {
                         words.push(sub(user.as_str(), room, cx));
                     }
-                    row(k_row(i), account_icon(account, icons), words, chosen(i), cx)
+                    row(
+                        k_row(i),
+                        account_icon(account, icons, site),
+                        words,
+                        chosen(i),
+                        cx,
+                    )
                 });
                 card = card
                     .child(self.rows(&shown.page, all.collect()))
@@ -355,10 +387,10 @@ fn note(children: Vec<View>) -> View {
         .children(children)
 }
 
-/// The box at a row's left, the same for every kind of row.
-fn boxed(child: View) -> View {
+/// The box at a row's left, `side` px wide, the same for every kind of row.
+fn boxed(child: View, side: f32) -> View {
     let mut held = centred(view::row(Key::named("focus-list-lead")))
-        .size(ICON_BOX, ICON_BOX)
+        .size(side, side)
         .child(child);
     held.style.justify_content = taffy::JustifyContent::CENTER;
     held.style.flex_shrink = 0.0;
@@ -367,23 +399,33 @@ fn boxed(child: View) -> View {
 
 fn lead(icon: &'static str) -> View {
     let key = Key::named("focus-list-icon");
-    boxed(glyph(key, icon, GLYPH, Role::TextLo))
+    boxed(glyph(key, icon, GLYPH, Role::TextLo), ICON_BOX)
 }
 
-/// The site's icon when Berilo already has it, else the account's letter.
-fn account_icon(row: &RowShown, icons: &vault_menu::State) -> View {
-    if let Some(image) = icons.icon(row.icon.as_deref()) {
+/// The site's icon when Berilo already has it (the vault's in memory, else
+/// the tab's own), else the account's letter. Nothing is asked for.
+fn account_icon(row: &RowShown, icons: &vault_menu::State, site: Option<ImageHandle>) -> View {
+    let image = icons.icon(row.icon.as_deref()).or(site);
+    site_tile(image, row.name.as_str(), SITE_ICON)
+}
+
+/// A site's `image`, `side` px wide, else the first letter of `name`.
+pub(crate) fn site_tile(image: Option<ImageHandle>, name: &str, side: f32) -> View {
+    if let Some(image) = image {
         let key = Key::named("focus-list-site");
-        let picture = view::picture(key, image.id, image.size, SITE_ICON / 4.0);
-        return boxed(picture.size(SITE_ICON, SITE_ICON));
+        let picture = view::picture(key, image.id, image.size, side / 4.0);
+        return boxed(picture.size(side, side), side);
     }
-    let letter = row.name.as_str().chars().find(|c| c.is_alphanumeric());
+    let letter = name.chars().find(|c| c.is_alphanumeric());
     let letter: String = letter.into_iter().flat_map(char::to_uppercase).collect();
-    boxed(view::text(
-        Key::named("focus-list-letter"),
-        &letter,
-        text_style(14.0, Weight::Semibold, Role::TextHi),
-    ))
+    boxed(
+        view::text(
+            Key::named("focus-list-letter"),
+            &letter,
+            text_style(14.0, Weight::Semibold, Role::TextHi),
+        ),
+        side,
+    )
     .radius(8.0) // style: allow the preview's tile
     .fill(Role::ControlFill)
 }

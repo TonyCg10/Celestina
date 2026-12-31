@@ -245,6 +245,7 @@ impl<E: Host> Browser<E> {
             .leave(&mut self.engine, &mut self.profile, &elsewhere, None);
         self.enter(next);
         self.parked.retain(|p| p.window != window);
+        self.settle_offers();
         self.drop_unshown(&profile, Some(entry));
         self.refresh_profiles();
         true
