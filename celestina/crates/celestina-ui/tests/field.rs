@@ -458,3 +458,27 @@ fn a_repeat_of_a_key_that_acts_on_its_press_does_nothing() {
         assert_eq!(tree.highlight().focused, row);
     }
 }
+
+#[test]
+fn a_field_under_a_leaving_node_is_not_the_one_named() {
+    let page = |name: &str| {
+        let field = view::field(search_key(), SEARCH, "Buscar", style());
+        view::col(Key::named("window")).child(view::col(Key::named(name)).child(field))
+    };
+    let now = Instant::now();
+    let mut tree = Tree::new(false, &Theme::dark());
+    tree.apply(page("reading"), now);
+    if let Some(field) = tree.field_mut(SEARCH) {
+        field.set_text("old");
+    }
+    // The old page fades out before the new one in paint order.
+    tree.apply(page("read"), now);
+    assert_eq!(tree.field(SEARCH).map(|f| f.text()), Some(""));
+    if let Some(field) = tree.field_mut(SEARCH) {
+        field.set_text("new");
+    }
+    assert_eq!(tree.field(SEARCH).map(|f| f.text()), Some("new"));
+    // Nothing is left to name once the page is gone, though it still fades.
+    tree.apply(view::col(Key::named("window")), now);
+    assert!(tree.field(SEARCH).is_none());
+}

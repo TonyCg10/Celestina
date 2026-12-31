@@ -1,0 +1,29 @@
+# CUP-4-W2 exact change inventory
+
+Base revision	358887feb29297a2914bf38935740bef6ede4b1d
+Pathspec	celestina/crates/celestina-app/src/fields.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/tests/editor.rs
+Pathspec	celestina/crates/celestina-ui/tests/field.rs
+Pathspec	cuprita/src/app.rs
+Pathspec	cuprita/src/appearance/mod.rs
+Pathspec	cuprita/src/appearance/tests.rs
+Pathspec	cuprita/src/appearance/view.rs
+Pathspec	docs/evidence/2026-12-31-cup-4-w2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-W2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+17	2	7d21315bb6ee2bcb3fd79b8b08cea07c65f1bfeaecc1c12c242a3ca4d4cc89ea	celestina/crates/celestina-app/src/fields.rs
+12	15	433ce03f0c335b461afce482bc0572d5d0b706cdc9642785d4d8d1f8d556e084	celestina/crates/celestina-ui/src/tree.rs
+17	0	34800480ec752e598062ed9c02a1803c4d4b21dd8f66893e090ef75ea6d0d245	celestina/crates/celestina-ui/tests/editor.rs
+24	0	1cfa51bc19ff06fcdc6fd8ab9146d4e7fdbc034d5e80803cdd78ba36ecae5062	celestina/crates/celestina-ui/tests/field.rs
+9	1	414062c0be8df37b90fdd1e76b1172aaa6146344520f8ee71d2e94dec0289eeb	cuprita/src/app.rs
+36	23	6b7857975ff492e25898269baa6d788574fbfa412fef2def6a3f86a6f8852d6e	cuprita/src/appearance/mod.rs
+167	5	8bb2c375a836eba4b20bfc9904e7bb179824c3aeaa6063a7e3a7aa9fc535e259	cuprita/src/appearance/tests.rs
+12	11	4ec98bd113334ab5f2b8dfae6a5019a253c0fd484160baacdbac5492bbba9055	cuprita/src/appearance/view.rs
+79	0	490f9400f21f39cab7fd8a7da6267e1bfbdd929cbe55546d4bfab00992668b5b	docs/evidence/2026-12-31-cup-4-w2.md
+29	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CUP-4-W2.numstat.tsv
+1	0	0086ae655e0ed8e58e61b612bde177f1da847904196ad48d8456e93c555ce38f	docs/plans/active/2026-11-25-cel-tracks-docs.md

@@ -437,10 +437,14 @@ impl Drop for Link {
 /// The folder's text field and what the section knows about it.
 #[derive(Debug, Default)]
 struct FolderField {
-    /// What the field holds, as of the last time the window looked.
-    typed: Option<String>,
-    /// Text to put in the field once a frame shows it.
-    fill: Option<String>,
+    /// What the field is to hold: the stored folder or what the person
+    /// typed. The field's node is lost with the page's (another section, a
+    /// card that changes column) and a new one is empty, so this is the copy
+    /// that counts.
+    text: Option<String>,
+    /// The person edited the field since the page last read it: only then is
+    /// a text that differs theirs.
+    edited: bool,
     /// The stored folder the field is in step with.
     baseline: Option<String>,
     /// Why the last Enter was refused; cleared by the next edit.
@@ -450,9 +454,9 @@ struct FolderField {
 impl FolderField {
     /// The field holds nothing the person typed that is not the stored folder.
     fn pristine(&self) -> bool {
-        self.typed
+        self.text
             .as_deref()
-            .is_none_or(|typed| typed.is_empty() || Some(typed) == self.baseline.as_deref())
+            .is_none_or(|text| text.is_empty() || Some(text) == self.baseline.as_deref())
     }
 
     /// The stored folder is now `stored`: the field follows it unless the
@@ -460,7 +464,7 @@ impl FolderField {
     /// old folder back, must not erase it).
     fn follow(&mut self, stored: String) {
         if self.pristine() && self.baseline.as_deref() != Some(&stored) {
-            self.fill = Some(stored.clone());
+            self.text = Some(stored.clone());
         }
         self.baseline = Some(stored);
     }
@@ -635,7 +639,7 @@ impl Page {
     /// Enter in the folder's field: the typed path becomes the folder when
     /// the shell would keep it.
     fn commit_folder(&mut self) -> Reaction {
-        let typed = self.field.typed.clone().unwrap_or_default();
+        let typed = self.field.text.clone().unwrap_or_default();
         match wallpaper::validate_folder(&typed) {
             Err(error) => {
                 self.field.error = Some(error);
@@ -661,6 +665,10 @@ impl Page {
             UiEvent::Activate(key) if *key == folder_key() => self.commit_folder(),
             UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(*key),
             UiEvent::SliderChanged(key, level) => self.slid(*key, *level),
+            UiEvent::FieldChanged(id) if *id == FOLDER_FIELD => {
+                self.field.edited = true;
+                Reaction::No
+            }
             _ => Reaction::No,
         }
     }
@@ -849,24 +857,29 @@ impl SectionView for Page {
     }
 
     fn fields(&mut self, fields: &mut dyn Fields) -> bool {
-        let mut changed = false;
-        if let Some(text) = fields.text(FOLDER_FIELD) {
-            if self.field.typed.as_deref() != Some(text.as_str()) {
-                self.field.typed = Some(text);
-                changed |= self.field.error.take().is_some();
+        let shown = fields.text(FOLDER_FIELD);
+        if std::mem::take(&mut self.field.edited) && shown.is_some() {
+            // The cursor alone may have moved.
+            if self.field.text == shown {
+                return false;
             }
+            self.field.text = shown;
+            return self.field.error.take().is_some();
         }
-        if let Some(fill) = self.field.fill.take() {
-            if fields.set_text(FOLDER_FIELD, &fill) {
-                self.field.typed = Some(fill);
-                changed = true;
-            } else {
-                // No frame has shown the field yet: again after the next
-                // handler.
-                self.field.fill = Some(fill);
-            }
+        let Some(text) = self.field.text.as_deref() else {
+            return false;
+        };
+        if shown.as_deref() == Some(text) {
+            return false;
         }
-        changed
+        // While no frame shows the field, the window keeps the text for the
+        // one that does.
+        if !fields.set_text(FOLDER_FIELD, text) {
+            return false;
+        }
+        // As the field took it: it drops control characters and has a cap.
+        self.field.text = fields.text(FOLDER_FIELD);
+        true
     }
 
     fn images(&mut self, cx: &mut ImageCx<'_>) {

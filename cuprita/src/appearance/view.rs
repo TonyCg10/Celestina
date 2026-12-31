@@ -8,8 +8,8 @@
 
 use celestina_app::{
     controls::{
-        check_capsule, segmented, slider, text_field, thumbnail, thumbnail_height, ImageHandle,
-        SliderSpec, ThumbState,
+        check_capsule, segmented, slider, text_field, text_field_of, thumbnail, thumbnail_height,
+        ImageHandle, SliderSpec, ThumbState,
     },
     Glide, Key, Rect, View, ViewCx,
 };
@@ -287,17 +287,18 @@ fn grid_body(page: &Page, cx: &ViewCx<'_>) -> View {
     }
 }
 
-/// The folder's row: its name, and the path as a field.
+/// The folder's row: its name, and the path as a field. While nothing has been
+/// read (`enabled` off) it is the field's look alone: a text put in a real one
+/// would go with the loading page.
 fn folder_row(page: &Page, enabled: bool, cx: &ViewCx<'_>) -> View {
     let error = page.field.error.map(copy::folder_error);
-    let mut field = text_field(
-        folder_key(),
-        FOLDER_FIELD,
-        copy::FOLDER_PLACEHOLDER,
-        error,
-        enabled,
-        cx,
-    )
+    let placeholder = copy::FOLDER_PLACEHOLDER;
+    let mut field = if enabled {
+        text_field(folder_key(), FOLDER_FIELD, placeholder, error, true, cx)
+    } else {
+        let known = page.field.text.as_deref().unwrap_or_default();
+        text_field_of(folder_key(), known, placeholder, error, false, cx)
+    }
     .grow();
     field.style.max_size.width = LengthPercentageAuto::length(FOLDER_FIELD_MAX_WIDTH);
     field.style.min_size.width = LengthPercentageAuto::length(0.0);

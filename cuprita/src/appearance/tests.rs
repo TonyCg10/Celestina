@@ -29,7 +29,7 @@ use crate::appearance::{
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
     pictures::{Decoded, Loader},
-    ControlSurface, FieldId, Notice, NoticeKind, SurfaceLook,
+    ControlSurface, FieldId, Notice, NoticeKind, SurfaceLook, TickCx,
 };
 use celestina_paint::{PixmapId, Theme};
 use celestina_settings::{
@@ -322,10 +322,16 @@ impl Bench {
         self.pump();
     }
 
+    /// Types `text` in the folder's field: the window tells the page.
+    fn type_in(&mut self, text: &str) {
+        self.typing.type_in(text);
+        self.page.handle(&UiEvent::FieldChanged(FOLDER_FIELD));
+        self.page.fields(&mut self.typing);
+    }
+
     /// Types `text` in the folder's field and presses Enter.
     fn enter_folder(&mut self, text: &str) -> Reaction {
-        self.typing.type_in(text);
-        self.page.fields(&mut self.typing);
+        self.type_in(text);
         let reaction = self.page.handle(&UiEvent::Activate(folder_key()));
         self.pump();
         reaction
@@ -350,6 +356,95 @@ impl Bench {
 
     fn wallpaper(&self) -> Option<WallpaperSettings> {
         self.page.state().wallpaper()?.ok()
+    }
+}
+
+/// The page in a window's own tree, frame after frame: a field lives as long
+/// as its node, and a text for one no frame has shown waits for the frame that
+/// does, as the window's (`AppCx::set_field_text`) does.
+struct Frames {
+    surface: ControlSurface,
+    theme: Theme,
+    tree: Tree,
+    seed: Option<String>,
+}
+
+impl Frames {
+    fn new() -> Frames {
+        let theme = Theme::dark();
+        Frames {
+            surface: ControlSurface::new(),
+            tree: Tree::new(true, &theme),
+            theme,
+            seed: None,
+        }
+    }
+
+    /// The frames of `page` at `size`, or of another section with `None`,
+    /// until what they replaced has faded out.
+    fn frame(&mut self, page: Option<&Page>, size: (f32, f32)) {
+        let now = Instant::now();
+        self.frame_at(page, size, now);
+        self.frame_at(page, size, now + Duration::from_secs(5));
+    }
+
+    fn frame_at(&mut self, page: Option<&Page>, size: (f32, f32), now: Instant) {
+        let look = SurfaceLook {
+            theme: &self.theme,
+            size,
+            text_scale: 1.0,
+            reduced_motion: true,
+        };
+        let view = self.surface.build(&look, &self.tree, now, |cx| match page {
+            Some(page) => page.view(cx),
+            None => celestina_ui::view::col(Key::named("another-section")),
+        });
+        self.tree.apply(view, now);
+        if let Some(field) = self.tree.field_mut(FOLDER_FIELD) {
+            if let Some(seed) = self.seed.take() {
+                field.set_text(&seed);
+            }
+        }
+    }
+
+    /// The worker's answers to what the page asked for, each in a handler of
+    /// this window.
+    fn answer(&mut self, bench: &mut Bench) {
+        let batch: Vec<Command> = bench.commands.try_iter().collect();
+        for msg in bench.engine.run(batch) {
+            bench.page.message(SectionMessage::Appearance(msg));
+            bench.page.fields(self);
+        }
+    }
+
+    /// The person replaces what the field holds with `text`.
+    fn type_in(&mut self, page: &mut Page, text: &str) {
+        assert!(self
+            .tree
+            .field_mut(FOLDER_FIELD)
+            .map(|field| field.set_text(text))
+            .is_some());
+        page.handle(&UiEvent::FieldChanged(FOLDER_FIELD));
+        page.fields(self);
+    }
+
+    fn shown(&self) -> Option<String> {
+        self.text(FOLDER_FIELD)
+    }
+}
+
+impl Fields for Frames {
+    fn text(&self, id: FieldId) -> Option<String> {
+        self.tree.field(id).map(|field| field.text().to_owned())
+    }
+
+    fn set_text(&mut self, id: FieldId, text: &str) -> bool {
+        let Some(field) = self.tree.field_mut(id) else {
+            self.seed = Some(text.to_owned());
+            return false;
+        };
+        field.set_text(text);
+        true
     }
 }
 
@@ -777,8 +872,7 @@ fn a_folder_that_cannot_be_listed_is_refused_by_the_worker_and_the_field_keeps_t
 fn an_unclear_typed_state_is_kept_when_a_read_comes_back() {
     let mut bench = Bench::fake().load();
     bench.settle();
-    bench.typing.type_in("/half/typed");
-    bench.page.fields(&mut bench.typing);
+    bench.type_in("/half/typed");
     let sets = bench.typing.sets;
     // The section is shown again: a refresh reads the same folder.
     bench.page.shown();
@@ -786,6 +880,74 @@ fn an_unclear_typed_state_is_kept_when_a_read_comes_back() {
     bench.settle();
     assert_eq!(bench.typing.text.as_deref(), Some("/half/typed"));
     assert_eq!(bench.typing.sets, sets);
+}
+
+const WINDOW: (f32, f32) = (1600.0, 900.0);
+
+/// The page read and shown in a window, its worker's answer arriving after a
+/// frame said it was reading (`slow`) or before any.
+fn opened(slow: bool) -> (Bench, Frames) {
+    let mut bench = Bench::fake();
+    let mut frames = Frames::new();
+    bench.page.send(Command::Refresh);
+    if slow {
+        frames.frame(Some(&bench.page), WINDOW);
+    }
+    frames.answer(&mut bench);
+    frames.frame(Some(&bench.page), WINDOW);
+    (bench, frames)
+}
+
+fn stored_folder() -> Option<String> {
+    fake::wallpaper_folder().to_str().map(str::to_owned)
+}
+
+#[test]
+fn the_field_shows_the_stored_folder_whenever_the_first_read_comes() {
+    for slow in [false, true] {
+        let (_bench, frames) = opened(slow);
+        assert_eq!(frames.shown(), stored_folder(), "slow: {slow}");
+    }
+}
+
+#[test]
+fn the_field_shows_the_stored_folder_when_the_section_is_shown_again() {
+    let (mut bench, mut frames) = opened(true);
+    frames.frame(None, WINDOW);
+    assert_eq!(frames.shown(), None);
+    // The click that comes back reaches every page before the frame.
+    bench.page.fields(&mut frames);
+    frames.frame(Some(&bench.page), WINDOW);
+    assert_eq!(frames.shown(), stored_folder());
+}
+
+#[test]
+fn a_field_a_resize_replaced_gets_its_text_back() {
+    let (mut bench, mut frames) = opened(true);
+    frames.type_in(&mut bench.page, "/half/typed");
+    // One column of cards instead of two: the field's node is a new one.
+    frames.frame(Some(&bench.page), (480.0, 900.0));
+    assert_eq!(frames.shown().as_deref(), Some(""));
+    // The frame after a resize, with no event.
+    let mut tick = TickCx::new(Instant::now(), true, &mut frames.tree, None);
+    assert!(bench.page.fields(&mut tick));
+    assert_eq!(frames.shown().as_deref(), Some("/half/typed"));
+}
+
+#[test]
+fn a_field_emptied_on_purpose_stays_empty() {
+    let (mut bench, mut frames) = opened(true);
+    frames.type_in(&mut bench.page, "");
+    // A refresh reads the same folder again.
+    bench.page.send(Command::Refresh);
+    frames.answer(&mut bench);
+    frames.frame(Some(&bench.page), WINDOW);
+    assert_eq!(frames.shown().as_deref(), Some(""));
+    // The section is left and shown again.
+    frames.frame(None, WINDOW);
+    bench.page.fields(&mut frames);
+    frames.frame(Some(&bench.page), WINDOW);
+    assert_eq!(frames.shown().as_deref(), Some(""));
 }
 
 #[test]

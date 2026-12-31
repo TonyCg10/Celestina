@@ -352,3 +352,20 @@ fn ctrl_follows_its_own_key_whatever_path_takes_the_others() {
         "the keyboard left: Ctrl's release goes to another window"
     );
 }
+
+#[test]
+fn an_editor_under_a_leaving_node_is_not_the_one_named() {
+    let window = |name: &str| {
+        view::col(Key::named("window")).child(view::col(Key::named(name)).child(page(300.0, false)))
+    };
+    let now = Instant::now();
+    let mut tree = Tree::new(false, &Theme::dark());
+    tree.apply(window("old"), now);
+    if let Some(editor) = tree.editor_mut(ED) {
+        editor.set_text("old");
+    }
+    tree.apply(window("new"), now);
+    assert_eq!(tree.editor(ED).map(|e| e.line(0)), Some(""));
+    tree.apply(view::col(Key::named("window")), now);
+    assert!(tree.editor(ED).is_none());
+}

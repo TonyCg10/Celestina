@@ -808,7 +808,7 @@ impl Tree {
     }
 
     /// The editor of the field the product named `id`: the first such node
-    /// in paint order that is not leaving.
+    /// in paint order that is not leaving, nor under a leaving one.
     pub fn field(&self, id: FieldId) -> Option<&Field> {
         let node = self.field_node(id)?;
         self.slot(node)?.field.as_ref()
@@ -821,7 +821,7 @@ impl Tree {
     }
 
     /// The editor the product named `id`: the first such node in paint
-    /// order that is not leaving.
+    /// order that is not leaving, nor under a leaving one.
     pub fn editor(&self, id: EditorId) -> Option<&TextEditor> {
         let node = self.editor_node(id)?;
         self.slot(node)?.editor.as_deref()
@@ -834,17 +834,7 @@ impl Tree {
     }
 
     pub(crate) fn editor_node(&self, id: EditorId) -> Option<NodeId> {
-        let mut stack: Vec<NodeId> = self.roots.iter().rev().copied().collect();
-        while let Some(node) = stack.pop() {
-            let Some(slot) = self.slot(node) else {
-                continue;
-            };
-            if !slot.leaving && matches!(&slot.kind, ViewKind::Editor { id: e, .. } if *e == id) {
-                return Some(node);
-            }
-            stack.extend(slot.children.iter().rev());
-        }
-        None
+        self.staying(|kind| matches!(kind, ViewKind::Editor { id: e, .. } if *e == id))
     }
 
     /// What the slider keyed `key` shows (its level after any press, drag
@@ -858,12 +848,19 @@ impl Tree {
     }
 
     fn field_node(&self, id: FieldId) -> Option<NodeId> {
+        self.staying(|kind| matches!(kind, ViewKind::Field { id: f, .. } if *f == id))
+    }
+
+    /// The first node in paint order whose kind `wanted` takes, leaving out
+    /// the ones that leave with everything under them: only the top of what
+    /// leaves is marked.
+    fn staying(&self, wanted: impl Fn(&ViewKind) -> bool) -> Option<NodeId> {
         let mut stack: Vec<NodeId> = self.roots.iter().rev().copied().collect();
         while let Some(node) = stack.pop() {
-            let Some(slot) = self.slot(node) else {
+            let Some(slot) = self.slot(node).filter(|s| !s.leaving) else {
                 continue;
             };
-            if !slot.leaving && matches!(&slot.kind, ViewKind::Field { id: f, .. } if *f == id) {
+            if wanted(&slot.kind) {
                 return Some(node);
             }
             stack.extend(slot.children.iter().rev());

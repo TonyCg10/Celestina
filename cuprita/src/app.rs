@@ -241,6 +241,11 @@ impl Cuprita {
     /// An event reached the window: its own (a section picked, the wheel),
     /// else the selected page's.
     pub fn on_event(&mut self, ev: UiEvent) -> Reaction {
+        // A field edited is the page's under the dialog, never the dialog's
+        // (its own are secrets): the key may come before the dialog's frame.
+        if matches!(ev, UiEvent::FieldChanged(_)) {
+            return self.pages[self.section.index()].event(ev);
+        }
         // While a dialog is open the window's tree is not the one the events
         // come from: they are the dialog's, and its page's, whichever section
         // is selected.
@@ -427,7 +432,10 @@ impl App for Cuprita {
         let scope = self.page().focus_scope();
         let focus = scope.and_then(|scope| cx.focused_within(scope));
         self.on_focus(focus.map(|(key, _)| key));
-        if self.on_tick(cx.now()) {
+        let waiting = self.on_tick(cx.now());
+        // The last frame may have replaced a field (a resize that moves its
+        // card to another column).
+        if self.on_fields(cx) || waiting {
             cx.redraw();
         }
     }
