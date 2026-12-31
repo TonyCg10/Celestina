@@ -64,6 +64,16 @@ pub const CHANGE_EXE: &str = "Cambiar ejecutable";
 pub const EDIT_ARGS: &str = "Editar argumentos";
 
 pub const ROW_WAYLAND: &str = "Controlador Wayland";
+pub const ROW_OUTPUT: &str = "Monitor";
+pub const OUTPUT_FOCUSED: &str = "El enfocado";
+pub const OUTPUT_FOCUSED_DETAIL: &str = "Como hasta ahora";
+pub const OUTPUT_INHERIT: &str = "Usar el del entorno";
+pub const OUTPUT_NOT_CONNECTED: &str = "No conectado";
+pub const OUTPUT_UNPLUGGED: &str = "No conectado: se abre en el enfocado";
+
+pub fn output_of_bottle(connector: &str) -> String {
+    format!("Los juegos de este entorno se abren en {connector}")
+}
 pub const ROW_EXE: &str = "Ejecutable";
 pub const ROW_ARGS: &str = "Argumentos";
 pub const ROW_CONTROLLER: &str = "Mando";

@@ -4,8 +4,9 @@
 use std::path::PathBuf;
 
 use crate::{
-    resolve, BaseSettings, BottleFile, ControllerMode, CoverOrigin, Dependency, DependencySource,
-    Field, Folder, ListSection, ProgramId, ProgramSettings, RunnerId, Setting, Sync, Version,
+    output_name_ok, resolve, BaseSettings, BottleFile, ControllerMode, CoverOrigin, Dependency,
+    DependencySource, Field, Folder, ListSection, ProgramId, ProgramSettings, RunnerId, Setting,
+    Sync, Version,
 };
 
 /// The size a virtual desktop takes when neither the program nor its bottle has one.
@@ -39,6 +40,9 @@ pub enum Edit {
     /// The program's own value of an on/off field.
     Toggle(Field, bool),
     Runner(RunnerId),
+    /// The connector the game opens on (`None`: the focused monitor), as an
+    /// own value; a name no connector can have changes nothing.
+    Output(Option<String>),
     FrameLimit(u16),
     /// 0–20, the program's or the bottle's own FSR sharpness.
     FsrSharpness(u8),
@@ -93,6 +97,11 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
         Edit::Reset(field) => own.reset(field),
         Edit::Toggle(field, value) => set_bool(own, field, value),
         Edit::Runner(runner) => own.runner = Setting::Own(runner),
+        Edit::Output(name) => {
+            if name.as_deref().is_none_or(output_name_ok) {
+                own.output = Setting::Own(name);
+            }
+        }
         Edit::FrameLimit(limit) => own.frame_rate_limit = Setting::Own(limit),
         Edit::Sync(sync) => own.sync = Setting::Own(sync),
         Edit::Controller(mode) => own.controller = Setting::Own(mode),
@@ -220,6 +229,11 @@ fn set_base(base: &mut BaseSettings, edit: Edit) {
             *slot = value;
         }
         Edit::Runner(runner) => base.runner = runner,
+        Edit::Output(name) => {
+            if name.as_deref().is_none_or(output_name_ok) {
+                base.output = name;
+            }
+        }
         Edit::FrameLimit(limit) => base.frame_rate_limit = limit,
         Edit::FsrSharpness(value) => base.fsr_sharpness = value,
         Edit::Sync(sync) => base.sync = sync,

@@ -391,7 +391,7 @@ fn play(job: Play<'_>, marked: &mut Option<state::Marker>) -> Result<(), RunErro
     {
         return Ok(());
     }
-    let window = (job.window)();
+    let window = (job.window)().send_to(job.effective.output.clone());
     let child = sandbox::start(&game_sandbox, job.launch).map_err(|error| {
         if game_sandbox.is_on() {
             RunError::Sandbox(error)
@@ -485,6 +485,9 @@ fn follow(
     // A list change or a resume reads the cgroup again soon, without
     // waiting out the scan period; only the regular scan ends the session.
     let mut quick_scan: Option<Instant> = None;
+    // The launcher's windows and the game's, to the chosen monitor.
+    let mut placement = window.placement(Instant::now());
+    let mut alive: Vec<u32> = Vec::new();
     let mut opening = Opening::new(window, Instant::now());
     bridge.set_starting(true);
     loop {
@@ -508,6 +511,7 @@ fn follow(
             return paused;
         }
         bridge.publish(tracker.state(), tracker.paused(now), now);
+        alive.clone_from(&scan.alive);
         let until = now + SCAN_EVERY;
         while Instant::now() < until {
             let changed = if let Some(client) = &client {
@@ -533,10 +537,16 @@ fn follow(
                 quick_scan = None;
                 let scan = liveness::scan(Path::new(PROC), Path::new(CGROUP), token);
                 tracker.on_scan(scan.frozen, now);
+                alive = scan.alive;
             }
-            if let Some(window) = opening.over(&scan.alive, now) {
+            if let Some(window) = opening.over(&alive, now) {
                 bridge.set_window(window);
                 bridge.set_starting(false);
+            }
+            if let Some(placement) = &mut placement {
+                if !bridge.is_closing() {
+                    placement.step(&alive, now);
+                }
             }
             bridge.publish(tracker.state(), tracker.paused(now), now);
         }

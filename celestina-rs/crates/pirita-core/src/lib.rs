@@ -29,8 +29,8 @@ pub use program::{CoverOrigin, Home, InvalidHome, ListSection, Program};
 pub use runner::RunnerId;
 pub use sandbox::{check_folder, merge_folders, migrated_folders, Folder, FolderRefusal};
 pub use settings::{
-    parse_entry, resolve, BaseSettings, ControllerMode, Effective, EntryError, Field, Gamescope,
-    ProgramSettings, Setting, Sync, Version,
+    output_name_ok, parse_entry, resolve, BaseSettings, ControllerMode, Effective, EntryError,
+    Field, Gamescope, ProgramSettings, Setting, Sync, Version,
 };
 pub use store::{load, save, BottleFile, StoreError, MAX_FILE_BYTES, SCHEMA};
 pub use version::{downgrade, VersionError, WineVersion};

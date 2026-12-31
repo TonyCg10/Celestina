@@ -13,6 +13,7 @@ pub mod copy;
 pub mod covers;
 pub mod download;
 pub mod extract;
+pub mod import;
 pub mod library;
 pub mod listing;
 pub mod manage;

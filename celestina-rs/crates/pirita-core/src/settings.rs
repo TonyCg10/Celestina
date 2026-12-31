@@ -151,6 +151,10 @@ mod setting_opt_seq {
 pub struct BaseSettings {
     pub runner: RunnerId,
     pub wayland: bool,
+    /// The connector (`DP-1`) the game's windows are sent to; `None`: they
+    /// stay on the focused monitor.
+    #[serde(with = "opt_seq")]
+    pub output: Option<String>,
     #[serde(with = "opt_seq")]
     pub dxvk: Option<Version>,
     #[serde(with = "opt_seq")]
@@ -194,6 +198,7 @@ impl Default for BaseSettings {
         Self {
             runner: RunnerId::default(),
             wayland: false,
+            output: None,
             dxvk: None,
             vkd3d: None,
             nvapi: false,
@@ -272,6 +277,7 @@ macro_rules! program_settings {
 program_settings! {
     runner: RunnerId => Runner;
     wayland: bool => Wayland;
+    output: Option<String> => Output, with = "setting_opt_seq";
     dxvk: Option<Version> => Dxvk, with = "setting_opt_seq";
     vkd3d: Option<Version> => Vkd3d, with = "setting_opt_seq";
     nvapi: bool => Nvapi;
@@ -292,6 +298,14 @@ program_settings! {
     pre_script: Option<PathBuf> => PreScript, with = "setting_opt_seq";
     post_script: Option<PathBuf> => PostScript, with = "setting_opt_seq";
 }
+
+/// Whether `name` can be an output's connector name (`DP-1`): short, printable.
+pub fn output_name_ok(name: &str) -> bool {
+    !name.is_empty() && name.len() <= MAX_OUTPUT_NAME && name.chars().all(|c| c.is_ascii_graphic())
+}
+
+/// The longest connector name taken, in bytes.
+pub const MAX_OUTPUT_NAME: usize = 64;
 
 /// Most entries of a variables or overrides table.
 pub const MAX_ENTRIES_IN_TABLE: usize = 64;
@@ -344,6 +358,11 @@ pub fn resolve(base: &BaseSettings, own: &ProgramSettings) -> Effective {
     BaseSettings {
         runner: own.runner.pick(&base.runner).clone(),
         wayland: *own.wayland.pick(&base.wayland),
+        output: own
+            .output
+            .pick(&base.output)
+            .clone()
+            .filter(|name| output_name_ok(name)),
         dxvk: own.dxvk.pick(&base.dxvk).clone(),
         vkd3d: own.vkd3d.pick(&base.vkd3d).clone(),
         nvapi: *own.nvapi.pick(&base.nvapi),

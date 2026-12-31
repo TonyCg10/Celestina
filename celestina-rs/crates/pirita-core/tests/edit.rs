@@ -47,6 +47,7 @@ fn every_field_edits_the_bottle() {
     for field in Field::ALL {
         let edit = match field {
             Field::Runner => Edit::Runner(RunnerId("other".to_owned())),
+            Field::Output => Edit::Output(Some("DP-2".to_owned())),
             Field::Dxvk => Edit::Dxvk(Some(Version("dxvk-2".to_owned()))),
             Field::Vkd3d => Edit::Vkd3d(Some(Version("vkd3d-2".to_owned()))),
             Field::FrameRateLimit => Edit::FrameLimit(60),

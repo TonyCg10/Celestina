@@ -3,6 +3,7 @@
 //! real Wine, curl, winetricks or bwrap.
 
 mod bottles_sync;
+mod import;
 mod io;
 mod library;
 mod listing;

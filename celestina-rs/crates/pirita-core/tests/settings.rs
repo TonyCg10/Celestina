@@ -204,3 +204,42 @@ fn bottles_names_count_as_installed() {
     }
     assert!(!pirita_core::bottle::is_installed(&bottle, "vcrun2022"));
 }
+
+#[test]
+fn the_output_is_inherited_overridden_and_turned_back_to_focused() {
+    let mut bottle = base();
+    bottle.output = Some("DP-1".into());
+    let mut own = ProgramSettings::default();
+    assert_eq!(resolve(&bottle, &own).output.as_deref(), Some("DP-1"));
+    own.output = Setting::Own(Some("HDMI-A-1".into()));
+    assert_eq!(resolve(&bottle, &own).output.as_deref(), Some("HDMI-A-1"));
+    own.output = Setting::Own(None);
+    assert_eq!(resolve(&bottle, &own).output, None);
+    own.reset(Field::Output);
+    assert_eq!(resolve(&bottle, &own).output.as_deref(), Some("DP-1"));
+}
+
+#[test]
+fn a_name_no_connector_can_have_is_no_output() {
+    let mut bottle = base();
+    for name in ["", "DP 1", "DP-1\n", &"x".repeat(65)] {
+        bottle.output = Some(name.to_owned());
+        assert_eq!(resolve(&bottle, &ProgramSettings::default()).output, None);
+    }
+}
+
+#[test]
+fn settings_saved_without_an_output_still_load() -> Result<(), Box<dyn std::error::Error>> {
+    let base: BaseSettings = toml::from_str("wayland = true")?;
+    assert_eq!(base.output, None);
+    let own: ProgramSettings = toml::from_str("")?;
+    assert!(own.output.is_inherit());
+    // "El enfocado" as a program's own choice is not the same as inheriting.
+    let focused = ProgramSettings {
+        output: Setting::Own(None),
+        ..ProgramSettings::default()
+    };
+    let text = toml::to_string(&focused)?;
+    assert_eq!(toml::from_str::<ProgramSettings>(&text)?, focused);
+    Ok(())
+}

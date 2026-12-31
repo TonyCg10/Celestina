@@ -19,9 +19,11 @@ use pirita_core::{
     Setting, Sync, Version, WineVersion,
 };
 use pirita_io::library::ProgramRef;
+use pirita_io::watch::place::Screen;
 use std::path::PathBuf;
 use taffy::LengthPercentageAuto;
 
+use super::screens;
 use super::{covers::Covers, state::closable, state::Activity, ui};
 use crate::copy;
 
@@ -39,6 +41,7 @@ pub enum Section {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RowId {
     Runner,
+    Output,
     Wayland,
     Exe,
     Args,
@@ -68,8 +71,9 @@ pub enum RowId {
 }
 
 impl RowId {
-    pub const ALL: [RowId; 26] = [
+    pub const ALL: [RowId; 27] = [
         RowId::Runner,
+        RowId::Output,
         RowId::Wayland,
         RowId::Exe,
         RowId::Args,
@@ -165,6 +169,7 @@ impl RowId {
     pub fn reset_edit(self) -> Option<Edit> {
         let field = match self {
             RowId::Runner => Field::Runner,
+            RowId::Output => Field::Output,
             RowId::Wayland => Field::Wayland,
             RowId::Gamescope => Field::Gamescope,
             RowId::Mangohud => Field::Mangohud,
@@ -495,7 +500,12 @@ pub fn rows(
 /// Wine's; the network and the folders only matter when it is isolated.
 fn keep_native(rows: &mut Vec<SettingRow>, now: pirita_core::Effective) {
     rows.retain(|row| match row.id {
-        RowId::Exe | RowId::Args | RowId::Controller | RowId::Gamescope | RowId::Mangohud => true,
+        RowId::Output
+        | RowId::Exe
+        | RowId::Args
+        | RowId::Controller
+        | RowId::Gamescope
+        | RowId::Mangohud => true,
         RowId::Gamemode | RowId::Gpu | RowId::Isolate => true,
         RowId::PreScript | RowId::PostScript => true,
         RowId::Network | RowId::Folders => now.isolate,
@@ -565,6 +575,21 @@ fn all_rows(
                 },
                 own: owned(Field::Runner),
                 control: Control::Menu(now.runner.0.clone()),
+            },
+            SettingRow {
+                id: RowId::Output,
+                title: copy::ROW_OUTPUT,
+                detail: if !inherits && now.output.is_none() {
+                    copy::OUTPUT_FOCUSED_DETAIL.to_owned()
+                } else {
+                    plain(owned(Field::Output), inherits, "")
+                },
+                own: owned(Field::Output),
+                control: Control::Menu(
+                    now.output
+                        .clone()
+                        .unwrap_or_else(|| copy::OUTPUT_FOCUSED.to_owned()),
+                ),
             },
             switch(
                 RowId::Wayland,
@@ -847,6 +872,8 @@ pub struct PageData<'a> {
     pub content_width: f32,
     /// Whether there is a gamepad to lease; `None` until asked.
     pub pad_ready: Option<bool>,
+    /// The connected monitors; `None` until asked or without niri.
+    pub screens: Option<&'a [Screen]>,
 }
 
 pub fn cancel_start_key() -> Key {
@@ -1497,6 +1524,8 @@ pub fn page(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let draw = |section: Section| -> Vec<View> {
         let mut rows = rows(section, base, program, shared);
         mark_unavailable(&mut rows, data.pad_ready);
+        let chosen = resolve(base, &program.settings).output;
+        screens::mark(&mut rows, data.screens, base, chosen.as_deref(), false);
         rows.iter()
             .map(|r| setting_row(cx, r, !program.native))
             .collect()
@@ -1628,6 +1657,7 @@ fn field_title(field: Field, own: &pirita_core::ProgramSettings) -> String {
             Setting::Inherit => copy::ROW_RUNNER.to_owned(),
         },
         Field::Wayland => copy::ROW_WAYLAND.to_owned(),
+        Field::Output => copy::ROW_OUTPUT.to_owned(),
         Field::Dxvk => copy::ROW_DXVK.to_owned(),
         Field::Vkd3d => copy::ROW_VKD3D.to_owned(),
         Field::Nvapi => copy::ROW_NVAPI.to_owned(),

@@ -20,12 +20,14 @@ use celestina_ui::{view, Key, ShadeAxis, View};
 use pirita_core::{Activity, BaseSettings, Home, ListSection, Program, ProgramId, ProgramSettings};
 use pirita_io::library::{Entry, ProgramRef};
 use pirita_io::prefix_tool::Tool;
+use pirita_io::watch::place::Screen;
 use taffy::{Dimension, JustifyContent, LengthPercentageAuto, Position};
 
 use super::{
     covers::Covers,
     deps::verb_of_bottles_name,
     program::{self, bottle_summary, Control, Downgrade, RowId, Section, SettingRow},
+    screens,
     state::closable,
     ui,
 };
@@ -551,6 +553,8 @@ pub struct BottleData<'a> {
     pub warning: Option<&'a Downgrade>,
     /// Whether there is a gamepad to lease; `None` until asked.
     pub pad_ready: Option<bool>,
+    /// The connected monitors; `None` until asked or without niri.
+    pub screens: Option<&'a [Screen]>,
 }
 
 /// The page of one bottle.
@@ -577,6 +581,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
     let drawn = |section: Section| -> Vec<View> {
         let mut rows = setting_rows(section, base);
         program::mark_unavailable(&mut rows, data.pad_ready);
+        screens::mark(&mut rows, data.screens, base, base.output.as_deref(), true);
         rows.iter()
             .map(|r| program::setting_row(cx, r, true))
             .collect()

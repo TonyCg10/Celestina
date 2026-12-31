@@ -22,6 +22,7 @@ pub mod nav;
 pub mod origin;
 pub mod program;
 pub mod runners;
+mod screens;
 pub mod state;
 mod tray;
 pub mod ui;
@@ -85,6 +86,7 @@ use self::{
 };
 use crate::copy;
 use pirita_io::native::{self, FileKind};
+use pirita_io::watch::place::{self, Screen};
 use pirita_io::{
     controller, manage,
     paths::Dirs,
@@ -228,6 +230,8 @@ pub enum Message {
     Activate,
     /// Whether there is a gamepad whose Xbox mode can be leased.
     PadReady(bool),
+    /// The connected monitors, `None` without niri.
+    Screens(Option<Vec<Screen>>),
     Tray(pirita_io::tray::TrayEvent),
     Preferences(pirita_io::preferences::Preferences),
     /// A window shown again: `false` on the first of its two hops.
@@ -279,6 +283,7 @@ enum Pick {
     Frame(u16),
     Sync(pirita_core::Sync),
     Controller(program::ControllerEntry),
+    Output(screens::Entry),
     Sharpness(u8),
     Component(RowId, ComponentChoice),
     /// The mode of the N-th own folder of the folders dialog: writable or not.
@@ -337,6 +342,7 @@ fn controller_picks(
 pub struct Pirita {
     /// Whether there is a gamepad to lease, as last asked.
     pad_ready: Option<bool>,
+    screens: Option<Vec<Screen>>,
     dirs: Option<Dirs>,
     path: OsString,
     source: Arc<dyn ActivitySource>,
@@ -531,6 +537,7 @@ impl Pirita {
             runners: Vec::new(),
             page: Page::Library,
             pad_ready: None,
+            screens: None,
             history: Vec::new(),
             origin: ListSection::Library,
             closing: None,
@@ -682,13 +689,21 @@ impl Pirita {
             .is_ok()
     }
 
-    /// Asks Turmalina off the loop, for the "Mando" rows of a page.
+    /// Asks Turmalina and niri off the loop, for the "Mando" and "Monitor"
+    /// rows of a page.
     fn probe_pad(&self) {
         if matches!(self.page, Page::Program(_) | Page::Bottle(_)) {
+            self.probe_screens();
             self.spawn("pirita-pad-probe", |post| {
                 post(Message::PadReady(controller::available()));
             });
         }
+    }
+
+    fn probe_screens(&self) {
+        self.spawn("pirita-outputs", |post| {
+            post(Message::Screens(place::outputs()));
+        });
     }
 
     fn reload(&self) {
@@ -1004,10 +1019,14 @@ impl Pirita {
                 label: label.clone(),
                 detail: match pick {
                     Pick::Controller(entry) => Some(entry.detail.clone()),
+                    Pick::Output(entry) => entry.detail.clone(),
                     _ => None,
                 },
                 kind: match pick {
                     Pick::Controller(entry) => MenuItemKind::Choice {
+                        current: entry.current,
+                    },
+                    Pick::Output(entry) => MenuItemKind::Choice {
                         current: entry.current,
                     },
                     Pick::Filter(f) => MenuItemKind::Choice {
@@ -1031,6 +1050,14 @@ impl Pirita {
             .is_some_and(|menu| matches!(menu.picks.first(), Some(Pick::Controller(_))))
         {
             self.probe_pad();
+        }
+        // A monitor plugged since the page opened is in the next menu.
+        if self
+            .menu
+            .as_ref()
+            .is_some_and(|menu| matches!(menu.picks.first(), Some(Pick::Output(_))))
+        {
+            self.probe_screens();
         }
         cx.open_menu(anchor, items);
     }
@@ -1094,6 +1121,16 @@ impl Pirita {
                         &found.entry.file.bottle.base,
                         &found.program.settings,
                     )
+                } else if id == RowId::Output {
+                    let own = match &found.program.settings.output {
+                        Setting::Own(name) => Some(name.as_deref()),
+                        Setting::Inherit => None,
+                    };
+                    let now = pirita_core::resolve(
+                        &found.entry.file.bottle.base,
+                        &found.program.settings,
+                    );
+                    self.output_picks(shared && !found.program.native, own, now.output.as_deref())
                 } else {
                     self.row_entries(id, shared)
                 };
@@ -1126,6 +1163,20 @@ impl Pirita {
             _ => {}
         }
         cx.redraw();
+    }
+
+    /// The "Monitor" menu of a page as picks.
+    fn output_picks(
+        &self,
+        shared: bool,
+        own: Option<Option<&str>>,
+        shown: Option<&str>,
+    ) -> Vec<(String, Pick)> {
+        let screens = self.screens.as_deref().unwrap_or_default();
+        screens::entries(screens, shared, own, shown)
+            .into_iter()
+            .map(|entry| (entry.label.clone(), Pick::Output(entry)))
+            .collect()
     }
 
     /// What the drop-down of a setting row lists.
@@ -1193,6 +1244,8 @@ impl Pirita {
             Some(Control::Menu(_)) => {
                 let entries = if id == RowId::Controller {
                     controller_picks(false, base, &ProgramSettings::default())
+                } else if id == RowId::Output {
+                    self.output_picks(false, None, base.output.as_deref())
                 } else {
                     self.row_entries(id, false)
                 };
@@ -1313,6 +1366,17 @@ impl Pirita {
             (Pick::Controller(entry), None, Some(dir)) => {
                 if let Some(mode) = entry.choice {
                     self.bottle_edit(&dir, BottleEdit::Set(Edit::Controller(mode)));
+                }
+            }
+            (Pick::Output(entry), Some(id), _) => {
+                let edit = entry
+                    .choice
+                    .map_or(Edit::Reset(Field::Output), Edit::Output);
+                self.edit_program(&id, edit);
+            }
+            (Pick::Output(entry), None, Some(dir)) => {
+                if let Some(name) = entry.choice {
+                    self.bottle_edit(&dir, BottleEdit::Set(Edit::Output(name)));
                 }
             }
             (Pick::Component(row, choice), Some(id), _) => {
@@ -2614,6 +2678,10 @@ impl Pirita {
                 self.probe_pad();
                 self.raise(cx);
             }
+            Message::Screens(screens) => {
+                self.screens = screens;
+                cx.redraw();
+            }
             Message::PadReady(ready) => {
                 self.pad_ready = Some(ready);
                 cx.redraw();
@@ -3084,6 +3152,7 @@ impl Pirita {
                                 .filter(|(dir, _)| *dir == entry.dir)
                                 .map(|(_, warning)| warning),
                             pad_ready: self.pad_ready,
+                            screens: self.screens.as_deref(),
                         },
                     ))
                 }
@@ -3107,6 +3176,7 @@ impl Pirita {
                         covers: &self.covers,
                         content_width,
                         pad_ready: self.pad_ready,
+                        screens: self.screens.as_deref(),
                     },
                 )),
                 None => nav::empty_page(cx, copy::NO_MATCHES),

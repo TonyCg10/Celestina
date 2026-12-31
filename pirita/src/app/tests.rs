@@ -14,13 +14,12 @@ use celestina_app::{
     controls::testing::{fit::starts_at_title, label_in, measure, rect_of, texts},
     ControlSurface, SurfaceLook, ViewCx,
 };
-use celestina_core::CancellationToken;
 use celestina_paint::Theme;
 use celestina_ui::{Tree, View};
 use pirita_core::{
-    store, Bottle, BottleFile, BottleSlug, ControllerMode, Dependency, DependencySource, Field,
-    Home, ListSection, Program, ProgramId, RunnerId, ScriptFault, ScriptMoment, Setting, Version,
-    WineVersion,
+    BaseSettings, Bottle, BottleFile, BottleSlug, ControllerMode, Dependency, DependencySource,
+    Field, Home, ListSection, Program, ProgramId, RunnerId, ScriptFault, ScriptMoment, Setting,
+    Version, WineVersion,
 };
 
 use super::{
@@ -35,7 +34,7 @@ use super::{
     program::{
         self, ComponentChoice, Control, Downgrade, More, PageData, RowId, RunnerChoice, Section,
     },
-    state::{card_state, Activity, ActivitySource, Badge, Live, PlayTotals, MANIFEST, PREFIX},
+    state::{card_state, Activity, ActivitySource, Badge, Live, PlayTotals},
     AddStage,
 };
 use crate::copy;
@@ -331,6 +330,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
             },
         )
     });
@@ -512,6 +512,7 @@ fn the_side_list_and_the_pages_say_their_words() {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
                 warning: None,
                 open_tool: None,
             },
@@ -660,139 +661,6 @@ fn fake_home(scratch: &Scratch) -> Result<(PathBuf, PathBuf), Box<dyn std::error
 
 fn pirita_dirs(scratch: &Scratch) -> Dirs {
     Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"))
-}
-
-#[test]
-fn import_skips_existing_slug() -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new("import-skip")?;
-    let (home, _) = fake_home(&scratch)?;
-    let dirs = pirita_dirs(&scratch);
-    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
-    let first = super::import::scan(&root, &dirs.bottles).candidates;
-    assert_eq!(first.len(), 1);
-    assert!(!first[0].exists);
-    let existing = dirs.bottles.join(first[0].slug());
-    fs::create_dir_all(&existing)?;
-    fs::write(existing.join("keep"), "mine")?;
-    let again = super::import::scan(&root, &dirs.bottles).candidates;
-    assert!(again[0].exists);
-    let mut state = super::import::ImportState::default();
-    state.load(again.clone());
-    assert!(state.selection().is_empty());
-    let cancel = CancellationToken::new();
-    super::import::import_one(
-        &dirs,
-        &again[0],
-        true,
-        super::import::Mode::Real,
-        super::import::Override {
-            text: None,
-            home: Some(Path::new("/home/nobody")),
-        },
-        &mut |_| {},
-        &cancel,
-    )
-    .map_err(|e| format!("{e:?}"))?;
-    assert_eq!(fs::read_to_string(existing.join("keep"))?, "mine");
-    assert!(!existing.join(PREFIX).exists());
-    Ok(())
-}
-
-#[test]
-fn two_bottles_with_one_slug_both_import() -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new("import-dup")?;
-    let (home, root) = fake_home(&scratch)?;
-    let second = root.join("bottles/juegos!");
-    fs::create_dir_all(second.join("drive_c"))?;
-    fs::write(
-        second.join("bottle.yml"),
-        "Name: juegos!\nRunner: soda-9\nExternal_Programs:\n  g1:\n    name: G\n    executable: g.exe\n    path: C:\\\\g.exe\n",
-    )?;
-    let broken = root.join("bottles/rota");
-    fs::create_dir_all(&broken)?;
-    fs::write(broken.join("bottle.yml"), "Name: x\nList: [a, *y]\n")?;
-    let dirs = pirita_dirs(&scratch);
-    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
-    let found = super::import::scan(&root, &dirs.bottles);
-    let slugs: Vec<&str> = found.candidates.iter().map(|c| c.slug()).collect();
-    assert_eq!(slugs.len(), 2, "{slugs:?}");
-    assert_ne!(slugs[0], slugs[1]);
-    assert_eq!(found.unreadable.len(), 1);
-    assert_eq!(found.unreadable[0].name, "rota");
-    let programs: usize = found
-        .candidates
-        .iter()
-        .map(|c| c.imported.programs.len())
-        .sum();
-    assert_eq!(programs, 1);
-    for cand in &found.candidates {
-        let slug = &cand.imported.bottle.slug;
-        assert!(cand
-            .imported
-            .programs
-            .iter()
-            .all(|p| p.home == pirita_core::Home::Bottle(slug.clone())));
-    }
-    Ok(())
-}
-
-#[test]
-fn import_non_btrfs_asks_before_copy() -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new("import-ask")?;
-    let (home, _) = fake_home(&scratch)?;
-    let dirs = pirita_dirs(&scratch);
-    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
-    let found = super::import::scan(&root, &dirs.bottles).candidates;
-    let cand = &found[0];
-    let cancel = CancellationToken::new();
-    let dest = dirs.bottles.join(cand.slug());
-    match super::import::import_one(
-        &dirs,
-        cand,
-        true,
-        super::import::Mode::Reflink,
-        super::import::Override {
-            text: None,
-            home: Some(Path::new("/home/nobody")),
-        },
-        &mut |_| {},
-        &cancel,
-    ) {
-        Err(super::import::Failure::NeedsRealCopy(ask)) => {
-            assert!(ask.size >= "prefix data".len() as u64);
-            assert!(!dest.exists(), "a refused copy leaves no bottle");
-            assert!(!dirs
-                .bottles
-                .join(format!("{}.importing", cand.slug()))
-                .exists());
-        }
-        Ok(()) => assert!(dest.join(PREFIX).join("drive_c/x.txt").is_file()),
-        Err(other) => return Err(format!("unexpected {other:?}").into()),
-    }
-    if !dest.exists() {
-        super::import::import_one(
-            &dirs,
-            cand,
-            true,
-            super::import::Mode::Real,
-            super::import::Override {
-                text: None,
-                home: Some(Path::new("/home/nobody")),
-            },
-            &mut |_| {},
-            &cancel,
-        )
-        .map_err(|e| format!("{e:?}"))?;
-    }
-    assert!(dest.join(PREFIX).join("drive_c/x.txt").is_file());
-    assert!(!dest.join(PREFIX).join("grids").exists());
-    assert!(!dest.join(PREFIX).join("bottle.yml").exists());
-    assert!(dest.join(MANIFEST).is_file());
-    let source = fs::read_to_string(dirs.runners.join("soda-9/source"))?;
-    assert_eq!(source.trim(), "Bottles");
-    assert!(dirs.components.join("dxvk/dxvk-2.4/d3d9.dll").is_file());
-    assert!(dirs.components.join("dxvk/dxvk-2.4/source").is_file());
-    Ok(())
 }
 
 #[test]
@@ -1121,6 +989,7 @@ fn the_program_and_bottle_headers_offer_more_actions() {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
             },
         )
     });
@@ -1324,116 +1193,6 @@ fn every_text_field_has_its_own_id() {
     }
 }
 
-// ---- PIR-2.4: import and first-load migration ----
-
-fn import_with_override(
-    label: &str,
-    override_text: impl FnOnce(&Path) -> Option<String>,
-) -> Result<(BottleFile, Option<String>), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new(label)?;
-    let (home, _) = fake_home(&scratch)?;
-    let override_bytes = override_text(&scratch.0).map(String::into_bytes);
-    let dirs = pirita_dirs(&scratch);
-    if let Some(bytes) = override_bytes {
-        let dir = home.join(".local/share/flatpak/overrides");
-        fs::create_dir_all(&dir)?;
-        fs::write(dir.join("com.usebottles.bottles"), bytes)?;
-    }
-    let text = pirita_io::bottles_override::read(&home);
-    let root = super::first_start::find_bottles(&home).ok_or("no bottles root")?;
-    let mut cand = super::import::scan(&root, &dirs.bottles)
-        .candidates
-        .remove(0);
-    let mut game = program(
-        "game",
-        "Game",
-        Home::Bottle(cand.imported.bottle.slug.clone()),
-    );
-    game.exe = PathBuf::from("/games/foo/game.exe");
-    cand.imported.programs = vec![game];
-    super::import::import_one(
-        &dirs,
-        &cand,
-        false,
-        super::import::Mode::Real,
-        super::import::Override {
-            text: text.as_deref(),
-            home: Some(&home),
-        },
-        &mut |_| {},
-        &CancellationToken::new(),
-    )
-    .map_err(|e| format!("{e:?}"))?;
-    let file = store::load(&dirs.bottles.join(cand.slug()).join(MANIFEST))?;
-    Ok((file, text))
-}
-
-#[test]
-fn import_takes_folders_from_the_override() -> Result<(), Box<dyn std::error::Error>> {
-    let (file, _) = import_with_override("pir24-override", |root| {
-        let (games, roms) = (root.join("shared/games"), root.join("shared/roms"));
-        fs::create_dir_all(&games).ok()?;
-        fs::create_dir_all(&roms).ok()?;
-        Some(format!(
-            "[Context]\nfilesystems={};{}:ro;xdg-download\n",
-            games.display(),
-            roms.display()
-        ))
-    })?;
-    let folders = &file.bottle.base.folders;
-    assert_eq!(folders.len(), 2, "{folders:?}");
-    assert!(folders[0].path.ends_with("shared/games"));
-    assert!(folders[0].writable);
-    assert!(folders[1].path.ends_with("shared/roms"));
-    assert!(!folders[1].writable);
-    assert!(file.bottle.folders_from_bottles);
-    assert!(file.bottle.base.isolate);
-    Ok(())
-}
-
-#[test]
-fn import_drops_override_folders_the_window_refuses() -> Result<(), Box<dyn std::error::Error>> {
-    let (file, _) = import_with_override("pir24-refused", |root| {
-        let ssh = root.join("home/.ssh");
-        fs::create_dir_all(&ssh).ok()?;
-        Some(format!(
-            "filesystems=/usr/share:ro;{};{}\n",
-            ssh.display(),
-            root.join("unplugged").display()
-        ))
-    })?;
-    let folders = &file.bottle.base.folders;
-    assert_eq!(folders.len(), 1, "{folders:?}");
-    assert!(folders[0].path.ends_with("unplugged"));
-    Ok(())
-}
-
-#[test]
-fn import_falls_back_to_exe_folders_when_the_override_is_all_refused(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (file, _) = import_with_override("pir24-allrefused", |_| {
-        Some("filesystems=/usr/share\n".into())
-    })?;
-    let folders = &file.bottle.base.folders;
-    assert_eq!(folders.len(), 1, "{folders:?}");
-    assert_eq!(folders[0].path, PathBuf::from("/games/foo"));
-    assert!(!file.bottle.folders_from_bottles);
-    Ok(())
-}
-
-#[test]
-fn import_without_override_uses_exe_folders() -> Result<(), Box<dyn std::error::Error>> {
-    let (file, text) = import_with_override("pir24-noover", |_| None)?;
-    assert!(text.is_none());
-    let folders = &file.bottle.base.folders;
-    assert_eq!(folders.len(), 1, "{folders:?}");
-    assert_eq!(folders[0].path, PathBuf::from("/games/foo"));
-    assert!(folders[0].writable);
-    assert!(!file.bottle.folders_from_bottles);
-    assert!(file.bottle.base.isolate);
-    Ok(())
-}
-
 // Isolation block, warning plate and folders dialog.
 
 fn folder(path: &str, writable: bool) -> pirita_core::Folder {
@@ -1476,6 +1235,7 @@ fn program_page_with(
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
             },
         )
     });
@@ -1750,6 +1510,7 @@ fn bottle_folders_say_from_bottles() {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
                 warning: None,
                 open_tool: None,
             },
@@ -1922,6 +1683,7 @@ fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
                 warning: None,
                 open_tool: None,
             },
@@ -3088,6 +2850,7 @@ fn program_rows_show_a_48_px_icon() {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
                 warning: None,
                 open_tool: None,
             },
@@ -3354,6 +3117,7 @@ fn the_bottle_page_lists_every_program() {
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
+                screens: None,
                 warning: None,
                 open_tool: None,
             },
@@ -4113,6 +3877,7 @@ fn art_row_window(covers: &Covers) -> Result<View, Box<dyn std::error::Error>> {
                     covers,
                     content_width: 900.0,
                     pad_ready: None,
+                    screens: None,
                     warning: None,
                     open_tool: None,
                 },
@@ -4813,4 +4578,104 @@ fn a_program_that_left_takes_the_question_along() {
     window.library = Library { entries: vec![] };
     window.settle_closing();
     assert_eq!(window.closing, None);
+}
+
+#[test]
+fn what_pirita_already_has_is_not_selected_for_import() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("import-selection")?;
+    let (_, root) = fake_home(&scratch)?;
+    let dirs = pirita_dirs(&scratch);
+    fs::create_dir_all(dirs.bottles.join("juegos"))?;
+    let mut state = super::import::ImportState::default();
+    state.load(pirita_io::import::scan(&root, &dirs.bottles).candidates);
+    assert_eq!(state.candidates.len(), 1);
+    assert!(state.selection().is_empty());
+    Ok(())
+}
+
+fn long_screens() -> Vec<pirita_io::watch::place::Screen> {
+    let screen = |connector: &str, model: String| pirita_io::watch::place::Screen {
+        connector: connector.to_owned(),
+        model,
+    };
+    vec![
+        screen("DP-1", "LG ULTRAGEAR+ ".repeat(5)),
+        screen("DP-2", "LG ULTRAGEAR+ ".repeat(5)),
+        screen("HDMI-A-1", String::new()),
+    ]
+}
+
+#[test]
+fn pages_fit_with_long_monitor_names_and_an_unplugged_one() {
+    use celestina_app::controls::testing::fit::check_fit;
+    for (saved, said) in [
+        ("DP-1", None),
+        ("DP-9-longest-connector-name", Some(copy::OUTPUT_UNPLUGGED)),
+    ] {
+        for page in [
+            Page::Program(id("p1")),
+            Page::Bottle(BottleSlug::from_name("Juegos")),
+        ] {
+            let mut window = fit_page_window(page);
+            window.screens = Some(long_screens());
+            for entry in &mut window.library.entries {
+                entry.file.bottle.base.output = Some(saved.to_owned());
+            }
+            let build = |theme: &Theme, size| fit_view(&window, theme, size);
+            assert_eq!(check_fit(&build, min_size()), vec![]);
+            if let Some(said) = said {
+                let shown = all_texts(&fit_view(&window, &Theme::dark(), (1280.0, 800.0)));
+                assert!(shown.iter().any(|t| t == said), "{shown:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_monitor_menu_inherits_names_and_keeps_an_unplugged_one() {
+    use super::screens::{entries, name};
+    let screens = long_screens();
+    // Two of one model are told apart by their connector.
+    assert!(name(&screens, "DP-1").ends_with("· DP-1"));
+    assert_eq!(name(&screens, "HDMI-A-1"), "HDMI-A-1");
+    let menu = entries(&screens, true, None, Some("DP-1"));
+    assert_eq!(menu[0].label, copy::OUTPUT_INHERIT);
+    assert!(menu[0].current);
+    assert_eq!(menu.iter().filter(|e| e.current).count(), 1);
+    assert_eq!(menu[1].choice, Some(None));
+    let menu = entries(&screens, false, None, Some("DP-9"));
+    let gone = menu.last().filter(|e| e.current);
+    assert_eq!(
+        gone.map(|e| (e.detail.as_deref(), e.choice.clone())),
+        Some((
+            Some(copy::OUTPUT_NOT_CONNECTED),
+            Some(Some("DP-9".to_owned()))
+        ))
+    );
+    let focused = entries(&screens, true, Some(None), None);
+    assert!(focused[1].current && !focused[0].current);
+}
+
+#[test]
+fn a_program_with_its_own_monitor_says_what_the_environment_uses() {
+    let mut game = program("g", "Game", Home::Bottle(BottleSlug::from_name("Juegos")));
+    game.settings.output = Setting::Own(Some("HDMI-A-1".to_owned()));
+    let mut base = BaseSettings {
+        output: Some("DP-2".to_owned()),
+        ..BaseSettings::default()
+    };
+    let screens = long_screens();
+    let mut rows = program::rows(Section::Launch, &base, &game, true);
+    super::screens::mark(&mut rows, Some(&screens), &base, Some("HDMI-A-1"), false);
+    let row = rows.iter().find(|r| r.id == RowId::Output);
+    assert!(row.is_some_and(|r| r.own && r.detail.starts_with("El entorno usa LG")));
+    // A loose program chooses for itself, with nothing to inherit.
+    base.output = None;
+    game.settings.output = Setting::Inherit;
+    let rows = program::rows(Section::Launch, &base, &game, false);
+    let row = rows.iter().find(|r| r.id == RowId::Output);
+    assert!(row.is_some_and(|r| !r.own && r.detail == copy::OUTPUT_FOCUSED_DETAIL));
+    game.native = true;
+    let rows = program::rows(Section::Launch, &base, &game, false);
+    assert!(rows.iter().any(|r| r.id == RowId::Output));
 }

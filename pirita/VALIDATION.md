@@ -796,3 +796,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** cancelling leaves the game; confirming ends it within about ten seconds and the play button returns
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-70 — The game's monitor
+
+- **Status:** pending
+- **Related implementation:** `PIR-25`
+- **Requires:** `PIR-25` landed and deployed, Pirita closed and reopened
+- **Procedure:** choose a monitor for an environment, focus another one and play; repeat with a program's own monitor, with a launcher and with `"El enfocado"`
+- **Pass condition:** the launcher and the game end on the chosen monitor, full screen survives, and no window of another program moves
+- **Result:** not run by hand
+- **Evidence:** —

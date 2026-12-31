@@ -7,6 +7,7 @@ pub mod liveness;
 pub mod melibea;
 pub mod output;
 pub mod pause;
+pub mod place;
 pub mod session;
 
 /// Where the kernel lists processes.

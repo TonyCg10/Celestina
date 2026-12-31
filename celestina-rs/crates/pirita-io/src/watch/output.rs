@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-const DEADLINE: Duration = Duration::from_millis(500);
+use super::place::Placement;
+
+pub(super) const DEADLINE: Duration = Duration::from_millis(500);
 /// How often and how long a window that is not yet listed is looked for.
 const OWN_TRIES: u32 = 40;
 const OWN_PAUSE: Duration = Duration::from_millis(100);
@@ -47,10 +49,14 @@ pub fn focus_own() {
 pub struct FirstWindow {
     /// `None` without niri: no window can be seen, so none is waited for.
     seen: Option<(PathBuf, Vec<u64>)>,
+    /// The app ids X11's windows had then, lowercased: other programs'.
+    others: Vec<String>,
     /// The process table that names X11's bridge.
     proc_root: PathBuf,
     /// The game is a Linux one: any app id of X11's bridge may be its.
     native: bool,
+    /// The connector the game's windows go to, when one was chosen.
+    send_to: Option<String>,
 }
 
 /// The process X11 windows belong to for niri, whatever game drew them.
@@ -66,8 +72,20 @@ impl FirstWindow {
     /// [`before`](FirstWindow::before) with niri at `socket` and the process
     /// table at `proc_root`.
     pub fn over(socket: Option<&Path>, proc_root: &Path) -> FirstWindow {
+        let mut others = Vec::new();
         let seen = socket.and_then(|socket| {
             let windows = ask(socket, "Windows", Instant::now() + DEADLINE)?;
+            for window in windows.as_array()? {
+                let pid = window.get("pid").and_then(Value::as_u64);
+                let bridged = pid
+                    .and_then(|pid| u32::try_from(pid).ok())
+                    .is_some_and(|pid| is_bridge(proc_root, pid));
+                if let Some(app) = window.get("app_id").and_then(Value::as_str) {
+                    if bridged {
+                        others.push(app.to_ascii_lowercase());
+                    }
+                }
+            }
             let ids = windows
                 .as_array()?
                 .iter()
@@ -77,9 +95,33 @@ impl FirstWindow {
         });
         FirstWindow {
             seen,
+            others,
             proc_root: proc_root.to_owned(),
             native: false,
+            send_to: None,
         }
+    }
+
+    /// Asks for the game's windows on the output `name`.
+    #[must_use]
+    pub fn send_to(mut self, name: Option<String>) -> FirstWindow {
+        self.send_to = name;
+        self
+    }
+
+    /// What moves this launch's windows to the chosen output; `None` with no
+    /// output chosen or without niri.
+    pub fn placement(&self, now: Instant) -> Option<Placement> {
+        let (socket, before) = self.seen.as_ref()?;
+        Some(Placement::new(
+            socket.clone(),
+            before,
+            &self.others,
+            self.proc_root.clone(),
+            self.native,
+            self.send_to.clone()?,
+            now,
+        ))
     }
 
     /// The wait for a native program, whose X11 windows carry no Wine app id.
@@ -109,13 +151,18 @@ impl FirstWindow {
     }
 
     fn is_bridge(&self, pid: u32) -> bool {
-        std::fs::read_to_string(self.proc_root.join(pid.to_string()).join("comm"))
-            .is_ok_and(|comm| comm.trim_end().starts_with(X11_BRIDGE))
+        is_bridge(&self.proc_root, pid)
     }
 }
 
+/// Whether `pid` is X11's bridge.
+pub(super) fn is_bridge(proc_root: &Path, pid: u32) -> bool {
+    std::fs::read_to_string(proc_root.join(pid.to_string()).join("comm"))
+        .is_ok_and(|comm| comm.trim_end().starts_with(X11_BRIDGE))
+}
+
 /// Whether the window's app id is one Wine or Proton gives.
-fn wine_app_id(window: &Value) -> bool {
+pub(super) fn wine_app_id(window: &Value) -> bool {
     window
         .get("app_id")
         .and_then(Value::as_str)
@@ -201,13 +248,13 @@ fn entry(list: &Value, id: u64) -> Option<&Value> {
 }
 
 /// What niri answers `request` with: the value under `Ok.<request>`.
-fn ask(socket: &Path, request: &str, until: Instant) -> Option<Value> {
+pub(super) fn ask(socket: &Path, request: &str, until: Instant) -> Option<Value> {
     let mut answer = reply(socket, &format!("\"{request}\""), until)?;
     answer.get_mut("Ok")?.get_mut(request).map(Value::take)
 }
 
 /// niri's answer to the JSON line `request`.
-fn reply(socket: &Path, request: &str, until: Instant) -> Option<Value> {
+pub(super) fn reply(socket: &Path, request: &str, until: Instant) -> Option<Value> {
     let mut stream = UnixStream::connect(socket).ok()?;
     stream.set_write_timeout(Some(DEADLINE)).ok()?;
     stream.write_all(format!("{request}\n").as_bytes()).ok()?;
