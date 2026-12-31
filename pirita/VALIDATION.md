@@ -786,3 +786,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the game leaves only the list it was hidden in; an empty list shows its notice and its buttons work
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-69 — Closing a game from the window
+
+- **Status:** pending
+- **Related implementation:** `PIR-24`
+- **Requires:** `PIR-24` landed and deployed, Pirita closed and reopened
+- **Procedure:** with a saved game running, press the red button on its row, cancel, then confirm; repeat from its page and the context menu, with one game running and one paused
+- **Pass condition:** cancelling leaves the game; confirming ends it within about ten seconds and the play button returns
+- **Result:** not run by hand
+- **Evidence:** —

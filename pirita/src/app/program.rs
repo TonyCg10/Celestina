@@ -22,7 +22,7 @@ use pirita_io::library::ProgramRef;
 use std::path::PathBuf;
 use taffy::LengthPercentageAuto;
 
-use super::{covers::Covers, state::Activity, ui};
+use super::{covers::Covers, state::closable, state::Activity, ui};
 use crate::copy;
 
 /// The plates of the page; the last is folded until asked.
@@ -853,6 +853,11 @@ pub fn cancel_start_key() -> Key {
     Key::named("pirita-program-cancel-start")
 }
 
+/// "Cerrar el juego", beside the state of a game that is up.
+pub fn close_game_key() -> Key {
+    Key::named("pirita-program-close-game")
+}
+
 pub fn play_key() -> Key {
     Key::named("pirita-program-play")
 }
@@ -1185,6 +1190,16 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
         .gap(cx.theme.spacing.sm)
         .padding_xy(0.0, cx.theme.spacing.sm)
         .child(play);
+    if closable(data.activity, &program.id) {
+        actions = actions.child(button_with_icon(
+            close_game_key(),
+            "power",
+            copy::CENTRE_CLOSE_GAME,
+            ButtonKind::Destructive,
+            true,
+            cx,
+        ));
+    }
     if starting {
         actions = actions.child(button_with_icon(
             cancel_start_key(),

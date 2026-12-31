@@ -30,6 +30,9 @@ pub use pirita_console::covers;
 
 pub use tray::hide_key;
 
+/// The key prefix of the "Cerrar el juego" question.
+const CLOSE_PREFIX: &str = "pirita-close-game";
+
 /// The most pages Back remembers.
 const HISTORY_CAP: usize = 32;
 /// How often, and how many times, the window rereads the activity after
@@ -287,6 +290,8 @@ enum Pick {
     Hide(ProgramId, ListSection, bool),
     Play(ProgramId),
     Open(ProgramId),
+    /// Asks before closing the game.
+    Close(ProgramId),
     Delete(runners::Doomed),
     /// The runner of the new environment.
     NewRunner(RunnerId),
@@ -349,6 +354,8 @@ pub struct Pirita {
     /// The list a program's page was reached from: the section it hides in
     /// and speaks of. Library where no list led to it.
     origin: ListSection,
+    /// The game the "Cerrar el juego" question is about.
+    closing: Option<ProgramId>,
     filter: Filter,
     /// The list page showing its hidden programs, instead of `filter`.
     hidden_view: Option<Page>,
@@ -526,6 +533,7 @@ impl Pirita {
             pad_ready: None,
             history: Vec::new(),
             origin: ListSection::Library,
+            closing: None,
             filter: Filter::All,
             hidden_view: None,
             query: String::new(),
@@ -1279,6 +1287,7 @@ impl Pirita {
         cx: &mut AppCx<'_>,
     ) {
         match (pick, program, bottle) {
+            (Pick::Close(id), _, _) => self.ask_close(id, cx),
             (Pick::Play(id), _, _) => self.play(&id),
             (Pick::Open(id), _, _) => self.go(Page::Program(id), cx),
             (Pick::Delete(doomed), _, _) => self.ask_delete(doomed),
@@ -2056,6 +2065,10 @@ impl Pirita {
             if let Some(id) = self.current_program() {
                 self.permit_and_play(&id);
             }
+        } else if key == program::close_game_key() {
+            if let Some(id) = self.current_program() {
+                self.ask_close(id, cx);
+            }
         } else if key == program::cancel_start_key() {
             if let Some(id) = self.current_program() {
                 self.ask_watcher(id, crate::run::state::Ask::Close);
@@ -2193,10 +2206,13 @@ impl Pirita {
                 if hidden { copy::SHOW } else { copy::HIDE }.to_owned(),
                 Pick::Hide(id.clone(), section, !hidden),
             );
-            let mut entries = vec![
-                (copy::PLAY.to_owned(), Pick::Play(id.clone())),
-                (copy::OPEN_PAGE.to_owned(), Pick::Open(id.clone())),
-            ];
+            let page = (copy::OPEN_PAGE.to_owned(), Pick::Open(id.clone()));
+            let mut entries = if self.activity.live_of(id).is_some() {
+                let close = copy::CENTRE_CLOSE_GAME.to_owned();
+                vec![page, (close, Pick::Close(id.clone()))]
+            } else {
+                vec![(copy::PLAY.to_owned(), Pick::Play(id.clone())), page]
+            };
             // In the hidden view, showing it again is what one came for.
             if self.filter_on(&self.page) == Filter::Hidden {
                 entries.insert(0, toggle);
@@ -2237,12 +2253,17 @@ impl Pirita {
                     [
                         bottle::program_row_key(index),
                         bottle::program_play_key(index),
+                        bottle::program_close_key(index),
                     ],
                 )
             } else {
                 (
                     "tile",
-                    [library::tile_key(index), library::tile_play_key(index)],
+                    [
+                        library::tile_key(index),
+                        library::tile_play_key(index),
+                        library::tile_close_key(index),
+                    ],
                 )
             };
             keys.contains(&focused).then(|| ui::menu_key(kind, index))
@@ -2263,6 +2284,10 @@ impl Pirita {
     }
 
     fn grid_or_list_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
+        if let Some(id) = library::close_of(key, &self.shown_ids()) {
+            self.ask_close(id, cx);
+            return true;
+        }
         match library::tile_of(key, &self.shown_ids()) {
             Some((id, true)) => {
                 // The same button cancels while the game opens.
@@ -2289,7 +2314,9 @@ impl Pirita {
             return;
         };
         let listed = self.shown_ids();
-        if let Some((id, play)) = bottle::program_of(key, &listed) {
+        if let Some(id) = bottle::close_of(key, &listed) {
+            self.ask_close(id, cx);
+        } else if let Some((id, play)) = bottle::program_of(key, &listed) {
             if play {
                 self.play(&id);
             } else {
@@ -2354,8 +2381,44 @@ impl Pirita {
         }
     }
 
+    /// Asks before closing the game of `id`.
+    fn ask_close(&mut self, id: ProgramId, cx: &mut AppCx<'_>) {
+        // The game may have ended since its button was drawn.
+        if self.activity.live_of(&id).is_none() {
+            return;
+        }
+        self.closing = Some(id);
+        cx.redraw();
+    }
+
+    /// The "Cerrar el juego" question; none once its program is gone.
+    fn close_modal(&self, cx: &ViewCx<'_>) -> Option<View> {
+        let found = self.library.program(self.closing.as_ref()?)?;
+        let title = copy::centre_close_question(&found.program.name);
+        let spec = pieces::Confirm {
+            title: &title,
+            body: None,
+            verb: copy::CENTRE_CLOSE_GAME,
+            busy: false,
+        };
+        Some(pieces::confirm(CLOSE_PREFIX, spec, cx))
+    }
+
     /// Clicks inside a modal; whether `key` was one of its keys.
     fn modal_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
+        if self.closing.is_some() {
+            if key == pieces::confirm_key(CLOSE_PREFIX) {
+                if let Some(id) = self.closing.take() {
+                    self.ask_watcher(id, crate::run::state::Ask::Close);
+                }
+            } else if key == pieces::cancel_key(CLOSE_PREFIX) {
+                self.closing = None;
+            } else {
+                return false;
+            }
+            cx.redraw();
+            return true;
+        }
         if self.cover_dialog.is_some() {
             return self.cover_pressed(key, cx);
         }
@@ -2756,6 +2819,18 @@ impl Pirita {
             self.reload();
         }
         self.activity = activity;
+        self.settle_closing();
+    }
+
+    /// Drops the "Cerrar el juego" question once its game ended or its program
+    /// left the library.
+    fn settle_closing(&mut self) {
+        let gone = self.closing.as_ref().is_some_and(|id| {
+            self.activity.live_of(id).is_none() || self.library.program(id).is_none()
+        });
+        if gone {
+            self.closing = None;
+        }
     }
 
     fn added(&mut self, added: Added, cx: &mut AppCx<'_>) {
@@ -2991,6 +3066,7 @@ impl Pirita {
                         &BottleData {
                             entry,
                             programs: &programs,
+                            activity: &self.activity,
                             empty: self.why_empty(&Scope::Bottle(slug.clone())),
                             can_add: self.data_ready(),
                             install: self.install.as_ref().filter(|i| i.dir == entry.dir),
@@ -3181,6 +3257,7 @@ fn pick_icon(pick: &Pick) -> Option<MenuIcon> {
         Pick::Hide(_, _, hide) => Some(MenuIcon::Semantic(if *hide { "eye-off" } else { "eye" })),
         Pick::More(More::Hide) => Some(MenuIcon::Semantic("eye-off")),
         Pick::More(More::Show) => Some(MenuIcon::Semantic("eye")),
+        Pick::Close(_) => Some(MenuIcon::Semantic("power")),
         _ => None,
     }
 }
@@ -3304,6 +3381,7 @@ impl App for Pirita {
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.ui_event(ev, cx);
         self.settle_hidden();
+        self.settle_closing();
         self.sync_tray();
         self.aim_pad();
     }
@@ -3311,6 +3389,7 @@ impl App for Pirita {
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         self.message_handled(msg, cx);
         self.settle_hidden();
+        self.settle_closing();
         self.sync_tray();
         self.aim_pad();
         cx.redraw();
@@ -3428,6 +3507,9 @@ impl App for Pirita {
         if self.in_console() {
             return None;
         }
+        if self.closing.is_some() {
+            return self.close_modal(cx);
+        }
         if let Some(dialog) = &self.cover_dialog {
             return Some(cover_dialog::modal(cx, dialog, &self.covers));
         }
@@ -3491,6 +3573,10 @@ impl App for Pirita {
     }
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
+        if self.closing.take().is_some() {
+            cx.redraw();
+            return;
+        }
         if self.cover_dialog.is_some() {
             self.cover_close();
             cx.redraw();

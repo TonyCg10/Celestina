@@ -7,6 +7,7 @@ mod io;
 mod library;
 mod listing;
 mod manage;
+mod migration;
 mod native;
 mod sandbox;
 mod script;

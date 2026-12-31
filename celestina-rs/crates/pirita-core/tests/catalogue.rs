@@ -428,3 +428,13 @@ fn two_runners_never_share_an_id() {
     );
     assert_eq!(found[0].source, RunnerSource::Pirita);
 }
+
+#[test]
+fn a_steam_suffix_still_finds_steams_runner() {
+    use pirita_core::catalogue::{find_runner, RunnerSource};
+    let list = [(RunnerId("GE-1".to_owned()), RunnerSource::Steam)];
+    let found =
+        |wanted: &str| find_runner(&list, &RunnerId(wanted.to_owned()), |r| (&r.0, r.1)).is_some();
+    assert!(found("GE-1") && found("GE-1 (Steam)"));
+    assert!(!found("GE-2 (Steam)"));
+}

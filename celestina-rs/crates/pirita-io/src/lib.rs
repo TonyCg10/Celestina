@@ -4,6 +4,7 @@
 //! tray item (`tray`) and the controller lease (`controller`). The gamepad
 //! reader (`pad`) and the watcher's host side (`watch`) are here; glyphs and views are not.
 
+pub mod adding;
 pub mod bottles_override;
 pub mod bottles_sync;
 pub mod child;

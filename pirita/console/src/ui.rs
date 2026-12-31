@@ -3,9 +3,10 @@
 
 use std::time::Duration;
 
-use celestina_app::{controls::ImageHandle, ViewCx};
+use crate::copy;
+use celestina_app::{controls::ImageHandle, Glide, ViewCx};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
-use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
+use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View, FOCUS_WIDTH};
 use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
 use crate::covers::{at_most_twice_native, icon_draw_side, icon_side, Art};
@@ -193,4 +194,29 @@ pub fn cover(key: Key, size: (f32, f32), corner: f32, scale: f32, picture: Optio
         ),
     };
     node
+}
+
+/// "Cerrar el juego" as a round button, where a running game's "Jugar" stood:
+/// the colours and the step of the shared destructive button.
+pub fn close_button(key: Key, side: f32, glyph: f32, cx: &ViewCx<'_>) -> View {
+    let lit = cx.lit(key);
+    let fast = Glide::linear(cx.theme.motion.fast_time());
+    let hover = cx.glide(key, 0, f32::from(u8::from(lit.hovered)), fast);
+    let press = cx.glide(key, 1, f32::from(u8::from(lit.pressed)), fast);
+    let plate = DrawPart {
+        shape: DrawShape::Plate { radius: side / 2.0 },
+        ink: if press > 0.0 {
+            Ink::mixed(Role::DangerHover, Role::DangerPressed, press)
+        } else {
+            Ink::mixed(Role::Danger, Role::DangerHover, hover)
+        },
+    };
+    centred(view::draw(key, vec![plate]))
+        .size(side, side)
+        .radius(side / 2.0)
+        .ring_outside(FOCUS_WIDTH)
+        .label(copy::CENTRE_CLOSE_GAME)
+        .interactive()
+        .focusable()
+        .child(view::icon(Key::named("icon"), "power", glyph).tint(Role::DangerInk))
 }

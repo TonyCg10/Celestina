@@ -133,16 +133,7 @@ fn id(text: &str) -> ProgramId {
 #[test]
 fn bottles_names_count_as_installed() -> Result<(), Box<dyn std::error::Error>> {
     let mut bottle = Bottle::new("Juegos");
-    bottle.dependencies = vec![
-        dep("d3dx9"),
-        dep("vcredist2010"),
-        dep("d3dx11"),
-        dep("arial32"),
-    ];
-    for verb in ["d3dx9", "vcrun2010", "d3dx11_43", "corefonts"] {
-        assert!(deps::is_installed(&bottle, verb), "{verb}");
-    }
-    assert!(!deps::is_installed(&bottle, "vcrun2022"));
+    bottle.dependencies = vec![dep("d3dx9")];
     let verbs = vec![
         Verb {
             name: "vcrun2022".into(),
@@ -506,6 +497,7 @@ fn the_side_list_and_the_pages_say_their_words() {
         bottle::page(
             cx,
             &BottleData {
+                activity: &Default::default(),
                 empty: library::Empty::NoMatch,
                 can_add: true,
                 entry: &juegos,
@@ -1442,88 +1434,6 @@ fn import_without_override_uses_exe_folders() -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
-#[test]
-fn override_over_cap_ignored() -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new("pir24-cap")?;
-    let dir = scratch.0.join("home/.local/share/flatpak/overrides");
-    fs::create_dir_all(&dir)?;
-    let file = dir.join("com.usebottles.bottles");
-    let mut big = b"filesystems=/mnt/games\n".to_vec();
-    big.resize(64 * 1024 + 1, b'#');
-    fs::write(&file, &big)?;
-    assert_eq!(
-        pirita_io::bottles_override::read(&scratch.0.join("home")),
-        None
-    );
-    big.truncate(64 * 1024);
-    fs::write(&file, &big)?;
-    assert!(pirita_io::bottles_override::read(&scratch.0.join("home")).is_some());
-    fs::write(&file, [0xff, 0xfe, b'x'])?;
-    assert_eq!(
-        pirita_io::bottles_override::read(&scratch.0.join("home")),
-        None
-    );
-    fs::remove_file(&file)?;
-    assert_eq!(
-        pirita_io::bottles_override::read(&scratch.0.join("home")),
-        None
-    );
-    Ok(())
-}
-
-#[test]
-fn old_manifest_migrates_once() -> Result<(), Box<dyn std::error::Error>> {
-    let scratch = Scratch::new("pir24-old")?;
-    let dirs = pirita_dirs(&scratch);
-    let home = scratch.0.join("home");
-    let overrides = home.join(".local/share/flatpak/overrides");
-    fs::create_dir_all(&overrides)?;
-    let games = scratch.0.join("shared/games");
-    fs::create_dir_all(&games)?;
-    fs::write(
-        overrides.join("com.usebottles.bottles"),
-        format!("filesystems={};xdg-download\n", games.display()),
-    )?;
-    let slug = BottleSlug::from_name("Old");
-    let dir = dirs.bottles.join("old");
-    fs::create_dir_all(&dir)?;
-    let mut file = BottleFile::new(Bottle::new("Old"));
-    file.programs = vec![program("p", "P", Home::Bottle(slug))];
-    store::save(&dir.join(MANIFEST), &file)?;
-    // An old manifest: no isolation keys at all.
-    let text = fs::read_to_string(dir.join(MANIFEST))?;
-    let old: String = text
-        .lines()
-        .filter(|l| {
-            let t = l.trim_start();
-            !(t.starts_with("isolate") || t.starts_with("network") || t.starts_with("folders"))
-        })
-        .map(|l| format!("{l}\n"))
-        .collect();
-    assert!(!old.contains("isolate"), "{old}");
-    fs::write(dir.join(MANIFEST), &old)?;
-    assert!(store::load(&dir.join(MANIFEST))?.isolation_unset);
-
-    let (first, problems) = Library::load_with_home(&dirs, Some(&home));
-    assert!(problems.is_empty(), "{problems:?}");
-    let base = &first.entries[0].file.bottle.base;
-    assert!(base.isolate && base.network);
-    assert_eq!(base.folders.len(), 1);
-    assert_eq!(base.folders[0].path, games);
-    assert!(first.entries[0].file.bottle.folders_from_bottles);
-    let saved = fs::read(dir.join(MANIFEST))?;
-    let stamp = fs::metadata(dir.join(MANIFEST))?.modified()?;
-    assert!(!store::load(&dir.join(MANIFEST))?.isolation_unset);
-
-    // A different override now must not matter: the file is migrated.
-    fs::remove_file(overrides.join("com.usebottles.bottles"))?;
-    let (second, _) = Library::load_with_home(&dirs, Some(&home));
-    assert_eq!(fs::read(dir.join(MANIFEST))?, saved);
-    assert_eq!(fs::metadata(dir.join(MANIFEST))?.modified()?, stamp);
-    assert_eq!(second.entries[0].file.bottle.base.folders, base.folders);
-    Ok(())
-}
-
 // Isolation block, warning plate and folders dialog.
 
 fn folder(path: &str, writable: bool) -> pirita_core::Folder {
@@ -1666,39 +1576,6 @@ fn isolation_off_shows_warning() {
     file.bottle.base.isolate = false;
     let (_, inherited_off) = program_page_texts(&file, &p.id);
     assert!(inherited_off.contains(&copy::ISOLATE_AGAIN.to_owned()));
-}
-
-#[test]
-fn back_to_isolated_clears_own() {
-    let p = program("el2", "El2", Home::Bottle(BottleSlug::from_name("juegos")));
-    let mut file = bottle_file("Juegos", vec![p.clone()]);
-    file.programs[0].settings.isolate = Setting::Own(false);
-    assert!(apply_edit(&mut file, &p.id, Edit::BackToIsolated));
-    assert_eq!(file.programs[0].settings.isolate, Setting::Inherit);
-
-    // The bottle itself is off: the program must say yes on its own.
-    file.bottle.base.isolate = false;
-    assert!(apply_edit(&mut file, &p.id, Edit::BackToIsolated));
-    assert_eq!(file.programs[0].settings.isolate, Setting::Own(true));
-
-    // Toggling writes an own value; reset gives it back.
-    assert!(apply_edit(
-        &mut file,
-        &p.id,
-        Edit::Toggle(Field::Network, false)
-    ));
-    assert_eq!(file.programs[0].settings.network, Setting::Own(false));
-    assert!(apply_edit(&mut file, &p.id, Edit::Reset(Field::Network)));
-    assert_eq!(file.programs[0].settings.network, Setting::Inherit);
-    assert!(apply_edit(
-        &mut file,
-        &p.id,
-        Edit::Folders(vec![folder("/mnt/a", true)])
-    ));
-    assert_eq!(
-        file.programs[0].settings.folders,
-        vec![folder("/mnt/a", true)]
-    );
 }
 
 #[test]
@@ -1862,6 +1739,7 @@ fn bottle_folders_say_from_bottles() {
         bottle::page(
             cx,
             &BottleData {
+                activity: &Default::default(),
                 empty: library::Empty::NoMatch,
                 can_add: true,
                 entry: &juegos,
@@ -2033,6 +1911,7 @@ fn bottle_page_view(tools_ready: bool, installing: bool) -> View {
         bottle::page(
             cx,
             &BottleData {
+                activity: &Default::default(),
                 empty: library::Empty::NoMatch,
                 can_add: true,
                 entry: &juegos,
@@ -3198,6 +3077,7 @@ fn program_rows_show_a_48_px_icon() {
         bottle::page(
             cx,
             &BottleData {
+                activity: &Default::default(),
                 empty: library::Empty::NoMatch,
                 can_add: true,
                 entry: &juegos,
@@ -3463,6 +3343,7 @@ fn the_bottle_page_lists_every_program() {
         bottle::page(
             cx,
             &BottleData {
+                activity: &Default::default(),
                 empty: library::Empty::NoMatch,
                 can_add: true,
                 entry: &juegos,
@@ -3662,16 +3543,6 @@ fn a_held_folder_is_not_claimed_twice() {
     assert!(jobs.claim(&folders).is_none());
     drop(first);
     assert!(!jobs.holds(&folders[0]));
-}
-
-#[test]
-fn a_steam_suffix_still_finds_steams_runner() {
-    use pirita_core::catalogue::{find_runner, RunnerSource};
-    let list = [(RunnerId("GE-1".to_owned()), RunnerSource::Steam)];
-    let found =
-        |wanted: &str| find_runner(&list, &RunnerId(wanted.to_owned()), |r| (&r.0, r.1)).is_some();
-    assert!(found("GE-1") && found("GE-1 (Steam)"));
-    assert!(!found("GE-2 (Steam)"));
 }
 
 #[test]
@@ -4231,6 +4102,7 @@ fn art_row_window(covers: &Covers) -> Result<View, Box<dyn std::error::Error>> {
             bottle::page(
                 cx,
                 &BottleData {
+                    activity: &Default::default(),
                     empty: library::Empty::NoMatch,
                     can_add: true,
                     entry: &juegos,
@@ -4829,4 +4701,116 @@ fn every_empty_list_fits() {
         let build = |theme: &Theme, size| fit_view(&window, theme, size);
         assert_eq!(check_fit(&build, min_size()), vec![], "console, pad {pad}");
     }
+}
+
+/// The environment's page or the grid with its first program in `state`.
+fn with_live(page: Page, state: Live) -> (super::Pirita, ProgramId) {
+    let mut window = fit_page_window(page);
+    window.loaded = true;
+    let shown = window.shown_ids();
+    let id = match window.page.clone() {
+        Page::Program(id) => id,
+        _ => shown[0].clone(),
+    };
+    window.activity = Activity::new(BTreeMap::new(), BTreeMap::from([(id.clone(), state)]));
+    (window, id)
+}
+
+#[test]
+fn a_game_that_is_up_offers_to_close_it() {
+    for state in [Live::Running, Live::Paused, Live::Starting] {
+        let closes = state != Live::Starting;
+        let id_of_fit = fit_library().programs()[0].program.id.clone();
+        let (window, _) = with_live(Page::Program(id_of_fit), state);
+        let said = all_texts(&fit_view(&window, &Theme::dark(), (1280.0, 900.0)));
+        let says = |words: &str| said.iter().any(|t| t == words);
+        assert_eq!(says(copy::CENTRE_CLOSE_GAME), closes, "{state:?}");
+        assert_eq!(says(copy::CANCEL), !closes, "one way to stop, {state:?}");
+        for page in [Page::Bottle(BottleSlug::from_name("Juegos")), Page::Library] {
+            let (window, id) = with_live(page.clone(), state);
+            let (area, play) = match page {
+                Page::Library => (super::ui::menu_key("tile", 0), library::tile_play_key(0)),
+                _ => (
+                    super::ui::menu_key("program", 0),
+                    bottle::program_play_key(0),
+                ),
+            };
+            let entries = window.context_entries(area);
+            assert!(
+                matches!(&entries[1], (words, super::Pick::Close(of))
+                    if words == copy::CENTRE_CLOSE_GAME && *of == id),
+                "{state:?}"
+            );
+            assert!(!entries.iter().any(|e| matches!(e.1, super::Pick::Play(_))));
+            if page != Page::Library {
+                let view = fit_view(&window, &Theme::dark(), (1280.0, 900.0));
+                let words = if closes {
+                    copy::CENTRE_CLOSE_GAME
+                } else {
+                    copy::PLAY
+                };
+                let key = if closes {
+                    bottle::program_close_key(0)
+                } else {
+                    play
+                };
+                assert_eq!(label_in(&view, key).as_deref(), Some(words), "{state:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn closing_asks_first_and_a_game_that_ends_takes_the_question_along() {
+    use celestina_app::controls::testing::fit::check_fit;
+    let (mut window, id) = with_live(Page::Library, Live::Running);
+    window.closing = Some(id.clone());
+    let name = window.library.program(&id).map(|p| p.program.name.clone());
+    let name = name.unwrap_or_default();
+    let view = fit_dialog_view(&window, &Theme::dark(), (1280.0, 800.0));
+    let said = all_texts(&view).join("|");
+    assert!(said.contains(&copy::centre_close_question(&name)), "{said}");
+    assert!(said.contains(copy::CENTRE_CLOSE_GAME), "{said}");
+
+    // A name as long as a name gets.
+    for program in &mut window.library.entries[0].file.programs {
+        program.name = "Un juego con un nombre muy largo que no termina nunca".to_owned();
+    }
+    let build = |theme: &Theme, size| fit_dialog_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+
+    // Still up: the question stays.
+    window.take_activity(Activity::new(
+        BTreeMap::new(),
+        BTreeMap::from([(id.clone(), Live::Paused)]),
+    ));
+    assert_eq!(window.closing, Some(id));
+    window.take_activity(Activity::default());
+    assert_eq!(window.closing, None);
+}
+
+#[test]
+fn a_close_button_never_reads_as_play() {
+    let shown = [id("a"), id("b")];
+    for index in 0..shown.len() {
+        let (tile, row) = (
+            library::tile_close_key(index),
+            bottle::program_close_key(index),
+        );
+        assert_eq!(library::tile_of(tile, &shown), None);
+        assert_eq!(bottle::program_of(row, &shown), None);
+        assert_eq!(library::close_of(tile, &shown).as_ref(), shown.get(index));
+        assert_eq!(bottle::close_of(row, &shown).as_ref(), shown.get(index));
+    }
+}
+
+#[test]
+fn a_program_that_left_takes_the_question_along() {
+    let (mut window, id) = with_live(Page::Library, Live::Running);
+    window.closing = Some(id);
+    window.settle_closing();
+    assert!(window.closing.is_some());
+    window.library = Library { entries: vec![] };
+    window.settle_closing();
+    assert_eq!(window.closing, None);
 }

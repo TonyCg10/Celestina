@@ -42,7 +42,7 @@ impl Drop for Scratch {
     }
 }
 
-fn pirita_dirs(scratch: &Scratch) -> Dirs {
+pub(crate) fn pirita_dirs(scratch: &Scratch) -> Dirs {
     Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"))
 }
 

@@ -3,9 +3,9 @@
 use std::path::PathBuf;
 
 use pirita_core::{
-    apply_bottle_edit, apply_edit, Activity, Bottle, BottleEdit, BottleFile, ControllerMode, Edit,
-    Field, Home, ListSection, Listing, Live, Program, ProgramId, RunnerId, Setting, Sync, Table,
-    Version, PROGRAM_NAME_MAX,
+    apply_bottle_edit, apply_edit, Activity, Bottle, BottleEdit, BottleFile, BottleSlug,
+    ControllerMode, Edit, Field, Home, ListSection, Listing, Live, Program, ProgramId, RunnerId,
+    Setting, Sync, Table, Version, PROGRAM_NAME_MAX,
 };
 
 fn program(id: &str, name: &str, home: Home) -> Program {
@@ -33,6 +33,13 @@ fn bottle_file(name: &str, programs: Vec<Program>) -> BottleFile {
     let mut file = BottleFile::new(bottle);
     file.programs = programs;
     file
+}
+
+fn folder(path: &str, writable: bool) -> pirita_core::Folder {
+    pirita_core::Folder {
+        path: PathBuf::from(path),
+        writable,
+    }
 }
 
 #[test]
@@ -140,5 +147,38 @@ fn a_program_hides_in_one_section_and_stays_in_the_others() {
     assert_eq!(
         Activity::default().all_hidden(std::iter::empty(), ListSection::Own),
         None
+    );
+}
+
+#[test]
+fn back_to_isolated_clears_own() {
+    let p = program("el2", "El2", Home::Bottle(BottleSlug::from_name("juegos")));
+    let mut file = bottle_file("Juegos", vec![p.clone()]);
+    file.programs[0].settings.isolate = Setting::Own(false);
+    assert!(apply_edit(&mut file, &p.id, Edit::BackToIsolated));
+    assert_eq!(file.programs[0].settings.isolate, Setting::Inherit);
+
+    // The bottle itself is off: the program must say yes on its own.
+    file.bottle.base.isolate = false;
+    assert!(apply_edit(&mut file, &p.id, Edit::BackToIsolated));
+    assert_eq!(file.programs[0].settings.isolate, Setting::Own(true));
+
+    // Toggling writes an own value; reset gives it back.
+    assert!(apply_edit(
+        &mut file,
+        &p.id,
+        Edit::Toggle(Field::Network, false)
+    ));
+    assert_eq!(file.programs[0].settings.network, Setting::Own(false));
+    assert!(apply_edit(&mut file, &p.id, Edit::Reset(Field::Network)));
+    assert_eq!(file.programs[0].settings.network, Setting::Inherit);
+    assert!(apply_edit(
+        &mut file,
+        &p.id,
+        Edit::Folders(vec![folder("/mnt/a", true)])
+    ));
+    assert_eq!(
+        file.programs[0].settings.folders,
+        vec![folder("/mnt/a", true)]
     );
 }

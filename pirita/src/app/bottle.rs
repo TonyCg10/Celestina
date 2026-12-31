@@ -17,7 +17,7 @@ use celestina_app::{
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
 use celestina_ui::{view, Key, ShadeAxis, View};
-use pirita_core::{BaseSettings, Home, ListSection, Program, ProgramId, ProgramSettings};
+use pirita_core::{Activity, BaseSettings, Home, ListSection, Program, ProgramId, ProgramSettings};
 use pirita_io::library::{Entry, ProgramRef};
 use pirita_io::prefix_tool::Tool;
 use taffy::{Dimension, JustifyContent, LengthPercentageAuto, Position};
@@ -26,6 +26,7 @@ use super::{
     covers::Covers,
     deps::verb_of_bottles_name,
     program::{self, bottle_summary, Control, Downgrade, RowId, Section, SettingRow},
+    state::closable,
     ui,
 };
 use crate::copy;
@@ -116,6 +117,18 @@ pub fn cancel_install_key() -> Key {
     Key::named("pirita-bottle-cancel-install")
 }
 
+/// The row's "Cerrar el juego": its own key, so a press that arrives after the
+/// game ended can never read as "Jugar".
+pub fn program_close_key(index: usize) -> Key {
+    Key::indexed("pirita-bottle-close", index as u64)
+}
+
+/// The program whose close button `key` is.
+pub fn close_of(key: Key, listed: &[pirita_core::ProgramId]) -> Option<pirita_core::ProgramId> {
+    let at = (0..listed.len()).find(|index| program_close_key(*index) == key)?;
+    listed.get(at).cloned()
+}
+
 /// What a click on `key` asks of the programs list: the program and whether it was Jugar.
 pub fn program_of(
     key: Key,
@@ -187,7 +200,13 @@ pub fn installed_titles(entry: &Entry) -> Vec<String> {
 
 /// A program's row: its own icon, and its cover, when it has one, blurred
 /// behind the whole row.
-fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: &Covers) -> View {
+fn program_row(
+    cx: &ViewCx<'_>,
+    index: usize,
+    program: &ProgramRef<'_>,
+    activity: &Activity,
+    covers: &Covers,
+) -> View {
     let key = program_row_key(index);
     let play = program_play_key(index);
     let mut children = row_art(cx, key, play, index, program.program, covers);
@@ -211,14 +230,23 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
             &bottle_summary(program.program),
             cx,
         ),
-        tool_button(
-            play,
-            "media-play-fill",
-            Label::new(copy::PLAY),
-            true,
-            true,
-            cx,
-        )
+        if closable(activity, &program.program.id) {
+            ui::close_button(
+                program_close_key(index),
+                cx.theme.control.capsule_height,
+                icon::SM,
+                cx,
+            )
+        } else {
+            tool_button(
+                play,
+                "media-play-fill",
+                Label::new(copy::PLAY),
+                true,
+                true,
+                cx,
+            )
+        }
         .shrink(0.0),
     ]);
     let mut node = row(key, children, RowState::Control, cx)
@@ -505,6 +533,8 @@ fn blank_program() -> Program {
 pub struct BottleData<'a> {
     pub entry: &'a Entry,
     pub programs: &'a [ProgramRef<'a>],
+    /// Which of them are up.
+    pub activity: &'a Activity,
     /// What the programs card says when `programs` is empty.
     pub empty: super::library::Empty,
     pub can_add: bool,
@@ -531,7 +561,7 @@ pub fn page(cx: &ViewCx<'_>, data: &BottleData<'_>) -> View {
         .iter()
         .enumerate()
         .map(|(index, program)| {
-            let row = program_row(cx, index, program, data.covers);
+            let row = program_row(cx, index, program, data.activity, data.covers);
             ui::context(ui::menu_key("program", index), row)
         })
         .collect();

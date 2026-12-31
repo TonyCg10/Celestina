@@ -189,3 +189,18 @@ fn scripts_are_inherited_owned_or_removed() {
     own.reset(Field::PreScript);
     assert_eq!(resolve(&base, &own).pre_script, base.pre_script);
 }
+
+#[test]
+fn bottles_names_count_as_installed() {
+    let mut bottle = pirita_core::Bottle::new("Juegos");
+    bottle.dependencies = ["d3dx9", "vcredist2010", "d3dx11", "arial32"]
+        .map(|name| pirita_core::Dependency {
+            name: name.to_owned(),
+            source: pirita_core::DependencySource::Bottles,
+        })
+        .into();
+    for verb in ["d3dx9", "vcrun2010", "d3dx11_43", "corefonts"] {
+        assert!(pirita_core::bottle::is_installed(&bottle, verb), "{verb}");
+    }
+    assert!(!pirita_core::bottle::is_installed(&bottle, "vcrun2022"));
+}

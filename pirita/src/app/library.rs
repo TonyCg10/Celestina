@@ -18,6 +18,7 @@ use taffy::{FlexWrap, LengthPercentage};
 use super::{
     covers::Covers,
     nav::Page,
+    state::closable,
     state::{card_state, Activity, Badge},
     ui,
 };
@@ -156,6 +157,17 @@ pub fn tile_key(index: usize) -> Key {
 
 pub fn tile_play_key(index: usize) -> Key {
     Key::indexed("pirita-tile-play", index as u64)
+}
+
+/// The tile's "Cerrar el juego", a key apart from "Jugar"'s.
+pub fn tile_close_key(index: usize) -> Key {
+    Key::indexed("pirita-tile-close", index as u64)
+}
+
+/// The program whose tile's close button `key` is.
+pub fn close_of(key: Key, shown: &[ProgramId]) -> Option<ProgramId> {
+    let at = (0..shown.len()).find(|index| tile_close_key(*index) == key)?;
+    shown.get(at).cloned()
 }
 
 pub fn grid_key() -> Key {
@@ -312,6 +324,7 @@ fn tile(
         cover = cover.child(badge(index, state, cx));
     }
     let starting = card.badge == Some(Badge::Starting);
+    let running = closable(activity, &program.program.id);
     if starting {
         cover = cover.child(
             view::col(Key::indexed("pirita-tile-opening", index as u64))
@@ -323,7 +336,19 @@ fn tile(
         );
     }
     // While it opens the button stays, turning, and cancels.
-    if starting || lit.hovered || lit.focused || play.hovered || play.focused {
+    let close = cx.lit(tile_close_key(index));
+    let shown = starting
+        || [lit, play, close]
+            .iter()
+            .any(|state| state.hovered || state.focused);
+    if shown && running {
+        cover = cover.child(
+            ui::close_button(tile_close_key(index), PLAY_SIZE, icon::SM, cx).absolute(
+                (cover_size.0 - PLAY_SIZE) / 2.0,
+                (cover_size.1 - PLAY_SIZE) / 2.0,
+            ),
+        );
+    } else if shown {
         let mut button = ui::centred(
             view::col(tile_play_key(index))
                 .size(PLAY_SIZE, PLAY_SIZE)

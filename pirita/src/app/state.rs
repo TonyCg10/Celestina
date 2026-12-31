@@ -36,6 +36,12 @@ pub struct Card {
     pub subtitle: String,
 }
 
+/// Whether "Cerrar el juego" stands where "Jugar" did: the game is up. One
+/// still opening keeps its cancel.
+pub fn closable(activity: &Activity, id: &ProgramId) -> bool {
+    matches!(activity.live_of(id), Some(Live::Running | Live::Paused))
+}
+
 /// The badge and subtitle of `id` from the ledger's totals and the scan.
 pub fn card_state(activity: &Activity, id: &ProgramId, now: u64) -> Card {
     let totals = activity.totals_of(id);

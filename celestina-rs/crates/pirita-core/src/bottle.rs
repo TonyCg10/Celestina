@@ -57,3 +57,28 @@ impl Bottle {
         }
     }
 }
+
+/// The verb a name Bottles recorded stands for; a name that is already a verb is its own.
+pub fn verb_of_bottles_name(name: &str) -> &str {
+    match name {
+        "vcredist2005" => "vcrun2005",
+        "vcredist2008" => "vcrun2008",
+        "vcredist2010" => "vcrun2010",
+        "vcredist2012" => "vcrun2012",
+        "vcredist2013" => "vcrun2013",
+        "vcredist2015" => "vcrun2015",
+        "vcredist2019" => "vcrun2019",
+        "vcredist2022" => "vcrun2022",
+        "d3dx11" => "d3dx11_43",
+        "arial32" => "corefonts",
+        other => other,
+    }
+}
+
+/// Whether `bottle` has `verb`, under its own name or a Bottles one mapped to it.
+pub fn is_installed(bottle: &Bottle, verb: &str) -> bool {
+    bottle
+        .dependencies
+        .iter()
+        .any(|dependency| verb_of_bottles_name(&dependency.name) == verb)
+}

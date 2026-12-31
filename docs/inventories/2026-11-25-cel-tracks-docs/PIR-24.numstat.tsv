@@ -1,0 +1,53 @@
+# PIR-24 exact change inventory
+
+Base revision	931aa824af308d0e51323b2ad9f674f200748a35
+Pathspec	celestina-rs/crates/pirita-core/src/bottle.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/catalogue.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/edit.rs
+Pathspec	celestina-rs/crates/pirita-core/tests/settings.rs
+Pathspec	celestina-rs/crates/pirita-io/src/adding.rs
+Pathspec	celestina-rs/crates/pirita-io/src/lib.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/library.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/main.rs
+Pathspec	celestina-rs/crates/pirita-io/tests/it/migration.rs
+Pathspec	docs/evidence/2026-12-31-pir-24.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/PIR-24.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	pirita/VALIDATION.md
+Pathspec	pirita/console/src/ui.rs
+Pathspec	pirita/src/app/add.rs
+Pathspec	pirita/src/app/bottle.rs
+Pathspec	pirita/src/app/deps.rs
+Pathspec	pirita/src/app/library.rs
+Pathspec	pirita/src/app/mod.rs
+Pathspec	pirita/src/app/program.rs
+Pathspec	pirita/src/app/state.rs
+Pathspec	pirita/src/app/tests.rs
+Pathspec	pirita/src/app/ui.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+25	0	77adcc9db78e861372b8aa663d1df3c90f221e44ff750d2707acad2b69778345	celestina-rs/crates/pirita-core/src/bottle.rs
+10	0	d62e589599c5e69e7a58666f45f4d5d5957982858f0e11ff201643a4dbbd2a60	celestina-rs/crates/pirita-core/tests/catalogue.rs
+43	3	fcd2ba4ef0deca222c42d910c46f9e3b8e6c260501826677f6dba7033f67381a	celestina-rs/crates/pirita-core/tests/edit.rs
+15	0	a7ca37724bf17186cbca1318b5b59b2e1114ade19a5d8e87312aa3a9cfe72e15	celestina-rs/crates/pirita-core/tests/settings.rs
+118	0	13e4c27f21d628aa0d013e790695b2169f58763be65f4e277558feec19343463	celestina-rs/crates/pirita-io/src/adding.rs
+1	0	137683243db533de5168fbcdf8ce81960ece30859053e02566597a8805ecf7c2	celestina-rs/crates/pirita-io/src/lib.rs
+1	1	7ad03c0df386c7b200c4d231d23607bf1fca6ea67bc4c7be80b8af4210090caf	celestina-rs/crates/pirita-io/tests/it/library.rs
+1	0	c7d9d1a2ff6c3bf9d2f9024542f4798fcfc7e96711f7f1078121158a14f7fc5e	celestina-rs/crates/pirita-io/tests/it/main.rs
+92	0	b27e3e385623b976ca01b677f66e7b1c5372c2a19d245fd3c395e7de923b1799	celestina-rs/crates/pirita-io/tests/it/migration.rs
+45	0	97ffd1d702cd3b56db6827d48e2abe09376c73805bdf9c8dcb1c58a145ba3d09	docs/evidence/2026-12-31-pir-24.md
+53	0	self	docs/inventories/2026-11-25-cel-tracks-docs/PIR-24.numstat.tsv
+1	0	19fe6bd2474d0aed3873b0fb5192dc953e94535a6da540c8520c94217ccad8b3	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	1f4ac57d929d22ebf172e46bc66caf4bb042322983540e73900ccb6e1a70e347	pirita/VALIDATION.md
+28	2	d90a1cb6b785665bcaa3cb3e84b478996a420b877be9575288b095cbddb2edbb	pirita/console/src/ui.rs
+8	119	3f94e34a2ed56f5397de96a344e2731334661d26857d5c8d6ca674a21528ed1b	pirita/src/app/add.rs
+41	11	8e9b6266e8a94ab24ece298e45f2d780c466a17dfd8430dd38ce80fed4ba533c	pirita/src/app/bottle.rs
+1	25	7515fb85c541793c729841d11133bc1d58b7c028a59fed3972cd7f1ae54c3f35	pirita/src/app/deps.rs
+26	1	095a4fca38e861b93293dce78bb02e23f9c8a414dbf4f6fb142c77568202d1bc	pirita/src/app/library.rs
+92	6	014e8ec04f3d3679a52fb470e0113062d318a7127b9e12d938c6b07903f2e9cf	pirita/src/app/mod.rs
+16	1	47f36886053bf6eaa815ebf35b8e06071f3aa0a1ec4e1373122b7d4ba4d22d81	pirita/src/app/program.rs
+6	0	6a18e706c18e546006a0c572eb1994c0b3d6ed85ba6fdca5ca4149be0754a2a1	pirita/src/app/state.rs
+119	135	7160b1aa1664d007abbf44183ae4d6d354af19998df603eec7374700c001e0ed	pirita/src/app/tests.rs
+1	1	077e6938481de845208f54efd9c46fc8f4536b086e2f7b0076c29c572ec10e03	pirita/src/app/ui.rs
