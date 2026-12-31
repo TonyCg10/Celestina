@@ -12,7 +12,9 @@ use berilo_engine::{
     Request, RequestId, SecureDns, ViewId, WebRtcPolicy,
 };
 
-use super::{click_at, next_request, serve, serve_redirect, title, Harness, FRAME_PHISH};
+use super::{
+    accept_each, click_at, next_request, serve, serve_redirect, title, Harness, FRAME_PHISH,
+};
 
 const WAIT: Duration = Duration::from_secs(8);
 
@@ -101,7 +103,7 @@ fn under(
 }
 
 /// A server that keeps the first line of every request and answers `html`.
-fn listen(html: &'static str) -> Result<(u16, Seen), String> {
+pub(super) fn listen(html: &'static str) -> Result<(u16, Seen), String> {
     listen_on(0, html)
 }
 
@@ -110,20 +112,18 @@ fn listen_on(port: u16, html: &'static str) -> Result<(u16, Seen), String> {
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let lines = Arc::clone(&seen);
-    std::thread::spawn(move || {
-        for mut stream in listener.incoming().flatten() {
-            let mut request = [0u8; 4096];
-            let n = stream.read(&mut request).unwrap_or(0);
-            let text = String::from_utf8_lossy(&request[..n]).into_owned();
-            if let (Some(line), Ok(mut seen)) = (text.lines().next(), lines.lock()) {
-                seen.push(line.to_owned());
-            }
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-                html.len()
-            );
-            let _ = stream.write_all(reply.as_bytes());
+    accept_each(listener, move |mut stream| {
+        let mut request = [0u8; 4096];
+        let n = stream.read(&mut request).unwrap_or(0);
+        let text = String::from_utf8_lossy(&request[..n]).into_owned();
+        if let (Some(line), Ok(mut seen)) = (text.lines().next(), lines.lock()) {
+            seen.push(line.to_owned());
         }
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            html.len()
+        );
+        let _ = stream.write_all(reply.as_bytes());
     });
     Ok((port, seen))
 }

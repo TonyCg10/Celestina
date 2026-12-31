@@ -35,8 +35,12 @@ mod icons;
 mod permissions;
 #[path = "cef_harness_cases/policy.rs"]
 mod policy;
+#[path = "cef_harness_cases/servers.rs"]
+mod servers;
 #[path = "cef_harness_cases/site_data.rs"]
 mod site_data;
+
+use servers::accept_each;
 
 const SIZE: ViewSize = ViewSize {
     width: 320,
@@ -420,17 +424,14 @@ fn pump_survives_idle_then_load(h: &mut Harness) -> Result<(), String> {
 fn serve(html: &'static str) -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request);
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-                html.len()
-            );
-            let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
-        }
+    accept_each(listener, move |mut stream| {
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request);
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            html.len()
+        );
+        let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
     });
     Ok(port)
 }
@@ -440,17 +441,14 @@ fn serve(html: &'static str) -> Result<u16, String> {
 fn serve_raw(head: &'static str, body: &'static str) -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request);
-            let reply = format!(
-                "HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
-        }
+    accept_each(listener, move |mut stream| {
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request);
+        let reply = format!(
+            "HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
     });
     Ok(port)
 }
@@ -2374,16 +2372,13 @@ fn external_protocol_from_frame_refused(h: &mut Harness) -> Result<(), String> {
 fn serve_redirect(location: String) -> Result<u16, String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut request = [0u8; 2048];
-            let _ = stream.read(&mut request);
-            let reply = format!(
-                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-            let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
-        }
+    accept_each(listener, move |mut stream| {
+        let mut request = [0u8; 2048];
+        let _ = stream.read(&mut request);
+        let reply = format!(
+            "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let _ = std::io::Write::write_all(&mut stream, reply.as_bytes());
     });
     Ok(port)
 }
@@ -2778,6 +2773,11 @@ fn main() -> ExitCode {
         (
             "clearing_at_exit_follows_the_policy",
             site_data::clearing_at_exit_follows_the_policy,
+        ),
+        // Last: its servers stay listening, and `no_remote_debugging` counts them.
+        (
+            "an_idle_connection_blocks_no_test_server",
+            servers::an_idle_connection_blocks_no_test_server,
         ),
     ];
     if cases.iter().any(|(name, _)| wanted(name)) {

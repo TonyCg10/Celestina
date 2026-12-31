@@ -1,0 +1,21 @@
+# BER-23 exact change inventory
+
+Base revision	8ce53fbe92b13400b8ce57912cb8bda70133243d
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/icons.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/policy.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/servers.rs
+Pathspec	docs/evidence/2026-12-31-ber-23.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-23.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+32	32	90a70284406c315024010a565b17c54f5517ea302fc6fe897c120d9f47842f3a	berilo/engine/tests/cef_harness.rs
+46	46	99c530587c11539c202151f1e1038a1e711d5d10d15085676cc9b05d772d3217	berilo/engine/tests/cef_harness_cases/icons.rs
+15	15	f500b577655cb368ae0d771d6f34b1cd5096a7a904085b79b6860f2c69f9cb8b	berilo/engine/tests/cef_harness_cases/policy.rs
+53	0	ce4f3191aa754a2984e866bcf5212de915a7c1d5d8f8e927f20947d6e65f0452	berilo/engine/tests/cef_harness_cases/servers.rs
+44	0	b676db89831d48c02d45ccc30395b3a5d0343f0a6b672db637fee9a1a2b2232a	docs/evidence/2026-12-31-ber-23.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-23.numstat.tsv
+1	0	bcff7a8bdb4e37d1abd3a8d09475c7a687115d9a44ed83b6ee84b08a2f540bb0	docs/plans/active/2026-11-25-cel-tracks-docs.md

@@ -9,7 +9,7 @@ use std::{
 
 use berilo_engine::{EngineEvent, FetchId};
 
-use super::{title, Harness};
+use super::{accept_each, title, Harness};
 
 /// An opaque red 2 × 2 PNG.
 const PNG: &[u8] = &[
@@ -26,56 +26,56 @@ type Seen = Arc<Mutex<Vec<String>>>;
 /// `/icon.png` is an icon that also sets one, `/big` is the icon padded past
 /// the cap, `/hop` redirects to `/icon.png` and `/away` to `elsewhere`. It
 /// keeps every request's head.
-fn serve_icons(elsewhere: String) -> Result<(u16, Seen), String> {
+pub(super) fn serve_icons(elsewhere: String) -> Result<(u16, Seen), String> {
     let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let seen = Seen::default();
     let kept = Arc::clone(&seen);
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let mut stream = stream;
-            let mut buffer = [0u8; 4096];
-            let n = stream.read(&mut buffer).unwrap_or(0);
-            let head = String::from_utf8_lossy(&buffer[..n]).into_owned();
-            let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
-            if let Ok(mut kept) = kept.lock() {
-                kept.push(head);
-            }
-            let cookie = "Set-Cookie: seen=1; Path=/; Max-Age=600\r\n";
-            let (status, extra, body) = match path.as_str() {
-                "/page" => (
-                    "200 OK",
-                    format!("Content-Type: text/html\r\n{cookie}"),
-                    b"<title>page:set</title>".to_vec(),
-                ),
-                "/hop" => (
-                    "302 Found",
-                    "Location: /icon.png\r\n".to_owned(),
-                    Vec::new(),
-                ),
-                "/away" => (
-                    "302 Found",
-                    format!("Location: {elsewhere}\r\n"),
-                    Vec::new(),
-                ),
-                "/big" => {
-                    let mut body = PNG.to_vec();
-                    body.resize(64 * 1024 + 1, 0);
-                    ("200 OK", "Content-Type: image/png\r\n".to_owned(), body)
-                }
-                _ => (
-                    "200 OK",
-                    format!("Content-Type: image/png\r\n{cookie}"),
-                    PNG.to_vec(),
-                ),
-            };
-            let reply = format!(
-                "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(reply.as_bytes());
-            let _ = stream.write_all(&body);
+    accept_each(listener, move |mut stream| {
+        let mut buffer = [0u8; 4096];
+        let n = stream.read(&mut buffer).unwrap_or(0);
+        if n == 0 {
+            return;
         }
+        let head = String::from_utf8_lossy(&buffer[..n]).into_owned();
+        let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+        if let Ok(mut kept) = kept.lock() {
+            kept.push(head);
+        }
+        let cookie = "Set-Cookie: seen=1; Path=/; Max-Age=600\r\n";
+        let (status, extra, body) = match path.as_str() {
+            "/page" => (
+                "200 OK",
+                format!("Content-Type: text/html\r\n{cookie}"),
+                b"<title>page:set</title>".to_vec(),
+            ),
+            "/hop" => (
+                "302 Found",
+                "Location: /icon.png\r\n".to_owned(),
+                Vec::new(),
+            ),
+            "/away" => (
+                "302 Found",
+                format!("Location: {elsewhere}\r\n"),
+                Vec::new(),
+            ),
+            "/big" => {
+                let mut body = PNG.to_vec();
+                body.resize(64 * 1024 + 1, 0);
+                ("200 OK", "Content-Type: image/png\r\n".to_owned(), body)
+            }
+            _ => (
+                "200 OK",
+                format!("Content-Type: image/png\r\n{cookie}"),
+                PNG.to_vec(),
+            ),
+        };
+        let reply = format!(
+            "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let _ = stream.write_all(reply.as_bytes());
+        let _ = stream.write_all(&body);
     });
     Ok((port, seen))
 }
