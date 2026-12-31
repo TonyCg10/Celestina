@@ -1153,6 +1153,8 @@ mod tests {
     fn the_worker_sets_the_idle_hint_at_the_first_step_and_clears_it_on_every_way_out() {
         let rig = Rig::start(Ok(Fake::default()));
         assert_eq!(rig.handle.set_enabled(true), Ok(()));
+        // A signal said before the arming is discarded: nothing could send it.
+        rig.wait("arming", |rig| !rig.fake.state().live.is_empty());
         rig.fake.say(Signal::Idled(Step::ScreenOff));
         rig.wait("the hint", |rig| rig.hints() == [false, true]);
         rig.fake.say(Signal::Resumed(Step::ScreenOff));
@@ -1176,10 +1178,16 @@ mod tests {
     #[test]
     fn a_worker_with_no_idle_period_only_clears_what_a_dead_shell_left() {
         let rig = Rig::start(Ok(Fake::default()));
-        assert_eq!(rig.handle.set_enabled(true), Ok(()));
+        // Caffeine goes first: commands are taken in order, so the arming proves
+        // the worker has both before the signal exists.
         assert_eq!(rig.handle.set_caffeine(true), Ok(()));
+        assert_eq!(rig.handle.set_enabled(true), Ok(()));
+        rig.wait("arming", |rig| !rig.fake.state().live.is_empty());
         rig.fake.say(Signal::Idled(Step::ScreenOff));
-        thread::sleep(Duration::from_millis(60));
+        // Taken by a poll, so handled before the shutdown below is read.
+        rig.wait("the signal taken", |rig| {
+            rig.fake.state().incoming.is_empty()
+        });
         let hints = Arc::clone(&rig.hints);
         rig.finish();
         assert_eq!(

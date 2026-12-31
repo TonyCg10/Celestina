@@ -1,0 +1,19 @@
+# TEST-FLAKE-1 exact change inventory
+
+Base revision	ab454bf28c8e7a3eb02b674de5b034294336a569
+Pathspec	celestina/src/energy/idle.rs
+Pathspec	docs/evidence/2026-12-31-test-flake-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/TEST-FLAKE-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	pirita/console/src/covers.rs
+Pathspec	pirita/src/app/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+10	2	6f2380b0610df6681c3bd8b9f712acf77294ed3bcfd936beb3fd61ccb9a16e34	celestina/src/energy/idle.rs
+48	0	48e2ce11e79326885edae54552e8353098aca43904fca08120ec39f7874c6e54	docs/evidence/2026-12-31-test-flake-1.md
+19	0	self	docs/inventories/2026-11-25-cel-tracks-docs/TEST-FLAKE-1.numstat.tsv
+1	0	e0a53ad445bf6454582316997b6db3415d094ede8f3bb45101259a54d6b32de2	docs/plans/active/2026-11-25-cel-tracks-docs.md
+23	8	9273693cc991ced7df4e4793c047ca38661a142c630706e428298ba9f9bde3f1	pirita/console/src/covers.rs
+10	6	6d4fae20183b867680b01c62fa4b2dfc466d1fb22df39f362c95f3f9cf38e9ab	pirita/src/app/tests.rs

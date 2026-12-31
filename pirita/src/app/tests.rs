@@ -3819,10 +3819,15 @@ fn decoding_covers() -> Covers {
     ))
 }
 
-/// Takes pictures until the loader has nothing left to decode.
-fn settle_covers(covers: &Covers) -> Result<(), Box<dyn std::error::Error>> {
+/// Takes pictures until the loader has nothing left to decode. Each turn draws
+/// first, as a frame does: a slot nobody asks for is dropped after a few.
+fn settle_covers(
+    covers: &Covers,
+    draw: impl Fn() -> View,
+) -> Result<(), Box<dyn std::error::Error>> {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
     loop {
+        let _ = draw();
         covers.images_with(
             |_, size| {
                 Some(celestina_app::controls::ImageHandle {
@@ -3884,8 +3889,7 @@ fn art_row_window(covers: &Covers) -> Result<View, Box<dyn std::error::Error>> {
             )
         })
     };
-    let _ = draw();
-    settle_covers(covers)?;
+    settle_covers(covers, draw)?;
     Ok(draw())
 }
 
@@ -4044,8 +4048,8 @@ fn a_bottle_with_covers_behind_its_rows_fits() -> Result<(), Box<dyn std::error:
     }
     window.covers = decoding_covers();
     let size = (1200.0, 800.0);
-    let _ = fit_view(&window, &Theme::dark(), size);
-    settle_covers(&window.covers)?;
+    let draw = || fit_view(&window, &Theme::dark(), size);
+    settle_covers(&window.covers, draw)?;
     let tree = fit_tree(&window, size, 32.0);
     assert!(tree.node_by_key(bottle::program_art_key(0)).is_some());
     let build = |theme: &Theme, size| fit_view(&window, theme, size);

@@ -394,10 +394,16 @@ mod tests {
         })
     }
 
-    /// Frames until the loader has nothing left to decode.
-    fn settle(covers: &Covers, uploaded: &Cell<u32>) -> Result<(), Box<dyn std::error::Error>> {
+    /// Frames until the loader has nothing left to decode. Each one asks first,
+    /// as a view does: a slot nobody asks for is dropped after a few.
+    fn settle(
+        covers: &Covers,
+        uploaded: &Cell<u32>,
+        ask: impl Fn(),
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let until = Instant::now() + Duration::from_secs(5);
         while Instant::now() < until {
+            ask();
             covers.images_with(
                 |_, size| {
                     uploaded.set(uploaded.get() + 1);
@@ -420,7 +426,9 @@ mod tests {
         let path = PathBuf::from("/art/a.png");
         assert_eq!(covers.show(&id(), &path, (96.0, 144.0), 1.5), None);
         let uploaded = Cell::new(0);
-        settle(&covers, &uploaded)?;
+        settle(&covers, &uploaded, || {
+            covers.show(&id(), &path, (96.0, 144.0), 1.5);
+        })?;
         let shown = covers.show(&id(), &path, (96.0, 144.0), 1.5);
         assert_eq!(shown, handle((144, 216)));
         assert_eq!(uploaded.get(), 1);
@@ -433,7 +441,9 @@ mod tests {
         let covers = covers(true);
         let path = PathBuf::from("/art/a.png");
         covers.show(&id(), &path, (96.0, 144.0), 1.0);
-        settle(&covers, &Cell::new(0))?;
+        settle(&covers, &Cell::new(0), || {
+            covers.show(&id(), &path, (96.0, 144.0), 1.0);
+        })?;
         // A window being resized asks for a new size on every frame.
         let mut freed = Vec::new();
         for width in 97..130 {
@@ -460,7 +470,9 @@ mod tests {
         let covers = covers(false);
         let path = PathBuf::from("/art/a.png");
         assert_eq!(covers.show(&id(), &path, (26.0, 36.0), 1.0), None);
-        settle(&covers, &Cell::new(0))?;
+        settle(&covers, &Cell::new(0), || {
+            covers.show(&id(), &path, (26.0, 36.0), 1.0);
+        })?;
         assert_eq!(covers.show(&id(), &path, (26.0, 36.0), 1.0), None);
         Ok(())
     }
@@ -470,9 +482,12 @@ mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let covers = covers(true);
         let path = PathBuf::from("/art/a.png");
-        covers.show(&id(), &path, (26.0, 36.0), 1.0);
-        covers.show(&id(), &path, (96.0, 144.0), 1.0);
-        settle(&covers, &Cell::new(0))?;
+        let both = || {
+            covers.show(&id(), &path, (26.0, 36.0), 1.0);
+            covers.show(&id(), &path, (96.0, 144.0), 1.0);
+        };
+        both();
+        settle(&covers, &Cell::new(0), both)?;
         let small = covers.show(&id(), &path, (26.0, 36.0), 1.0);
         assert_eq!(small, handle((26, 36)));
         assert_eq!(
