@@ -681,6 +681,7 @@ mod tests {
             settings: Default::default(),
             broken: false,
             native: false,
+            hidden: false,
         }
     }
 

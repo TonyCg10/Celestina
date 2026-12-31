@@ -57,8 +57,8 @@ use std::{
 use celestina_app::{
     controls::{button_with_icon, segment_key, text_field, tool_button, ButtonKind, Label},
     worker::Posts,
-    App, AppCx, FileFilter, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState, Shortcut,
-    TickCx, UiEvent, View, ViewCx, WindowOptions,
+    App, AppCx, FileFilter, MenuIcon, MenuItem, MenuItemKind, Notice, NoticeKind, ScrollState,
+    Shortcut, TickCx, UiEvent, View, ViewCx, WindowOptions,
 };
 use celestina_app_pieces as pieces;
 use celestina_core::CancellationToken;
@@ -94,6 +94,8 @@ pub const SHORTCUT_BACK: u16 = 3;
 pub const SHORTCUT_MENU: u16 = 4;
 /// F2 on a program's page.
 pub const SHORTCUT_RENAME: u16 = 5;
+/// Shift+F10, the focused program's menu, as the Menu key.
+pub const SHORTCUT_CONTEXT: u16 = 6;
 const KEY_F2: u32 = 0xffbf;
 const KEY_N: u32 = 'n' as u32;
 const KEY_F: u32 = 'f' as u32;
@@ -128,6 +130,10 @@ pub fn shortcuts() -> Vec<Shortcut> {
         key(SHORTCUT_BACK, KEY_LEFT, false, true),
         key(SHORTCUT_MENU, pirita_console::nav::KEY_MENU, false, false),
         key(SHORTCUT_RENAME, KEY_F2, false, false),
+        Shortcut {
+            shift: true,
+            ..key(SHORTCUT_CONTEXT, pirita_console::nav::KEY_F10, false, false)
+        },
     ]
 }
 
@@ -275,6 +281,8 @@ enum Pick {
     More(More),
     /// A filter of the library's narrow bar.
     Filter(Filter),
+    /// Out of the lists (`true`) or back in them.
+    Hide(ProgramId, bool),
     Play(ProgramId),
     Open(ProgramId),
     Delete(runners::Doomed),
@@ -336,6 +344,8 @@ pub struct Pirita {
     page: Page,
     history: Vec<Page>,
     filter: Filter,
+    /// The list page showing its hidden programs, instead of `filter`.
+    hidden_view: Option<Page>,
     query: String,
     scroll: ScrollState,
     /// The search was opened where the band only had room for its button.
@@ -404,7 +414,9 @@ impl std::fmt::Debug for Pirita {
     }
 }
 
-use pirita_io::library::{keep_run_marks, make_loose, runner_layout, Entry, Library, RunnerInfo};
+use pirita_io::library::{
+    keep_run_marks, make_loose, runner_layout, Entry, Library, ProgramRef, RunnerInfo,
+};
 use pirita_io::runners::{component_usage, copied, find, usage_of};
 use pirita_io::watch::session::unix_now as now;
 
@@ -508,6 +520,7 @@ impl Pirita {
             pad_ready: None,
             history: Vec::new(),
             filter: Filter::All,
+            hidden_view: None,
             query: String::new(),
             scroll: ScrollState::new(),
             search_open: false,
@@ -954,11 +967,12 @@ impl Pirita {
                         current: entry.current,
                     },
                     Pick::Filter(f) => MenuItemKind::Choice {
-                        current: *f == self.filter,
+                        current: *f == self.filter_on(&self.page),
                     },
                     _ => MenuItemKind::Action,
                 },
                 enabled: true,
+                icon: pick_icon(pick),
                 ..MenuItem::default()
             })
             .collect();
@@ -1263,6 +1277,9 @@ impl Pirita {
             }
             (Pick::FolderMode(index, writable), _, _) => self.folder_mode_picked(index, writable),
             (Pick::Filter(filter), _, _) => self.set_filter(filter),
+            (Pick::Hide(id, hide), _, _) => {
+                self.edit_program(&id, Edit::Hidden(hide));
+            }
             (Pick::More(more), program, bottle) => self.more_applied(more, program, bottle, cx),
             (Pick::Runner(runner), None, Some(dir)) => self.choose_bottle_runner(dir, runner),
             (Pick::Frame(limit), None, Some(dir)) => {
@@ -1321,6 +1338,11 @@ impl Pirita {
             }
             More::Duplicate => self.duplicate_bottle(&dir, cx),
             More::Rename => self.open_rename(&dir, cx),
+            More::Hide | More::Show => {
+                if let Some(id) = program {
+                    self.edit_program(&id, Edit::Hidden(more == More::Hide));
+                }
+            }
             More::FromBottles => self.open_bring(&dir, cx),
             More::DeleteBottle => self.open_delete_bottle(&dir, cx),
             More::Remove => {
@@ -1913,7 +1935,7 @@ impl Pirita {
             cx.redraw();
             return;
         }
-        let items = nav::side_items(&self.library);
+        let items = nav::side_items(&self.library, &self.activity);
         if nav::is_new_bottle(&items, key) {
             self.open_new_bottle(cx);
             cx.redraw();
@@ -1924,7 +1946,8 @@ impl Pirita {
             cx.redraw();
             return;
         }
-        for (index, filter) in Filter::ALL.iter().enumerate() {
+        let filters = self.filters();
+        for (index, (filter, _)) in filters.iter().enumerate() {
             if segment_key(&library::filter_key(), index) == key {
                 self.set_filter(*filter);
                 cx.redraw();
@@ -1932,9 +1955,9 @@ impl Pirita {
             }
         }
         if key == library::filter_menu_key() {
-            let entries = library::filter_options()
+            let entries = filters
                 .into_iter()
-                .map(|(filter, label)| (label.to_owned(), Pick::Filter(filter)))
+                .map(|(filter, label)| (label, Pick::Filter(filter)))
                 .collect();
             self.open_menu(library::filter_menu_key(), None, None, entries, cx);
             cx.redraw();
@@ -2001,7 +2024,8 @@ impl Pirita {
                 let found = self.library.program(&id);
                 let shared = found.is_some_and(|p| !p.entry.is_loose());
                 let native = found.is_some_and(|p| p.program.native);
-                let entries = program::more_of_program(shared, native)
+                let hidden = found.is_some_and(|p| p.program.hidden);
+                let entries = program::more_of_program(shared, native, hidden)
                     .into_iter()
                     .map(|more| (more.label().to_owned(), Pick::More(more)))
                     .collect();
@@ -2032,49 +2056,100 @@ impl Pirita {
         cx.redraw();
     }
 
-    fn shown_ids(&self) -> Vec<ProgramId> {
-        match &self.page {
-            Page::Library => library::visible(
-                &self.library,
-                &Scope::Everything,
-                &self.activity,
-                self.filter,
-                &self.query,
-            ),
-            Page::Loose => library::visible(
-                &self.library,
-                &Scope::Loose,
-                &self.activity,
-                self.filter,
-                &self.query,
-            ),
-            _ => Vec::new(),
+    /// What the filter shows on `page`: its hidden programs while asked and
+    /// there are some, else the grid's own filter. An environment's page has
+    /// no other one.
+    fn filter_on(&self, page: &Page) -> Filter {
+        let asked = self.hidden_view.as_ref() == Some(page);
+        match scope_of(page) {
+            Some(scope)
+                if asked && library::hidden_count(&self.library, &scope, &self.activity) > 0 =>
+            {
+                Filter::Hidden
+            }
+            Some(Scope::Everything | Scope::Loose) => self.filter,
+            _ => Filter::All,
         }
-        .into_iter()
-        .map(|p| p.program.id.clone())
-        .collect()
+    }
+
+    /// The filters of the page's list.
+    fn filters(&self) -> Vec<(Filter, String)> {
+        scope_of(&self.page).map_or_else(Vec::new, |scope| {
+            let hidden = library::hidden_count(&self.library, &scope, &self.activity);
+            library::filter_options(&scope, hidden)
+        })
+    }
+
+    /// Leaves the hidden view once nothing is left in it.
+    fn settle_hidden(&mut self) {
+        let emptied = self.hidden_view.as_ref().is_some_and(|page| {
+            self.loaded
+                && scope_of(page).is_none_or(|scope| {
+                    library::hidden_count(&self.library, &scope, &self.activity) == 0
+                })
+        });
+        if emptied {
+            // Only the list on screen starts again from its top.
+            if self.hidden_view.take().as_ref() == Some(&self.page) {
+                self.scroll = ScrollState::new();
+            }
+        }
+        if let Some(console) = self.console.as_mut() {
+            console.settle(&self.library);
+        }
+    }
+
+    /// The programs the page lists, in its order.
+    fn listed(&self) -> Vec<ProgramRef<'_>> {
+        scope_of(&self.page).map_or_else(Vec::new, |scope| {
+            let query = match scope {
+                Scope::Bottle(_) => "",
+                _ => &self.query,
+            };
+            let filter = self.filter_on(&self.page);
+            library::visible(&self.library, &scope, &self.activity, filter, query)
+        })
+    }
+
+    fn shown_ids(&self) -> Vec<ProgramId> {
+        self.listed()
+            .into_iter()
+            .map(|p| p.program.id.clone())
+            .collect()
     }
 
     /// What a right click on `key` offers: the actions its row or tile has.
     fn context_entries(&self, key: Key) -> Vec<(String, Pick)> {
         let program = |id: &ProgramId| {
-            vec![
+            let Some(found) = self.library.program(id) else {
+                return Vec::new();
+            };
+            let hidden = found.program.hidden;
+            let toggle = (
+                if hidden { copy::SHOW } else { copy::HIDE }.to_owned(),
+                Pick::Hide(id.clone(), !hidden),
+            );
+            let mut entries = vec![
                 (copy::PLAY.to_owned(), Pick::Play(id.clone())),
                 (copy::OPEN_PAGE.to_owned(), Pick::Open(id.clone())),
-            ]
+            ];
+            // In the hidden view, showing it again is what one came for.
+            if self.filter_on(&self.page) == Filter::Hidden {
+                entries.insert(0, toggle);
+            } else {
+                entries.push(toggle);
+            }
+            entries
         };
         let delete = |doomed| vec![(copy::DELETE.to_owned(), Pick::Delete(doomed))];
         let at = |kind, len| (0..len).find(|i| ui::menu_key(kind, *i) == key);
         let shown = self.shown_ids();
-        if let Some(index) = at("tile", shown.len()) {
+        let kind = match self.page {
+            Page::Bottle(_) => "program",
+            _ => "tile",
+        };
+        if let Some(index) = at(kind, shown.len()) {
             return shown.get(index).map_or_else(Vec::new, program);
-        }
-        if let Page::Bottle(slug) = &self.page {
-            let listed = self.library.programs_of(slug);
-            if let Some(index) = at("program", listed.len()) {
-                let found = listed.get(index);
-                return found.map_or_else(Vec::new, |p| program(&p.program.id));
-            }
         }
         if let Some(index) = at("runner", self.runners.len()) {
             let found = self.runners.get(index).cloned();
@@ -2085,6 +2160,42 @@ impl Pirita {
             return found.map_or_else(Vec::new, |c| delete(runners::Doomed::Component(c)));
         }
         Vec::new()
+    }
+
+    /// The right-click area of the program tile or row that `focused` is in:
+    /// where the keyboard's menu keys open its menu.
+    fn menu_area_of(&self, focused: Key) -> Option<Key> {
+        let bottle = matches!(self.page, Page::Bottle(_));
+        (0..self.shown_ids().len()).find_map(|index| {
+            let (kind, keys) = if bottle {
+                (
+                    "program",
+                    [
+                        bottle::program_row_key(index),
+                        bottle::program_play_key(index),
+                    ],
+                )
+            } else {
+                (
+                    "tile",
+                    [library::tile_key(index), library::tile_play_key(index)],
+                )
+            };
+            keys.contains(&focused).then(|| ui::menu_key(kind, index))
+        })
+    }
+
+    /// The Menu key or Shift+F10 on a focused program.
+    fn keyboard_menu(&mut self, cx: &mut AppCx<'_>) {
+        let Some(focused) = cx.focused() else {
+            return;
+        };
+        let Some(area) = self.menu_area_of(focused) else {
+            return;
+        };
+        let entries = self.context_entries(area);
+        self.open_menu(focused, None, None, entries, cx);
+        cx.redraw();
     }
 
     fn grid_or_list_pressed(&mut self, key: Key, cx: &mut AppCx<'_>) -> bool {
@@ -2113,7 +2224,7 @@ impl Pirita {
         let Some(entry) = self.library.bottle(&slug).cloned() else {
             return;
         };
-        let listed: Vec<ProgramId> = entry.file.programs.iter().map(|p| p.id.clone()).collect();
+        let listed = self.shown_ids();
         if let Some((id, play)) = bottle::program_of(key, &listed) {
             if play {
                 self.play(&id);
@@ -2425,14 +2536,8 @@ impl Pirita {
             }
             Message::Import(msg) => self.import_message(msg, cx),
             Message::Catalogue(msg) => self.catalogue_message(msg, cx),
-            Message::Activity(mut activity) => {
-                activity.carry_failures(&self.activity);
-                // The layer over a game writes its choices to disk, and its
-                // game resuming is what the window hears of them.
-                if activity.live() != self.activity.live() && self.console.is_none() {
-                    self.reload();
-                }
-                self.activity = activity;
+            Message::Activity(activity) => {
+                self.take_activity(activity);
                 self.installer_progress();
                 self.follow_console(cx);
                 self.games_changed(cx);
@@ -2578,6 +2683,17 @@ impl Pirita {
         }
     }
 
+    /// Takes a fresh read of the activity. The layer over a game writes its
+    /// choices to disk, and its game resuming is what the window hears of
+    /// them, console mode or not.
+    fn take_activity(&mut self, mut activity: Activity) {
+        activity.carry_failures(&self.activity);
+        if activity.live() != self.activity.live() {
+            self.reload();
+        }
+        self.activity = activity;
+    }
+
     fn added(&mut self, added: Added, cx: &mut AppCx<'_>) {
         let dir = added.entry.dir.clone();
         match self.library.entry_mut(&dir) {
@@ -2631,7 +2747,12 @@ impl Pirita {
     }
 
     fn set_filter(&mut self, filter: Filter) {
-        self.filter = filter;
+        let hidden = filter == Filter::Hidden;
+        self.hidden_view = hidden.then(|| self.page.clone());
+        // An environment's page has no filter of its own: the grid keeps its.
+        if !matches!(self.page, Page::Bottle(_)) {
+            self.filter = if hidden { Filter::All } else { filter };
+        }
         self.scroll = ScrollState::new();
     }
 
@@ -2656,11 +2777,11 @@ impl Pirita {
                     true,
                     cx,
                 ));
-                let area = cx.size.0 - nav_width(cx.size.0);
                 controls = library::bar_controls(
                     cx,
-                    self.filter,
-                    area >= library::FILTER_MIN_AREA * cx.text_scale,
+                    &self.filters(),
+                    self.filter_on(&self.page),
+                    filter_fits_as_segments(cx),
                 );
                 if self.page == Page::Library {
                     copy::LIBRARY
@@ -2669,6 +2790,16 @@ impl Pirita {
                 }
             }
             Page::Bottle(slug) => {
+                let filters = self.filters();
+                if !filters.is_empty() {
+                    // Beside two buttons with words, always the menu button.
+                    controls.push(library::filter_control(
+                        cx,
+                        &filters,
+                        self.filter_on(&self.page),
+                        false,
+                    ));
+                }
                 controls.push(button_with_icon(
                     bottle::add_key(),
                     "plus",
@@ -2769,18 +2900,7 @@ impl Pirita {
         };
         match &self.page {
             Page::Library | Page::Loose => {
-                let scope = if self.page == Page::Library {
-                    Scope::Everything
-                } else {
-                    Scope::Loose
-                };
-                let shown = library::visible(
-                    &self.library,
-                    &scope,
-                    &self.activity,
-                    self.filter,
-                    &self.query,
-                );
+                let shown = self.listed();
                 library::grid(
                     cx,
                     &GridData {
@@ -2796,7 +2916,7 @@ impl Pirita {
             }
             Page::Bottle(slug) => match self.library.bottle(slug) {
                 Some(entry) => {
-                    let programs = self.library.programs_of(slug);
+                    let programs = self.listed();
                     pane(bottle::page(
                         cx,
                         &BottleData {
@@ -2918,12 +3038,15 @@ impl Pirita {
             {
                 let entries = self.context_entries(key);
                 if !entries.is_empty() {
-                    let picks = entries.iter().map(|(label, _)| MenuItem {
-                        label: label.clone(),
-                        enabled: true,
-                        ..MenuItem::default()
-                    });
-                    let items = picks.collect();
+                    let items = entries
+                        .iter()
+                        .map(|(label, pick)| MenuItem {
+                            label: label.clone(),
+                            enabled: true,
+                            icon: pick_icon(pick),
+                            ..MenuItem::default()
+                        })
+                        .collect();
                     self.menu = Some(OpenMenu {
                         program: None,
                         bottle: None,
@@ -2963,6 +3086,31 @@ impl Pirita {
             }
             _ => {}
         }
+    }
+}
+
+/// The list a page shows, if it shows one of programs.
+fn scope_of(page: &Page) -> Option<Scope> {
+    match page {
+        Page::Library => Some(Scope::Everything),
+        Page::Loose => Some(Scope::Loose),
+        Page::Bottle(slug) => Some(Scope::Bottle(slug.clone())),
+        _ => None,
+    }
+}
+
+/// Whether the bar is wide enough for the filter's segments.
+fn filter_fits_as_segments(cx: &ViewCx<'_>) -> bool {
+    cx.size.0 - nav_width(cx.size.0) >= library::FILTER_MIN_AREA * cx.text_scale
+}
+
+/// The glyph of a menu entry that has one.
+fn pick_icon(pick: &Pick) -> Option<MenuIcon> {
+    match pick {
+        Pick::Hide(_, hide) => Some(MenuIcon::Semantic(if *hide { "eye-off" } else { "eye" })),
+        Pick::More(More::Hide) => Some(MenuIcon::Semantic("eye-off")),
+        Pick::More(More::Show) => Some(MenuIcon::Semantic("eye")),
+        _ => None,
     }
 }
 
@@ -3059,7 +3207,7 @@ impl App for Pirita {
                 now(),
             );
         }
-        let items = nav::side_items(&self.library);
+        let items = nav::side_items(&self.library, &self.activity);
         let lit = nav::lit_page(&self.page, &self.library);
         let (leading, title, search, trailing, trailing_width) = self.heading(cx);
         let spec = pieces::Frame {
@@ -3084,12 +3232,14 @@ impl App for Pirita {
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
         self.ui_event(ev, cx);
+        self.settle_hidden();
         self.sync_tray();
         self.aim_pad();
     }
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         self.message_handled(msg, cx);
+        self.settle_hidden();
         self.sync_tray();
         self.aim_pad();
         cx.redraw();
@@ -3097,12 +3247,13 @@ impl App for Pirita {
 
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
         if self.in_console() {
-            if id == SHORTCUT_MENU {
+            if id == SHORTCUT_MENU || id == SHORTCUT_CONTEXT {
                 self.console_menu(cx);
             }
             return;
         }
         match id {
+            SHORTCUT_MENU | SHORTCUT_CONTEXT => self.keyboard_menu(cx),
             SHORTCUT_ADD if self.data_ready() => {
                 // As the header's button: a bottle's page needs no question.
                 self.add_into = match &self.page {

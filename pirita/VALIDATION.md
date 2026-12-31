@@ -766,3 +766,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** the click only places the caret; Enter submits
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-67 — Hiding games
+
+- **Status:** pending
+- **Related implementation:** `PIR-22`
+- **Requires:** `PIR-22` landed and deployed, Pirita reopened
+- **Procedure:** hide a game with a right click, look at the library, its environment, search and console mode; open the hidden view in each and show it again
+- **Pass condition:** the hidden game appears only in the hidden views and comes back where it was
+- **Result:** not run by hand
+- **Evidence:** —

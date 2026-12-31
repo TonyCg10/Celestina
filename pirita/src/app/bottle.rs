@@ -191,13 +191,17 @@ fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: 
     let key = program_row_key(index);
     let play = program_play_key(index);
     let mut children = row_art(cx, key, play, index, program.program, covers);
+    let hidden = program.program.hidden;
     children.extend([
-        ui::program_icon(
-            Key::indexed("pirita-bottle-thumb", index as u64),
-            ICON_SIDE,
-            cx.theme.metrics.radius.md,
-            cx.scale,
-            covers.icon_of(program.program, (ICON_SIDE, ICON_SIDE), cx.scale),
+        ui::dimmed(
+            ui::program_icon(
+                Key::indexed("pirita-bottle-thumb", index as u64),
+                ICON_SIDE,
+                cx.theme.metrics.radius.md,
+                cx.scale,
+                covers.icon_of(program.program, (ICON_SIDE, ICON_SIDE), cx.scale),
+            ),
+            hidden,
         )
         .shrink(0.0),
         ui::title_over_detail(
@@ -285,8 +289,13 @@ fn row_art(
         node.style.inset.bottom = LengthPercentageAuto::length(0.0);
         node
     };
+    let mut backdrop = ui::backdrop(program_art_key(index), ART_BLEED, ART_BLUR, art);
+    // A hidden program's picture dims; the veil and the hover do not.
+    if program.hidden {
+        backdrop = backdrop.opacity_now(ui::HIDDEN_OPACITY);
+    }
     let mut layers = vec![
-        ui::backdrop(program_art_key(index), ART_BLEED, ART_BLUR, art),
+        backdrop,
         shade(
             "pirita-bottle-veil",
             vec![
@@ -488,6 +497,7 @@ fn blank_program() -> Program {
         settings: ProgramSettings::default(),
         broken: false,
         native: false,
+        hidden: false,
     }
 }
 

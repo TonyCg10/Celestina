@@ -116,6 +116,14 @@ fn row_words(data: &PanelData<'_>, found: &ProgramRef<'_>, row: &Row) -> (String
         Row::Runner => (copy::ROW_RUNNER.to_owned(), format!("{runner} ›")),
         Row::Cover => (copy::CHANGE_COVER.to_owned(), String::new()),
         Row::Window => (copy::PANEL_WINDOW.to_owned(), "↗".to_owned()),
+        Row::Hide => {
+            let words = if found.program.hidden {
+                copy::SHOW
+            } else {
+                copy::HIDE
+            };
+            (words.to_owned(), String::new())
+        }
         Row::Pick(id) => {
             let mark = if mine(id) { "✓" } else { "" };
             (id.0.clone(), mark.to_owned())

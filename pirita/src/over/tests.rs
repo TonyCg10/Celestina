@@ -11,6 +11,10 @@ use pirita_core::{
     store, Activity, ActivitySource, Bottle, BottleFile, Edit, Home, Live, NoActivity, Program,
     ProgramId, RunnerId, Setting,
 };
+use pirita_io::{
+    library::{Entry, Library},
+    paths::Dirs,
+};
 
 use super::{claim, is_up, leaves, write, Effect, Over};
 use crate::run::state::Ask;
@@ -22,6 +26,24 @@ fn id(text: &str) -> ProgramId {
 fn activity(live: &[(&str, Live)]) -> Activity {
     let live = live.iter().map(|(name, live)| (id(name), *live)).collect();
     Activity::new(BTreeMap::new(), live)
+}
+
+fn file_program(name: &str) -> Program {
+    Program {
+        id: id(name),
+        name: name.to_owned(),
+        exe: PathBuf::from(format!("/games/{name}.exe")),
+        cwd: None,
+        args: String::new(),
+        cover: None,
+        cover_origin: None,
+        icon: None,
+        home: Home::Loose,
+        settings: Default::default(),
+        broken: false,
+        native: false,
+        hidden: false,
+    }
 }
 
 #[test]
@@ -139,24 +161,68 @@ fn picking_a_runner_saves_the_environment() -> Result<(), Box<dyn std::error::Er
     let scratch = Scratch::new("runner")?;
     let manifest = scratch.0.join("pirita.toml");
     let mut file = BottleFile::new(Bottle::new("Games"));
-    file.programs = vec![Program {
-        id: id("a"),
-        name: "a".to_owned(),
-        exe: PathBuf::from("/games/a.exe"),
-        cwd: None,
-        args: String::new(),
-        cover: None,
-        cover_origin: None,
-        icon: None,
-        home: Home::Bottle(file.bottle.slug.clone()),
-        settings: Default::default(),
-        broken: false,
-        native: false,
-    }];
+    let mut program = file_program("a");
+    program.home = Home::Bottle(file.bottle.slug.clone());
+    file.programs = vec![program];
     store::save(&manifest, &file)?;
     let wine = RunnerId("wine-b".to_owned());
     write(&manifest, &id("a"), Edit::Runner(wine.clone()))?;
     let saved = store::load(&manifest)?;
     assert_eq!(saved.programs[0].settings.runner, Setting::Own(wine));
     Ok(())
+}
+
+#[test]
+fn the_layer_menu_opens_by_the_menu_key_and_shift_f10() {
+    let keys: Vec<(u32, bool)> = super::shortcuts()
+        .iter()
+        .map(|s| (s.keysym, s.shift))
+        .collect();
+    assert_eq!(keys, [(0xff67, false), (0xffc7, true)]);
+}
+
+#[test]
+fn choices_of_the_layer_are_written_in_order() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("queue")?;
+    let dirs = Dirs::under(&scratch.0.join("data"), &scratch.0.join("state"));
+    let dir = scratch.0.join("games");
+    fs::create_dir_all(&dir)?;
+    let manifest = dir.join("pirita.toml");
+    let mut file = BottleFile::new(Bottle::new("Games"));
+    let mut program = file_program("a");
+    program.home = Home::Bottle(file.bottle.slug.clone());
+    file.programs = vec![program];
+    store::save(&manifest, &file)?;
+    let mut over = Over::new(id("a"), Arc::new(NoActivity), OsString::new());
+    let (sender, receiver) = std::sync::mpsc::channel::<super::Msg>();
+    over.posts.connect_with(move || {
+        let sender = sender.clone();
+        Box::new(move |message| sender.send(message).is_ok())
+    });
+    over.dirs = Some(dirs);
+    over.library = Library {
+        entries: vec![Entry { dir, file }],
+    };
+    over.save(&id("a"), Edit::Hidden(true));
+    over.save(&id("a"), Edit::Rename("Dos".to_owned()));
+    for _ in 0..2 {
+        let saved = receiver.recv_timeout(Duration::from_secs(10))?;
+        assert!(matches!(saved, super::Msg::Saved(_)));
+    }
+    assert_eq!(over.pending, 2);
+    let saved = store::load(&manifest)?;
+    assert!(saved.programs[0].hidden);
+    assert_eq!(saved.programs[0].name, "Dos");
+    Ok(())
+}
+
+#[test]
+fn hiding_from_the_layer_is_asked_of_the_folders() {
+    let mut over = Over::new(id("a"), Arc::new(NoActivity), OsString::new());
+    for hidden in [true, false] {
+        assert_eq!(
+            over.effect(Some(ConsoleAction::SetHidden(id("b"), hidden))),
+            Effect::Hide(id("b"), hidden)
+        );
+    }
 }

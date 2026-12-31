@@ -277,6 +277,7 @@ fn manifest(
         settings: Default::default(),
         broken: false,
         native: false,
+        hidden: false,
     });
     pirita_core::store::save(&home.join("pirita.toml"), &file)?;
     Ok(home)

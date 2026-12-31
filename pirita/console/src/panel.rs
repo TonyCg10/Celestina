@@ -46,6 +46,8 @@ pub enum Row {
     Cover,
     /// The program's page in the window.
     Window,
+    /// Hide the program, or show it again.
+    Hide,
     /// One runner of the runners' list.
     Pick(RunnerId),
     /// The environment the program is in.
@@ -105,7 +107,7 @@ impl Panel {
                 if !self.native {
                     rows.extend([Row::Environment, Row::Runner]);
                 }
-                rows.extend([Row::Cover, Row::Window]);
+                rows.extend([Row::Cover, Row::Window, Row::Hide]);
                 rows
             }
             Level::Runners => runners.iter().cloned().map(Row::Pick).collect(),
@@ -252,6 +254,10 @@ impl Panel {
             }
             Row::Cover => Some(ConsoleAction::SearchCover(id)),
             Row::Window => Some(ConsoleAction::Window(id)),
+            Row::Hide => {
+                let hidden = library.program(&id)?.program.hidden;
+                Some(ConsoleAction::SetHidden(id, !hidden))
+            }
             Row::Pick(runner) => {
                 self.main_at(&Row::Runner, activity);
                 Some(ConsoleAction::ChooseRunner(id, runner))

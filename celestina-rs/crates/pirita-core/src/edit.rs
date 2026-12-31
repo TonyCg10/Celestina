@@ -54,6 +54,8 @@ pub enum Edit {
     /// The name a person reads: trimmed and cut to [`PROGRAM_NAME_MAX`]; an
     /// empty one changes nothing. The id and folders stay.
     Rename(String),
+    /// Out of the lists, or back in them.
+    Hidden(bool),
     /// DXVK off (`None`) or a version, as the program's own value.
     Dxvk(Option<Version>),
     Vkd3d(Option<Version>),
@@ -113,6 +115,7 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
                 program.name = name;
             }
         }
+        Edit::Hidden(hidden) => program.hidden = hidden,
         Edit::Dxvk(version) => own.dxvk = Setting::Own(version),
         Edit::Vkd3d(version) => own.vkd3d = Setting::Own(version),
         Edit::VirtualDesktop(on) => {
@@ -242,6 +245,7 @@ fn set_base(base: &mut BaseSettings, edit: Edit) {
         | Edit::Exe(_)
         | Edit::Args(_)
         | Edit::Rename(_)
+        | Edit::Hidden(_)
         | Edit::BackToIsolated
         | Edit::Cover(..) => {}
     }

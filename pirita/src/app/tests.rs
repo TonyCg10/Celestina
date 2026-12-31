@@ -98,6 +98,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
+        hidden: false,
     }
 }
 
@@ -559,7 +560,7 @@ fn the_side_list_and_the_pages_say_their_words() {
     let library = Library {
         entries: vec![a, entry(Path::new("/l/suelto"), loose_file)],
     };
-    let items = nav::side_items(&library);
+    let items = nav::side_items(&library, &Activity::default());
     let titles: Vec<String> = items
         .iter()
         .map(|i| match i {
@@ -1180,17 +1181,27 @@ fn component_menu_lists_inherit_off_and_each_installed_version() {
 fn more_menus_list_their_actions() {
     let labels = |list: Vec<More>| list.into_iter().map(More::label).collect::<Vec<_>>();
     assert_eq!(
-        labels(program::more_of_program(true, false)),
+        labels(program::more_of_program(true, false, false)),
         [
             copy::CHANGE_COVER,
             copy::OPEN_PREFIX,
             copy::MAKE_LOOSE,
+            copy::HIDE,
             copy::REMOVE_PROGRAM
         ]
     );
     assert_eq!(
-        labels(program::more_of_program(false, false)),
-        [copy::CHANGE_COVER, copy::OPEN_PREFIX, copy::REMOVE_PROGRAM]
+        labels(program::more_of_program(false, false, false)),
+        [
+            copy::CHANGE_COVER,
+            copy::OPEN_PREFIX,
+            copy::HIDE,
+            copy::REMOVE_PROGRAM
+        ]
+    );
+    assert_eq!(
+        labels(program::more_of_program(false, true, true)),
+        [copy::CHANGE_COVER, copy::SHOW, copy::REMOVE_PROGRAM]
     );
     assert_eq!(
         labels(program::more_of_bottle()),
@@ -1256,7 +1267,7 @@ fn width_under_720_shows_the_rail() {
             entry(Path::new("/l/suelto"), loose_file),
         ],
     };
-    let items = nav::side_items(&library);
+    let items = nav::side_items(&library, &Activity::default());
     assert_eq!(
         celestina_app::nav::mode(719.0),
         celestina_app::nav::NavMode::Rail
@@ -2204,7 +2215,7 @@ fn nav_uses_the_shared_list() {
             bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]),
         )],
     };
-    let items = nav::side_items(&library);
+    let items = nav::side_items(&library, &Activity::default());
     let side = surface_view((1200.0, 740.0), |cx| {
         nav::side_list(cx, &items, &Page::Library, 1200.0, true)
     });
@@ -2407,11 +2418,11 @@ fn filter_stays_reachable_below_800() {
     assert_eq!(bar_has(1400.0), None);
     assert_eq!(bar_has(900.0).as_deref(), Some(copy::FILTER));
     assert_eq!(
-        library::filter_options(),
+        library::filter_options(&Scope::Everything, 0),
         [
-            (Filter::All, copy::FILTER_ALL),
-            (Filter::Recent, copy::FILTER_RECENT),
-            (Filter::MostPlayed, copy::FILTER_MOST_PLAYED),
+            (Filter::All, copy::FILTER_ALL.to_owned()),
+            (Filter::Recent, copy::FILTER_RECENT.to_owned()),
+            (Filter::MostPlayed, copy::FILTER_MOST_PLAYED.to_owned()),
         ]
     );
     let mut window = window;
@@ -3463,8 +3474,14 @@ fn the_bar_keeps_the_width_its_controls_measure() {
     let size = (4000.0, 800.0);
     for with_filter in [true, false] {
         let controls = surface_view(size, |cx| {
-            celestina_ui::view::row(celestina_ui::Key::named("probe"))
-                .children(library::bar_controls(cx, Filter::All, with_filter))
+            celestina_ui::view::row(celestina_ui::Key::named("probe")).children(
+                library::bar_controls(
+                    cx,
+                    &library::filter_options(&Scope::Everything, 2),
+                    Filter::All,
+                    with_filter,
+                ),
+            )
         });
         let keys: Vec<_> = controls.children.iter().map(|c| c.key).collect();
         let bounds: Vec<f32> = controls
@@ -3907,8 +3924,8 @@ fn a_native_page_offers_only_what_a_linux_process_uses() {
         assert!(has(&isolated, shown), "{shown}");
     }
     assert_eq!(
-        program::more_of_program(false, true),
-        [More::ChangeCover, More::Remove]
+        program::more_of_program(false, true, false),
+        [More::ChangeCover, More::Hide, More::Remove]
     );
 }
 
@@ -4493,4 +4510,231 @@ fn a_bottle_with_covers_behind_its_rows_fits() -> Result<(), Box<dyn std::error:
     let build = |theme: &Theme, size| fit_view(&window, theme, size);
     assert_eq!(check_fit(&build, min_size()), vec![]);
     Ok(())
+}
+
+/// An environment and a loose program, each with one visible and one hidden.
+fn hidden_library() -> Library {
+    let mut out = program("h1", "Oculto", Home::Loose);
+    out.hidden = true;
+    let mut loose_out = program("h2", "Guardado", Home::Loose);
+    loose_out.hidden = true;
+    let mut loose_shown = bottle_file("Suelto", vec![program("p9", "Nueve", Home::Loose)]);
+    loose_shown.loose = true;
+    let mut loose_hidden = bottle_file("Aparte", vec![loose_out]);
+    loose_hidden.loose = true;
+    Library {
+        entries: vec![
+            entry(
+                Path::new("/b/juegos"),
+                bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose), out]),
+            ),
+            entry(Path::new("/l/nueve"), loose_shown),
+            entry(Path::new("/l/guardado"), loose_hidden),
+        ],
+    }
+}
+
+fn names(window: &super::Pirita) -> Vec<String> {
+    window
+        .listed()
+        .iter()
+        .map(|p| p.program.name.clone())
+        .collect()
+}
+
+fn juegos() -> Page {
+    Page::Bottle(BottleSlug::from_name("Juegos"))
+}
+
+#[test]
+fn a_hidden_program_leaves_every_list_and_its_count() {
+    for (page, shown, hidden) in [
+        (
+            Page::Library,
+            vec!["Nueve", "Uno"],
+            vec!["Guardado", "Oculto"],
+        ),
+        (Page::Loose, vec!["Nueve"], vec!["Guardado"]),
+        (juegos(), vec!["Uno"], vec!["Oculto"]),
+    ] {
+        let mut window = fit_window(page.clone(), hidden_library());
+        assert_eq!(names(&window), shown, "{page:?}");
+        // The search does not find it either.
+        window.query = "ocul".to_owned();
+        if page == Page::Library {
+            assert!(names(&window).is_empty());
+        }
+        window.query.clear();
+        window.set_filter(Filter::Hidden);
+        assert_eq!(names(&window), hidden, "{page:?}");
+    }
+    let counts: Vec<Option<usize>> = nav::side_items(&hidden_library(), &Activity::default())
+        .iter()
+        .filter_map(|item| match item {
+            SideItem::Page { count, .. } => Some(*count),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(counts, [None, Some(1), Some(1), None, None]);
+}
+
+#[test]
+fn a_hidden_game_that_lives_stays_in_its_lists() {
+    for state in [Live::Starting, Live::Running, Live::Paused] {
+        let mut window = fit_window(juegos(), hidden_library());
+        window.activity = Activity::new(BTreeMap::new(), BTreeMap::from([(id("h1"), state)]));
+        assert_eq!(names(&window), ["Uno", "Oculto"], "{state:?}");
+        window.page = Page::Library;
+        assert!(names(&window).contains(&"Oculto".to_owned()));
+    }
+}
+
+#[test]
+fn the_hidden_filter_is_offered_only_with_hidden_ones_and_falls_back() {
+    let labels = |window: &super::Pirita| -> Vec<String> {
+        window
+            .filters()
+            .into_iter()
+            .map(|(_, label)| label)
+            .collect()
+    };
+    let mut window = fit_window(juegos(), fit_library());
+    assert!(labels(&window).is_empty(), "no control on a plain page");
+    window.library = hidden_library();
+    assert_eq!(labels(&window), ["Todos", "Ocultos (1)"]);
+    window.page = Page::Library;
+    assert_eq!(
+        labels(&window).last().map(String::as_str),
+        Some("Ocultos (2)")
+    );
+    window.page = juegos();
+    window.set_filter(Filter::Hidden);
+    window.loaded = true;
+    window.settle_hidden();
+    assert_eq!(window.filter_on(&juegos()), Filter::Hidden);
+    // Another list keeps its own filter.
+    assert_eq!(window.filter_on(&Page::Library), Filter::All);
+    apply_edit(
+        &mut window.library.entries[0].file,
+        &id("h1"),
+        Edit::Hidden(false),
+    );
+    window.settle_hidden();
+    assert_eq!(window.filter_on(&juegos()), Filter::All);
+    // Hiding another does not jump back to the hidden view.
+    apply_edit(
+        &mut window.library.entries[0].file,
+        &id("h1"),
+        Edit::Hidden(true),
+    );
+    assert_eq!(window.filter_on(&juegos()), Filter::All);
+}
+
+#[test]
+fn an_environment_page_leaves_the_grid_filter_alone() {
+    let mut window = fit_window(Page::Library, hidden_library());
+    window.loaded = true;
+    window.set_filter(Filter::Recent);
+    window.page = juegos();
+    for filter in [Filter::Hidden, Filter::All] {
+        window.set_filter(filter);
+        assert_eq!(window.filter, Filter::Recent, "{filter:?}");
+    }
+    window.set_filter(Filter::Hidden);
+    apply_edit(
+        &mut window.library.entries[0].file,
+        &id("h1"),
+        Edit::Hidden(false),
+    );
+    window.settle_hidden();
+    assert_eq!((window.filter, window.hidden_view), (Filter::Recent, None));
+}
+
+#[test]
+fn a_game_that_changes_rereads_the_folders_in_console_mode_too(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = Scratch::new("reread")?;
+    let mut window = fit_window(Page::Library, fit_library());
+    window.dirs = Some(pirita_dirs(&scratch));
+    let (sender, receiver) = std::sync::mpsc::channel::<super::Message>();
+    window.posts().connect_with(move || {
+        let sender = sender.clone();
+        Box::new(move |message| sender.send(message).is_ok())
+    });
+    window.console = Some(crate::console::Console::new(Default::default()));
+    window.take_activity(Activity::new(
+        BTreeMap::new(),
+        BTreeMap::from([(id("p1"), Live::Running)]),
+    ));
+    let reread = receiver.recv_timeout(std::time::Duration::from_secs(10))?;
+    assert!(matches!(reread, super::Message::Loaded(..)));
+    Ok(())
+}
+
+#[test]
+fn a_program_menu_hides_or_shows_it() {
+    use celestina_ui::Key;
+    let labels = |window: &super::Pirita, key: Key| -> Vec<String> {
+        let entries = window.context_entries(key);
+        entries.into_iter().map(|(label, _)| label).collect()
+    };
+    for (page, kind, focused) in [
+        (Page::Library, "tile", library::tile_key(0)),
+        (Page::Library, "tile", library::tile_play_key(0)),
+        (Page::Loose, "tile", library::tile_key(0)),
+        (juegos(), "program", bottle::program_row_key(0)),
+        (juegos(), "program", bottle::program_play_key(0)),
+    ] {
+        let mut window = fit_window(page.clone(), hidden_library());
+        let area = super::ui::menu_key(kind, 0);
+        assert_eq!(window.menu_area_of(focused), Some(area), "{page:?}");
+        assert_eq!(
+            labels(&window, area),
+            [copy::PLAY, copy::OPEN_PAGE, copy::HIDE]
+        );
+        window.set_filter(Filter::Hidden);
+        assert_eq!(
+            labels(&window, area),
+            [copy::SHOW, copy::PLAY, copy::OPEN_PAGE]
+        );
+    }
+    let window = fit_window(Page::Library, hidden_library());
+    assert_eq!(window.menu_area_of(library::add_key()), None);
+    let shift_f10 = super::shortcuts()
+        .into_iter()
+        .find(|s| s.id == super::SHORTCUT_CONTEXT)
+        .map(|s| (s.keysym, s.shift));
+    assert_eq!(shift_f10, Some((0xffc7, true)));
+}
+
+#[test]
+fn lists_with_hidden_programs_fit() {
+    use celestina_app::controls::testing::fit::{check_fit, FitFault};
+    for page in [Page::Library, Page::Loose, juegos()] {
+        for hidden_view in [false, true] {
+            let mut window = fit_page_window(page.clone());
+            window.library = hidden_library();
+            if hidden_view {
+                window.set_filter(Filter::Hidden);
+            }
+            let build = |theme: &Theme, size| fit_view(&window, theme, size);
+            let mut faults = check_fit(&build, min_size());
+            // A grid with less than one row of covers ends where they end.
+            if library::is_grid(&page) {
+                faults.retain(|f| !matches!(f, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
+            }
+            assert_eq!(faults, vec![], "{page:?}, hidden view {hidden_view}");
+        }
+    }
+    let mut window = fit_page_window(Page::Library);
+    window.library = hidden_library();
+    let mut console = crate::console::Console::new(Default::default());
+    // Up to the tabs, then to "Ocultos".
+    for keysym in [0xff52, 0xff53, 0xff53, 0xff53] {
+        console.on_key(keysym, &window.library, &window.activity);
+    }
+    assert_eq!(console.tab(), crate::console::Tab::Hidden);
+    window.console = Some(console);
+    let build = |theme: &Theme, size| fit_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
 }

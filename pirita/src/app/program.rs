@@ -322,6 +322,9 @@ pub enum More {
     Duplicate,
     /// The program leaves the library; its files stay.
     Remove,
+    /// Out of the lists, and back in them.
+    Hide,
+    Show,
 }
 
 impl More {
@@ -336,12 +339,14 @@ impl More {
             More::DeleteBottle => copy::DELETE,
             More::Duplicate => copy::DUPLICATE,
             More::Remove => copy::REMOVE_PROGRAM,
+            More::Hide => copy::HIDE,
+            More::Show => copy::SHOW,
         }
     }
 }
 
 /// The menu of a program's page; only a program in a bottle can be made loose.
-pub fn more_of_program(shared: bool, native: bool) -> Vec<More> {
+pub fn more_of_program(shared: bool, native: bool, hidden: bool) -> Vec<More> {
     let mut out = vec![More::ChangeCover];
     if !native {
         out.push(More::OpenPrefix);
@@ -349,6 +354,7 @@ pub fn more_of_program(shared: bool, native: bool) -> Vec<More> {
     if shared {
         out.push(More::MakeLoose);
     }
+    out.push(if hidden { More::Show } else { More::Hide });
     out.push(More::Remove);
     out
 }

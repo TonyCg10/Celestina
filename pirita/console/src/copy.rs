@@ -10,6 +10,10 @@ pub const EMPTY_TITLE: &str = "Aún no hay juegos";
 pub const PAUSED: &str = "En pausa";
 pub const PLAYING: &str = "Jugando";
 pub const PLAY: &str = "Jugar";
+/// A program out of the lists, back in them, and the lists' name for those out.
+pub const HIDE: &str = "Ocultar";
+pub const SHOW: &str = "Mostrar";
+pub const HIDDEN: &str = "Ocultos";
 pub const NEVER_PLAYED: &str = "sin jugar";
 pub const HOME_LOOSE: &str = "Suelto";
 pub const HOME_NATIVE: &str = "Programa de Linux";

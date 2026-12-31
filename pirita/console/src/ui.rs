@@ -135,6 +135,21 @@ pub fn program_icon(
     }
 }
 
+/// The opacity of a hidden program's picture. Token candidate.
+pub const HIDDEN_OPACITY: f32 = 0.45;
+
+/// `node`, a [`cover`] or [`program_icon`], with its picture dimmed when the
+/// program is hidden: its plate and any words stay readable.
+pub fn dimmed(mut node: View, hidden: bool) -> View {
+    if hidden {
+        node.children = std::mem::take(&mut node.children)
+            .into_iter()
+            .map(|child| child.opacity_now(HIDDEN_OPACITY))
+            .collect();
+    }
+    node
+}
+
 /// A cover of `width` × `height` with corners of `corner`: `picture` when the
 /// loader has one, else the placeholder plate with only the glyph (the name
 /// is under the tile, not on the plate).

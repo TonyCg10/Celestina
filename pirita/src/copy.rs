@@ -31,6 +31,11 @@ pub fn tray_game(name: &str, paused: bool) -> String {
 pub const FILTER: &str = "Filtrar";
 pub const FILTER_ALL: &str = "Todos";
 pub const FILTER_MOST_PLAYED: &str = "Más jugados";
+
+/// The filter's entry for the hidden programs.
+pub fn hidden_filter(count: usize) -> String {
+    format!("{HIDDEN} ({count})")
+}
 pub const NO_MATCHES: &str = "Nada coincide con la búsqueda";
 pub const EMPTY_LEAD: &str =
     "Importa tus entornos de Bottles o añade un programa de Windows o de Linux.";

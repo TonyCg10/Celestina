@@ -8,7 +8,9 @@ use celestina_app::{
 use celestina_app_pieces::estimated_width;
 use celestina_paint::{Role, Weight};
 use celestina_ui::{view, ButtonMask, Justify, Key, PointerSpec, View, ViewKind};
-pub use pirita_console::ui::{backdrop, centred, cover, middle, program_icon, text};
+pub use pirita_console::ui::{
+    backdrop, centred, cover, dimmed, middle, program_icon, text, HIDDEN_OPACITY,
+};
 use taffy::{AlignItems, FlexDirection};
 
 /// A row's title over its secondary line, as the preview's `.col`.

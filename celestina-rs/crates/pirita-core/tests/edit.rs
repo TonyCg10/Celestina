@@ -3,8 +3,9 @@
 use std::path::PathBuf;
 
 use pirita_core::{
-    apply_bottle_edit, apply_edit, Bottle, BottleEdit, BottleFile, ControllerMode, Edit, Field,
-    Home, Program, ProgramId, RunnerId, Setting, Sync, Table, Version, PROGRAM_NAME_MAX,
+    apply_bottle_edit, apply_edit, Activity, Bottle, BottleEdit, BottleFile, ControllerMode, Edit,
+    Field, Home, Listing, Live, Program, ProgramId, RunnerId, Setting, Sync, Table, Version,
+    PROGRAM_NAME_MAX,
 };
 
 fn program(id: &str, name: &str, home: Home) -> Program {
@@ -21,6 +22,7 @@ fn program(id: &str, name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
+        hidden: false,
     }
 }
 
@@ -111,4 +113,22 @@ fn a_program_is_renamed_and_an_empty_name_is_ignored() {
         Edit::Rename("x".repeat(PROGRAM_NAME_MAX + 9)),
     );
     assert_eq!(name(&file).chars().count(), PROGRAM_NAME_MAX);
+}
+
+#[test]
+fn a_hidden_program_is_saved_and_listed_only_as_hidden_unless_its_game_lives() {
+    let id = ProgramId("a".to_owned());
+    let mut file = bottle_file("Juegos", vec![program("a", "Uno", Home::Loose)]);
+    assert!(!file.programs[0].hidden);
+    assert!(apply_edit(&mut file, &id, Edit::Hidden(true)));
+    let still = Activity::default();
+    assert!(!still.lists(&file.programs[0], Listing::Visible));
+    assert!(still.lists(&file.programs[0], Listing::Hidden));
+    for state in [Live::Starting, Live::Running, Live::Paused] {
+        let live = Activity::new(Default::default(), [(id.clone(), state)].into());
+        assert!(live.lists(&file.programs[0], Listing::Visible), "{state:?}");
+    }
+    apply_edit(&mut file, &id, Edit::Hidden(false));
+    assert!(still.lists(&file.programs[0], Listing::Visible));
+    assert!(!still.lists(&file.programs[0], Listing::Hidden));
 }

@@ -158,6 +158,7 @@ pub fn new_program(id: ProgramId, name: &str, exe: PathBuf, home: Home) -> Progr
         settings: ProgramSettings::default(),
         broken: false,
         native: false,
+        hidden: false,
     }
 }
 

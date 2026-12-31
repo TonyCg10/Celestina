@@ -4,7 +4,7 @@
 use std::{sync::Arc, thread, time::Duration};
 
 use celestina_app::{AppCx, UiEvent};
-use pirita_core::ProgramId;
+use pirita_core::{Edit, ProgramId};
 use pirita_io::{covers::CoverJob, library::Library, steamgriddb::SgdbError};
 
 use super::{nav::Page, now, program::Downgrade, Message, Pirita};
@@ -253,6 +253,9 @@ impl Pirita {
                 self.go(Page::Program(id), cx);
             }
             Some(ConsoleAction::ChooseRunner(id, runner)) => self.choose_runner(&id, runner),
+            Some(ConsoleAction::SetHidden(id, hidden)) => {
+                self.edit_program(&id, Edit::Hidden(hidden));
+            }
             Some(ConsoleAction::MakeLoose(id, runner)) => {
                 let base = self
                     .library

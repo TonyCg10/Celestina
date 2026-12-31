@@ -11,11 +11,11 @@ use pirita_core::{Bottle, BottleFile, Home, Program, ProgramId};
 
 use super::{
     follow_paused,
-    nav::{Clock, Console, Tab, Zone},
+    nav::{Clock, Console, Tab, TopItem, Zone, KEY_DOWN, KEY_LEFT, KEY_RETURN, KEY_RIGHT, KEY_UP},
     opens_console,
     panel::{Level, Panel, Row},
     primary_action, secondary_action, shelf,
-    view::{background_key, metrics, row_window, view as console_view},
+    view::{background_key, metrics, row_window, tab_key, view as console_view},
     ConsoleAction, Follow,
 };
 use crate::{copy, covers::Covers};
@@ -41,6 +41,7 @@ fn program(name: &str, home: Home) -> Program {
         settings: Default::default(),
         broken: false,
         native: false,
+        hidden: false,
     }
 }
 
@@ -997,7 +998,7 @@ fn a_native_program_offers_no_environment_or_runner() {
     let mut panel = Panel::of(&lib, id("a"));
     assert_eq!(
         panel.rows(&lib, &idle, &[], false),
-        [Row::Primary, Row::Cover, Row::Window]
+        [Row::Primary, Row::Cover, Row::Window, Row::Hide]
     );
     panel.main_at(&Row::Cover, &idle);
     assert_eq!(panel.focus(), 1);
@@ -1039,4 +1040,82 @@ fn a_failed_before_script_offers_a_start_without_it() {
         Failure::Script(ScriptMoment::After, ScriptFault::Writable),
     );
     assert_eq!(primary_action(&act, &id("a")), ConsoleAction::Play(id("a")));
+}
+
+#[test]
+fn a_hidden_program_is_only_in_its_tab_unless_its_game_lives() {
+    let mut library = library(&["a", "b"]);
+    library.entries[0].file.programs[0].hidden = true;
+    let played = PlayTotals {
+        last_unix: Some(10),
+        ..PlayTotals::default()
+    };
+    let idle = activity(&[], &[("a", played), ("b", played)]);
+    let names = |activity: &Activity, tab| -> Vec<String> {
+        shelf(&library, activity, tab)
+            .iter()
+            .map(|p| p.program.name.clone())
+            .collect()
+    };
+    for tab in [Tab::Games, Tab::Recent, Tab::Bottles] {
+        assert_eq!(names(&idle, tab), ["b"], "{tab:?}");
+    }
+    assert_eq!(names(&idle, Tab::Hidden), ["a"]);
+    let paused = activity(&[("a", Live::Paused)], &[]);
+    assert_eq!(names(&paused, Tab::Games), ["a", "b"]);
+}
+
+#[test]
+fn the_hidden_tab_shows_only_with_hidden_ones_and_leaves_when_none_is_left() {
+    let mut library = library(&["a", "b"]);
+    assert!(Tab::offered(&library).all(|tab| tab != Tab::Hidden));
+    library.entries[0].file.programs[0].hidden = true;
+    assert_eq!(Tab::offered(&library).last(), Some(Tab::Hidden));
+    let mut console = Console::new(Clock::default());
+    for key in [KEY_UP, KEY_RIGHT, KEY_RIGHT, KEY_RIGHT] {
+        press(&mut console, key, &library);
+    }
+    assert_eq!(console.tab(), Tab::Hidden);
+    // Past it, the bar goes on to "Gestionar".
+    press(&mut console, KEY_RIGHT, &library);
+    assert_eq!(console.zone(), Zone::Top(TopItem::Manage));
+    press(&mut console, KEY_LEFT, &library);
+    let idle = Activity::default();
+    let view = build(true, &console, &library, &idle);
+    assert!(has_key(&view, tab_key(Tab::Hidden)));
+    library.entries[0].file.programs[0].hidden = false;
+    console.settle(&library);
+    assert_eq!(console.tab(), Tab::Games);
+    assert_eq!(console.zone(), Zone::Top(TopItem::Tab(Tab::Games)));
+    let view = build(true, &console, &library, &idle);
+    assert!(!has_key(&view, tab_key(Tab::Hidden)));
+}
+
+#[test]
+fn the_options_hide_and_show_a_program_by_key_and_pad() {
+    let mut library = library(&["a"]);
+    let idle = Activity::default();
+    for hidden in [false, true] {
+        library.entries[0].file.programs[0].hidden = hidden;
+        let mut console = Console::new(Clock::default());
+        if hidden {
+            for key in [KEY_UP, KEY_RIGHT, KEY_RIGHT, KEY_RIGHT, KEY_DOWN] {
+                press(&mut console, key, &library);
+            }
+        }
+        console.on_pad(PadEvent::Menu, &library, &idle);
+        let rows = console
+            .panel()
+            .map(|panel| panel.rows(&library, &idle, &[], false))
+            .unwrap_or_default();
+        assert_eq!(rows.last(), Some(&Row::Hide));
+        for _ in 1..rows.len() {
+            console.on_pad(PadEvent::Nav(Dir::Down), &library, &idle);
+        }
+        assert_eq!(
+            press(&mut console, KEY_RETURN, &library),
+            Some(ConsoleAction::SetHidden(id("a"), !hidden))
+        );
+        assert!(console.panel().is_none());
+    }
 }

@@ -9,7 +9,7 @@ use std::{
     ffi::OsString,
     fs::{self, File, OpenOptions, TryLockError},
     io,
-    path::Path,
+    path::{Path, PathBuf},
     process::ExitCode,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -25,8 +25,11 @@ use celestina_app::{
 };
 use celestina_app_overlay::{run_overlay, OverlaySpec};
 use pirita_console::{
-    self as console, clock_at, cover_search::Stage, covers::Covers, nav::KEY_MENU, Clock, Console,
-    ConsoleAction,
+    self as console, clock_at,
+    cover_search::Stage,
+    covers::Covers,
+    nav::{KEY_F10, KEY_MENU},
+    Clock, Console, ConsoleAction,
 };
 use pirita_core::{
     apply_edit, catalogue, store, Activity, ActivitySource, CoverOrigin, Edit, Failure, Live,
@@ -180,9 +183,17 @@ pub enum Effect {
     /// The window on the program's page; the game stays frozen.
     Open(ProgramId),
     Runner(ProgramId, RunnerId),
+    Hide(ProgramId, bool),
     Search(ProgramId),
     Cover(ProgramId, Grid),
     Offer,
+}
+
+/// A choice for the saver's queue.
+struct SaveJob {
+    manifest: PathBuf,
+    id: ProgramId,
+    edit: Edit,
 }
 
 /// The app on the overlay surface.
@@ -214,6 +225,8 @@ pub struct Over {
     path: OsString,
     dirs: Option<Dirs>,
     runners: Vec<RunnerInfo>,
+    /// The one saver's queue, once it started: choices are written in order.
+    saver: Option<mpsc::Sender<SaveJob>>,
     /// The cover worker's inbox, once it started.
     cover_jobs: Option<mpsc::Sender<CoverJob>>,
     posts: Posts<Msg>,
@@ -241,6 +254,7 @@ impl Over {
             path,
             dirs: None,
             runners: Vec::new(),
+            saver: None,
             cover_jobs: None,
             posts: Posts::new(),
         }
@@ -287,6 +301,7 @@ impl Over {
             Some(ConsoleAction::Options(_)) => Effect::Offer,
             Some(ConsoleAction::Window(id)) => Effect::Open(id),
             Some(ConsoleAction::ChooseRunner(id, runner)) => Effect::Runner(id, runner),
+            Some(ConsoleAction::SetHidden(id, hidden)) => Effect::Hide(id, hidden),
             // A copy of the prefix would die with the layer: the panel does
             // not offer it over a game.
             Some(ConsoleAction::MakeLoose(..)) => Effect::None,
@@ -403,6 +418,16 @@ impl Over {
                     });
                 }
             }
+            // Applied here too, so the shelf changes before the disk answers.
+            Effect::Hide(id, hidden) => {
+                self.save(&id, Edit::Hidden(hidden));
+                if let Some(dir) = self.library.program(&id).map(|p| p.entry.dir.clone()) {
+                    if let Some(entry) = self.library.entry_mut(&dir) {
+                        apply_edit(&mut entry.file, &id, Edit::Hidden(hidden));
+                    }
+                }
+                self.console.settle(&self.library);
+            }
             Effect::Search(id) => self.search_cover(&id),
             Effect::Cover(program, grid) => {
                 let picked = program.clone();
@@ -433,14 +458,28 @@ impl Over {
         let Some(manifest) = self.library.program(id).map(|found| found.entry.manifest()) else {
             return;
         };
-        let id = id.clone();
-        self.pending += 1;
-        self.spawn("pirita-saver", move |post| {
-            if let Err(error) = write(&manifest, &id, edit) {
-                eprintln!("pirita: {error}");
+        if self.saver.is_none() {
+            let (sender, receiver) = mpsc::channel::<SaveJob>();
+            let started = self.spawn_checked("pirita-saver", move |post| {
+                for job in receiver {
+                    if let Err(error) = write(&job.manifest, &job.id, job.edit) {
+                        eprintln!("pirita: {error}");
+                    }
+                    post(Msg::Saved(Library::load(&dirs).0));
+                }
+            });
+            if started {
+                self.saver = Some(sender);
             }
-            post(Msg::Saved(Library::load(&dirs).0));
-        });
+        }
+        let job = SaveJob {
+            manifest,
+            id: id.clone(),
+            edit,
+        };
+        if self.saver.as_ref().is_some_and(|s| s.send(job).is_ok()) {
+            self.pending += 1;
+        }
     }
 
     /// A runner is taken, unless it is older than what last touched a shared
@@ -803,6 +842,7 @@ impl App for Over {
             }
             Msg::Saved(library) => {
                 self.library = library;
+                self.console.settle(&self.library);
                 self.settled(cx);
             }
             Msg::Cover(result) => self.cover_result(result, cx),
@@ -828,6 +868,20 @@ impl App for Over {
     }
 
     fn tick(&mut self, _cx: &mut TickCx<'_>) {}
+}
+
+/// The Menu key and Shift+F10, both console mode's "Opciones".
+fn shortcuts() -> Vec<Shortcut> {
+    [(KEY_MENU, false), (KEY_F10, true)]
+        .into_iter()
+        .map(|(keysym, shift)| Shortcut {
+            id: SHORTCUT_MENU,
+            keysym,
+            ctrl: false,
+            shift,
+            alt: false,
+        })
+        .collect()
 }
 
 /// The layer over the paused game `id`. Fails, so the watcher shows its
@@ -857,13 +911,7 @@ pub fn main(id: ProgramId, common: &CommonArgs) -> ExitCode {
     let failed = Arc::clone(&app.failed);
     let spec = OverlaySpec {
         namespace: NAMESPACE,
-        shortcuts: vec![Shortcut {
-            id: SHORTCUT_MENU,
-            keysym: KEY_MENU,
-            ctrl: false,
-            shift: false,
-            alt: false,
-        }],
+        shortcuts: shortcuts(),
         exit_after: common.exit_after,
         metrics: common.metrics,
     };

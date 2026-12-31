@@ -26,6 +26,8 @@ const KEY_KP_ENTER: u32 = 0xff8d;
 const KEY_SPACE: u32 = 0x20;
 pub const KEY_ESCAPE: u32 = 0xff1b;
 pub const KEY_MENU: u32 = 0xff67;
+/// With Shift, the Menu key's other spelling.
+pub const KEY_F10: u32 = 0xffc7;
 pub const KEY_LEFT: u32 = 0xff51;
 pub const KEY_UP: u32 = 0xff52;
 pub const KEY_RIGHT: u32 = 0xff53;
@@ -38,10 +40,20 @@ pub enum Tab {
     Games,
     Recent,
     Bottles,
+    /// Only the hidden programs; there while there are some.
+    Hidden,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Games, Tab::Recent, Tab::Bottles];
+    pub const ALL: [Tab; 4] = [Tab::Games, Tab::Recent, Tab::Bottles, Tab::Hidden];
+
+    /// The tabs the top bar offers for `library`.
+    pub fn offered(library: &Library) -> impl Iterator<Item = Tab> {
+        let hidden = library.programs().iter().any(|p| p.program.hidden);
+        Tab::ALL
+            .into_iter()
+            .filter(move |tab| hidden || *tab != Tab::Hidden)
+    }
 }
 
 /// What the top bar's focus is on.
@@ -52,18 +64,16 @@ pub enum TopItem {
 }
 
 impl TopItem {
-    const ORDER: [TopItem; 4] = [
-        TopItem::Tab(Tab::Games),
-        TopItem::Tab(Tab::Recent),
-        TopItem::Tab(Tab::Bottles),
-        TopItem::Manage,
-    ];
-
-    /// The item `delta` places on, among the first `count` of the bar.
-    fn at(&self, delta: isize, count: usize) -> TopItem {
-        let here = Self::ORDER.iter().position(|i| i == self).unwrap_or(0);
-        let next = here.saturating_add_signed(delta).min(count - 1);
-        Self::ORDER[next]
+    /// The item `delta` places on in the bar: its tabs, then `Gestionar`,
+    /// which the layer over a game has not.
+    fn at(self, delta: isize, library: &Library, over: bool) -> TopItem {
+        let order: Vec<TopItem> = Tab::offered(library)
+            .map(TopItem::Tab)
+            .chain((!over).then_some(TopItem::Manage))
+            .collect();
+        let here = order.iter().position(|i| *i == self).unwrap_or(0);
+        let next = here.saturating_add_signed(delta);
+        order.get(next).or(order.last()).copied().unwrap_or(self)
     }
 }
 
@@ -282,6 +292,7 @@ impl Console {
                     | ConsoleAction::CloseGame(_)
                     | ConsoleAction::Window(_)
                     | ConsoleAction::MakeLoose(..)
+                    | ConsoleAction::SetHidden(..)
             )
         ) {
             self.panel = None;
@@ -303,6 +314,17 @@ impl Console {
 
     pub fn set_clock(&mut self, clock: Clock) {
         self.clock = clock;
+    }
+
+    /// Leaves the hidden tab once `library` has nothing hidden: the host
+    /// calls it after the library changes.
+    pub fn settle(&mut self, library: &Library) {
+        if self.tab == Tab::Hidden && !Tab::offered(library).any(|t| t == Tab::Hidden) {
+            self.select_tab(Tab::Games);
+            if self.zone == Zone::Top(TopItem::Tab(Tab::Hidden)) {
+                self.zone = Zone::Top(TopItem::Tab(Tab::Games));
+            }
+        }
     }
 
     /// Puts the focus on the first tile of `"Juegos"`, where the paused game is.
@@ -484,7 +506,7 @@ impl Console {
             self.focus_tile(index, &ids);
             return None;
         }
-        if let Some(tab) = Tab::ALL.into_iter().find(|t| tab_key(*t) == key) {
+        if let Some(tab) = Tab::offered(library).find(|t| tab_key(*t) == key) {
             self.zone = Zone::Top(TopItem::Tab(tab));
             self.select_tab(tab);
             return None;
@@ -573,8 +595,8 @@ impl Console {
             (Input::Down, Zone::Shelf) => None,
             (Input::Accept, Zone::Shelf) => focused.map(|id| primary_action(activity, id)),
             (Input::Left | Input::Right, Zone::Top(item)) => {
-                let count = TopItem::ORDER.len() - usize::from(self.over);
-                let item = item.at(if input == Input::Left { -1 } else { 1 }, count);
+                let delta = if input == Input::Left { -1 } else { 1 };
+                let item = item.at(delta, library, self.over);
                 self.zone = Zone::Top(item);
                 if let TopItem::Tab(tab) = item {
                     self.select_tab(tab);

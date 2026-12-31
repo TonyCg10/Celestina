@@ -10,7 +10,7 @@ use celestina_app_pieces::{state, State};
 use celestina_paint::{Role, Weight};
 use celestina_tokens::generated::{border, icon};
 use celestina_ui::{view, FieldId, Key, View};
-use pirita_core::ProgramId;
+use pirita_core::{BottleSlug, Listing, ProgramId};
 use pirita_io::library::{Library, ProgramRef};
 use taffy::{FlexWrap, LengthPercentage};
 
@@ -57,18 +57,8 @@ pub enum Filter {
     All,
     Recent,
     MostPlayed,
-}
-
-impl Filter {
-    pub const ALL: [Filter; 3] = [Filter::All, Filter::Recent, Filter::MostPlayed];
-
-    pub fn index(self) -> usize {
-        Filter::ALL.iter().position(|f| *f == self).unwrap_or(0)
-    }
-
-    pub fn at(index: usize) -> Filter {
-        Filter::ALL.get(index).copied().unwrap_or_default()
-    }
+    /// Only the hidden programs; offered while the list has some.
+    Hidden,
 }
 
 /// Which programs a grid draws before filtering.
@@ -76,6 +66,28 @@ impl Filter {
 pub enum Scope {
     Everything,
     Loose,
+    /// An environment's page, in its file's order.
+    Bottle(BottleSlug),
+}
+
+impl Scope {
+    /// The programs of the scope, hidden or not.
+    fn all<'a>(&self, library: &'a Library) -> Vec<ProgramRef<'a>> {
+        match self {
+            Scope::Everything => library.programs(),
+            Scope::Loose => library.loose_programs(),
+            Scope::Bottle(slug) => library.programs_of(slug),
+        }
+    }
+}
+
+/// How many programs of `scope` are hidden.
+pub fn hidden_count(library: &Library, scope: &Scope, activity: &Activity) -> usize {
+    scope
+        .all(library)
+        .iter()
+        .filter(|p| activity.lists(p.program, Listing::Hidden))
+        .count()
 }
 
 /// The programs of `scope` that pass `filter` and `query`, in the order the grid shows.
@@ -87,15 +99,19 @@ pub fn visible<'a>(
     query: &str,
 ) -> Vec<ProgramRef<'a>> {
     let query = query.trim().to_lowercase();
-    let mut found: Vec<ProgramRef<'a>> = match scope {
-        Scope::Everything => library.programs(),
-        Scope::Loose => library.loose_programs(),
-    }
-    .into_iter()
-    .filter(|p| query.is_empty() || p.program.name.to_lowercase().contains(&query))
-    .collect();
+    let listing = match filter {
+        Filter::Hidden => Listing::Hidden,
+        _ => Listing::Visible,
+    };
+    let mut found: Vec<ProgramRef<'a>> = scope
+        .all(library)
+        .into_iter()
+        .filter(|p| activity.lists(p.program, listing))
+        .filter(|p| query.is_empty() || p.program.name.to_lowercase().contains(&query))
+        .collect();
     match filter {
-        Filter::All => found.sort_by_key(|p| p.program.name.to_lowercase()),
+        Filter::All | Filter::Hidden if matches!(scope, Scope::Bottle(_)) => {}
+        Filter::All | Filter::Hidden => found.sort_by_key(|p| p.program.name.to_lowercase()),
         Filter::Recent => {
             found.retain(|p| activity.totals_of(&p.program.id).last_unix.is_some());
             found.sort_by_key(|p| std::cmp::Reverse(activity.totals_of(&p.program.id).last_unix));
@@ -128,13 +144,46 @@ pub fn filter_menu_key() -> Key {
     Key::named("pirita-filter-menu")
 }
 
-/// The filters the narrow bar's menu offers, in order, with their labels.
-pub fn filter_options() -> Vec<(Filter, &'static str)> {
-    vec![
-        (Filter::All, copy::FILTER_ALL),
-        (Filter::Recent, copy::FILTER_RECENT),
-        (Filter::MostPlayed, copy::FILTER_MOST_PLAYED),
-    ]
+/// The filters a list of `scope` offers, with their labels: an
+/// environment's page only tells apart its hidden programs, and offers
+/// nothing while it has none.
+pub fn filter_options(scope: &Scope, hidden: usize) -> Vec<(Filter, String)> {
+    let mut options = match scope {
+        Scope::Bottle(_) if hidden == 0 => Vec::new(),
+        Scope::Bottle(_) => vec![(Filter::All, copy::FILTER_ALL.to_owned())],
+        Scope::Everything | Scope::Loose => vec![
+            (Filter::All, copy::FILTER_ALL.to_owned()),
+            (Filter::Recent, copy::FILTER_RECENT.to_owned()),
+            (Filter::MostPlayed, copy::FILTER_MOST_PLAYED.to_owned()),
+        ],
+    };
+    if hidden > 0 {
+        options.push((Filter::Hidden, copy::hidden_filter(hidden)));
+    }
+    options
+}
+
+/// The filter's control: segments, or the menu button where the bar is narrow.
+pub fn filter_control(
+    cx: &ViewCx<'_>,
+    options: &[(Filter, String)],
+    filter: Filter,
+    segments: bool,
+) -> View {
+    if segments {
+        let labels: Vec<&str> = options.iter().map(|(_, label)| label.as_str()).collect();
+        let selected = options.iter().position(|(f, _)| *f == filter);
+        segmented(filter_key(), &labels, selected.unwrap_or(0), cx)
+    } else {
+        tool_button(
+            filter_menu_key(),
+            "view-sort-descending",
+            Label::new(copy::FILTER),
+            true,
+            true,
+            cx,
+        )
+    }
 }
 
 pub fn search_key() -> Key {
@@ -217,12 +266,15 @@ fn tile(
     let card = card_state(activity, &program.program.id, now);
     let lit = cx.lit(key);
     let play = cx.lit(tile_play_key(index));
-    let mut cover = ui::cover(
-        Key::indexed("pirita-tile-cover", index as u64),
-        cover_size,
-        cx.theme.metrics.radius.md,
-        cx.scale,
-        covers.of(program.program, cover_size, cx.scale),
+    let mut cover = ui::dimmed(
+        ui::cover(
+            Key::indexed("pirita-tile-cover", index as u64),
+            cover_size,
+            cx.theme.metrics.radius.md,
+            cx.scale,
+            covers.of(program.program, cover_size, cx.scale),
+        ),
+        program.program.hidden,
     );
     let native = program.program.native.then_some(Badge::Linux);
     if let Some(state) = card.badge.or(native) {
@@ -396,30 +448,13 @@ pub fn grid(cx: &ViewCx<'_>, data: &GridData<'_>) -> View {
 }
 
 /// The library's bar: the filter, the search field and the two icon buttons.
-pub fn bar_controls(cx: &ViewCx<'_>, filter: Filter, with_filter: bool) -> Vec<View> {
-    let mut controls = Vec::new();
-    if with_filter {
-        controls.push(segmented(
-            filter_key(),
-            &[
-                copy::FILTER_ALL,
-                copy::FILTER_RECENT,
-                copy::FILTER_MOST_PLAYED,
-            ],
-            filter.index(),
-            cx,
-        ));
-    }
-    if !with_filter {
-        controls.push(tool_button(
-            filter_menu_key(),
-            "view-sort-descending",
-            Label::new(copy::FILTER),
-            true,
-            true,
-            cx,
-        ));
-    }
+pub fn bar_controls(
+    cx: &ViewCx<'_>,
+    options: &[(Filter, String)],
+    filter: Filter,
+    with_filter: bool,
+) -> Vec<View> {
+    let mut controls = vec![filter_control(cx, options, filter, with_filter)];
     controls.push(tool_button(
         add_key(),
         "plus",

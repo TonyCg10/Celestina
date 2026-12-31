@@ -16,7 +16,7 @@ mod view;
 use celestina_ui::UiEvent;
 use std::path::Path;
 
-use pirita_core::activity::{Activity, Failure, Live, ScriptMoment};
+use pirita_core::activity::{Activity, Failure, Listing, Live, ScriptMoment};
 use pirita_core::{ProgramId, RunnerId};
 use pirita_io::library::{Library, ProgramRef};
 use pirita_io::pad::PadEvent;
@@ -38,6 +38,8 @@ pub enum ConsoleAction {
     /// The program's page in the window, from the panel.
     Window(ProgramId),
     ChooseRunner(ProgramId, RunnerId),
+    /// Out of the lists (`true`) or back in them.
+    SetHidden(ProgramId, bool),
     /// A copy of its own, with this runner or else the environment's.
     MakeLoose(ProgramId, Option<RunnerId>),
     SearchCover(ProgramId),
@@ -139,7 +141,8 @@ pub fn secondary_action(activity: &Activity, id: &ProgramId) -> ConsoleAction {
 /// The programs a tab lists, in the order the row shows them: by name, by
 /// last session (newest first, never-played left out), or grouped by bottle
 /// (named bottles by name, then the loose programs). The game paused last
-/// comes before all of them.
+/// comes before all of them. A hidden program is only in its own tab,
+/// except while its game lives ([`Activity::lists`]).
 pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<ProgramRef<'a>> {
     let by_name = |a: &ProgramRef<'_>, b: &ProgramRef<'_>| {
         a.program
@@ -148,7 +151,7 @@ pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<Pro
             .cmp(&b.program.name.to_lowercase())
     };
     let mut shown = match tab {
-        Tab::Games => {
+        Tab::Games | Tab::Hidden => {
             let mut all = library.programs();
             all.sort_by(by_name);
             all
@@ -172,6 +175,11 @@ pub fn shelf<'a>(library: &'a Library, activity: &Activity, tab: Tab) -> Vec<Pro
             all
         }
     };
+    let listing = match tab {
+        Tab::Hidden => Listing::Hidden,
+        _ => Listing::Visible,
+    };
+    shown.retain(|p| activity.lists(p.program, listing));
     if let Some(at) = activity
         .paused_last()
         .and_then(|id| shown.iter().position(|p| p.program.id == *id))

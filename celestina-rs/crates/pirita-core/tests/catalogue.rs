@@ -70,6 +70,7 @@ fn program(id: &str, runner: Setting<RunnerId>) -> Program {
         },
         broken: false,
         native: false,
+        hidden: false,
     }
 }
 

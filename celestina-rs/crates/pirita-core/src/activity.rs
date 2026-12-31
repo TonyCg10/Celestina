@@ -3,7 +3,16 @@
 
 use std::collections::BTreeMap;
 
-use crate::ids::ProgramId;
+use crate::{ids::ProgramId, program::Program};
+
+/// Which programs a list is asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Listing {
+    #[default]
+    Visible,
+    /// Only the hidden ones.
+    Hidden,
+}
 
 /// Which of a program's two scripts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -143,6 +152,16 @@ pub struct Activity {
 }
 
 impl Activity {
+    /// Whether a list asked for `listing` shows `program`. Every list of
+    /// programs asks here. A hidden program whose game lives stays in the
+    /// visible lists, so it can always be resumed or closed.
+    pub fn lists(&self, program: &Program, listing: Listing) -> bool {
+        match listing {
+            Listing::Visible => !program.hidden || self.live_of(&program.id).is_some(),
+            Listing::Hidden => program.hidden,
+        }
+    }
+
     pub fn new(
         totals: BTreeMap<ProgramId, PlayTotals>,
         live: BTreeMap<ProgramId, Live>,

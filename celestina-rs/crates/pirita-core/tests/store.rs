@@ -67,6 +67,7 @@ fn sample() -> BottleFile {
         settings,
         broken: false,
         native: false,
+        hidden: false,
     });
     file.programs.push(Program {
         id: ProgramId("1c1f".into()),
@@ -81,6 +82,7 @@ fn sample() -> BottleFile {
         settings: ProgramSettings::default(),
         broken: true,
         native: false,
+        hidden: false,
     });
     file
 }

@@ -214,6 +214,7 @@ fn tab_words(tab: Tab) -> &'static str {
         Tab::Games => copy::CONSOLE_TAB_GAMES,
         Tab::Recent => copy::FILTER_RECENT,
         Tab::Bottles => copy::CONSOLE_TAB_BOTTLES,
+        Tab::Hidden => copy::HIDDEN,
     }
 }
 
@@ -432,7 +433,7 @@ fn key_tag(key: Key) -> u64 {
     }
 }
 
-fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
+fn top_bar(cx: &ViewCx<'_>, console: &Console, library: &Library, m: &ConsoleMetrics) -> View {
     let k = m.k;
     let focus = match console.zone() {
         Zone::Top(item) => Some(item),
@@ -443,7 +444,7 @@ fn top_bar(cx: &ViewCx<'_>, console: &Console, m: &ConsoleMetrics) -> View {
         .gap(16.0 * k)
         .absolute(m.margin, m.top);
     bar.style.align_items = AlignItems::CENTER;
-    for tab in Tab::ALL {
+    for tab in Tab::offered(library) {
         let words = tab_words(tab);
         let selected = tab == console.tab();
         let mut node = view::row(tab_key(tab))
@@ -570,13 +571,16 @@ fn tile(
         .radius(TILE_RADIUS * k)
         .interactive()
         .label(program.program.name.clone())
-        .child(cover_view(
-            Key::indexed("console-tile-cover", index as u64),
-            program,
-            (side, side),
-            TILE_RADIUS * k,
-            covers,
-            cx,
+        .child(ui::dimmed(
+            cover_view(
+                Key::indexed("console-tile-cover", index as u64),
+                program,
+                (side, side),
+                TILE_RADIUS * k,
+                covers,
+                cx,
+            ),
+            program.program.hidden,
         ));
     if let Some(live) = activity.live_of(&program.program.id) {
         node = node.child(badge(index, live, k));
@@ -988,7 +992,9 @@ fn shelf_view(
         root.fill(Role::Canvas)
     };
     if shown.is_empty() {
-        return root.child(empty(cx, k)).child(top_bar(cx, console, &m));
+        return root
+            .child(empty(cx, k))
+            .child(top_bar(cx, console, library, &m));
     }
     let at = console.focused(&ids);
     let focused = &shown[at];
@@ -1046,7 +1052,7 @@ fn shelf_view(
             .absolute(size.0 - m.margin - w, frame.body_top),
         );
     }
-    root = root.child(top_bar(cx, console, &m)).child(row(
+    root = root.child(top_bar(cx, console, library, &m)).child(row(
         cx,
         console,
         &shown,

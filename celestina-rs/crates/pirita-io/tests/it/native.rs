@@ -75,6 +75,7 @@ fn a_native_program_gets_a_home_and_no_prefix() -> Result {
         settings: ProgramSettings::default(),
         broken: false,
         native: false,
+        hidden: false,
     };
     let entry = create_native(&dirs, &program)?;
     assert!(entry.is_native() && entry.dir.starts_with(&dirs.loose));

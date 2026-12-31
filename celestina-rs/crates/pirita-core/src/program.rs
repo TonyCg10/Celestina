@@ -86,6 +86,10 @@ pub struct Program {
     /// runner, started by `launch::native`.
     #[serde(default)]
     pub native: bool,
+    /// Left out of every list until asked for; still installed. What a list
+    /// shows is [`crate::activity::Activity::lists`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
 }
 
 impl Program {

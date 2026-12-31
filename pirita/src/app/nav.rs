@@ -9,8 +9,8 @@ use celestina_app::{
 };
 use celestina_app_pieces::{state, State};
 use celestina_ui::{Key, View};
-use pirita_core::{BottleSlug, ProgramId};
-use pirita_io::library::Library;
+use pirita_core::{Activity, BottleSlug, Listing, ProgramId};
+use pirita_io::library::{Library, ProgramRef};
 
 use crate::copy;
 
@@ -46,7 +46,13 @@ pub enum SideItem {
 }
 
 /// The list for `library`: the items in order, group labels included.
-pub fn side_items(library: &Library) -> Vec<SideItem> {
+pub fn side_items(library: &Library, activity: &Activity) -> Vec<SideItem> {
+    let count = |programs: &[ProgramRef<'_>]| {
+        programs
+            .iter()
+            .filter(|p| activity.lists(p.program, Listing::Visible))
+            .count()
+    };
     let page = |page, icon, title: &str, count| SideItem::Page {
         page,
         icon,
@@ -62,14 +68,14 @@ pub fn side_items(library: &Library) -> Vec<SideItem> {
             Page::Bottle(bottle.file.bottle.slug.clone()),
             "hard-drive",
             bottle.name(),
-            Some(bottle.file.programs.len()),
+            Some(count(&library.programs_of(&bottle.file.bottle.slug))),
         ));
     }
     items.push(page(
         Page::Loose,
         "package",
         copy::LOOSE,
-        Some(library.loose_programs().len()),
+        Some(count(&library.loose_programs())),
     ));
     items.push(SideItem::NewBottle);
     items.push(SideItem::Group(copy::TOOLS));

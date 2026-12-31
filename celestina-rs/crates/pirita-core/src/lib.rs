@@ -16,7 +16,8 @@ pub mod store;
 pub mod version;
 
 pub use activity::{
-    Activity, ActivitySource, Failure, Live, NoActivity, PlayTotals, ScriptFault, ScriptMoment,
+    Activity, ActivitySource, Failure, Listing, Live, NoActivity, PlayTotals, ScriptFault,
+    ScriptMoment,
 };
 pub use bottle::{Bottle, Dependency, DependencySource};
 pub use edit::{
