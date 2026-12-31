@@ -642,6 +642,7 @@ const UUID: &str = "0000110d-0000-1000-8000-00805f9b34fb";
 
 fn push(name: &str) -> PairingAsk {
     PairingAsk::Push(PushAsk {
+        push: 5,
         device: address(STRANGER),
         alias: "Pixel 8".to_owned(),
         name: name.to_owned(),
@@ -652,6 +653,7 @@ fn push(name: &str) -> PairingAsk {
 
 fn pushed(accept: bool) -> IslandAction {
     IslandAction::Push {
+        push: 5,
         device: address(STRANGER),
         accept,
     }

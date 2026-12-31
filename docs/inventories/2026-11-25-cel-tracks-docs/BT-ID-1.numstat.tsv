@@ -1,0 +1,39 @@
+# BT-ID-1 exact change inventory
+
+Base revision	8fbc6ee891d41da25d84c46352fe1f032ec5d7ec
+Pathspec	celestina-rs/crates/celestina-settings/src/quiet.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/agent.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/obex.rs
+Pathspec	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/connectivity/asks.rs
+Pathspec	celestina/src/connectivity/mod.rs
+Pathspec	celestina/src/connectivity/obex.rs
+Pathspec	celestina/src/connectivity/pairing.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/tests/bluetooth_steps.rs
+Pathspec	docs/evidence/2026-12-31-bt-id-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BT-ID-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+9	4	c007cea50af277b8947b47712ca526ff70ec1006fd05349abbe1b9b548fdfb2e	celestina-rs/crates/celestina-settings/src/quiet.rs
+59	20	26847f4572a29f834f796684fd956a2857333fcd980f0e07331dddf3377cdfec	celestina-rs/crates/cuprita-core/src/bluez/agent.rs
+147	48	d240b7253da203843c1d8f62392520d61dc891747d7308182edb29967198f9c4	celestina-rs/crates/cuprita-core/src/bluez/obex.rs
+76	28	16549b383be1be46f4addd772b062f992ce42a047a3ff69bd18ae0724eb2be10	celestina-rs/crates/cuprita-core/src/bluez/slot.rs
+22	7	e18b1d7ac858a6c8b12dc9f31eadb099b8a246ec2186994bbbc3e333d31d124c	celestina/src/app.rs
+13	6	04af4dddb87d21b3d0e4c8848730d0f649cdefcbf04410c849945e025148d807	celestina/src/connectivity/asks.rs
+5	5	7d3591eeba2c73f52542e74eb3c4bcac151461133802e92e786b962ede13f34c	celestina/src/connectivity/mod.rs
+117	38	e050b0660a48e51823100c12863939344490f82826f04804d1ce7e583c5c2513	celestina/src/connectivity/obex.rs
+2	0	f4db00e86eae669d68ff825830f9d448e8a90d4578830e45a9b39adfb8e77d06	celestina/src/connectivity/pairing.rs
+1	0	07a04a49e46b07eedf75998243c536dd134ad773c5e7ce8cf05ddc3c7f2b97aa	celestina/src/island/mod.rs
+7	2	41d3494f4b412f9266c8fadc77aeeb80bbc3ad87457c772c56395f19f1f6e055	celestina/src/island/page_sheets.rs
+2	0	405faa0b2d6b01023a615aa7e711e95b0b47b14a94920957564e22495a407796	celestina/src/island/tests/bluetooth_steps.rs
+71	0	16a108a82e3a39f61cd1943f7d7570a2da01d20347ccfca7a31aea1802799536	docs/evidence/2026-12-31-bt-id-1.md
+39	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BT-ID-1.numstat.tsv
+1	0	0fce81ec773de6d4da0d017f33679a49ecf300be53b361449d4edf719b0885a3	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	f8fc7e5eb0dbb150f7cc565519b30f6d482edc97cfaf9357a2cd0947762986a1	docs/standards/traps.md

@@ -43,10 +43,6 @@ fn canceled() -> AgentError {
     AgentError::Canceled("the request was cancelled".to_owned())
 }
 
-fn cancel_waiting(slot: &Shared<AgentAnswer>, device: Option<&str>) -> bool {
-    slot::cancel_waiting(slot, device, AgentAnswer::Cancelled)
-}
-
 struct AgentObject {
     requests: Sender<AgentRequest>,
     slot: Shared<AgentAnswer>,
@@ -56,14 +52,21 @@ impl AgentObject {
     /// Sends `device`'s `request` to the window and waits for its answer;
     /// refused at once while another request waits.
     async fn ask(&self, device: &str, request: AgentRequest) -> Result<AgentAnswer, AgentError> {
-        if !claim(&self.slot, device) {
+        if claim(&self.slot, device).is_none() {
             return Err(rejected());
         }
         // From here the future frees the slot however the call ends.
         let answer = Answer(Arc::clone(&self.slot));
-        if self.requests.send(request).is_err() {
-            // No window to ask: refuse rather than pair blind.
-            return Err(rejected());
+        {
+            // Locked across the send: a cancel stops the request or follows it.
+            let slot = slot::lock(&self.slot);
+            if slot.answer.is_some() {
+                return Err(canceled());
+            }
+            if self.requests.send(request).is_err() {
+                // No window to ask: refuse rather than pair blind.
+                return Err(rejected());
+            }
         }
         Ok(answer.await)
     }
@@ -84,6 +87,14 @@ impl AgentObject {
             AgentAnswer::Confirmed => Ok(()),
             _ => Err(rejected()),
         }
+    }
+
+    /// Closes whatever is shown. The window hears it before the cancelled call
+    /// resumes, so it never closes the dialog of a later request.
+    fn withdraw(&self) {
+        slot::cancel_waiting_telling(&self.slot, None, AgentAnswer::Cancelled, |_| {
+            self.say(AgentRequest::Cancel);
+        });
     }
 
     fn say(&self, request: AgentRequest) {
@@ -137,8 +148,7 @@ impl AgentObject {
     /// BlueZ unregistered the agent (it is shutting down): whatever was
     /// shown is withdrawn.
     async fn release(&self) {
-        cancel_waiting(&self.slot, None);
-        self.say(AgentRequest::Cancel);
+        self.withdraw();
     }
 
     async fn request_pin_code(&self, device: OwnedObjectPath) -> Result<String, AgentError> {
@@ -223,8 +233,7 @@ impl AgentObject {
     /// BlueZ withdrew its request: the waiting one, or a passkey shown with
     /// nothing waiting. Either way the dialog closes.
     async fn cancel(&self) {
-        cancel_waiting(&self.slot, None);
-        self.say(AgentRequest::Cancel);
+        self.withdraw();
     }
 }
 
@@ -296,7 +305,33 @@ pub fn serve_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bluez::slot::lock;
+    use crate::bluez::slot::{lock, OnWake};
+    use std::future::Future;
+
+    #[test]
+    fn a_cancel_or_release_is_told_before_the_call_is_woken() {
+        for released in [false, true] {
+            let (object, rx) = rig();
+            let told = Arc::new(OnWake(std::sync::Mutex::new((rx, None))));
+            let waker = std::task::Waker::from(Arc::clone(&told));
+            let mut cx = std::task::Context::from_waker(&waker);
+            let request = AgentRequest::Authorize {
+                device: "Teclado".to_owned(),
+            };
+            let mut call = std::pin::pin!(object.ask("/org/bluez/hci0/dev_A", request.clone()));
+            assert!(call.as_mut().poll(&mut cx).is_pending());
+            let shown = told.0.lock().expect("not poisoned").0.try_recv();
+            assert_eq!(shown, Ok(request));
+
+            if released {
+                zbus::block_on(object.release());
+            } else {
+                zbus::block_on(object.cancel());
+            }
+            let seen = told.0.lock().expect("not poisoned").1.clone();
+            assert_eq!(seen, Some(AgentRequest::Cancel), "released: {released}");
+        }
+    }
 
     #[test]
     fn device_paths_read_as_addresses() {
@@ -320,7 +355,7 @@ mod tests {
         // Nothing waits: dropped.
         deliver(&slot, AgentAnswer::Confirmed);
         assert!(lock(&slot).answer.is_none());
-        assert!(claim(&slot, "/org/bluez/hci0/dev_A"));
+        assert!(claim(&slot, "/org/bluez/hci0/dev_A").is_some());
         deliver(&slot, AgentAnswer::Rejected);
         let answer = zbus::block_on(Answer(Arc::clone(&slot)));
         assert_eq!(answer, AgentAnswer::Rejected);
@@ -330,8 +365,8 @@ mod tests {
     #[test]
     fn a_second_request_while_one_waits_is_refused() {
         let slot = Shared::<AgentAnswer>::default();
-        assert!(claim(&slot, "/org/bluez/hci0/dev_A"));
-        assert!(!claim(&slot, "/org/bluez/hci0/dev_B"));
+        assert!(claim(&slot, "/org/bluez/hci0/dev_A").is_some());
+        assert!(claim(&slot, "/org/bluez/hci0/dev_B").is_none());
         // The waiting request is still device A's, and the answer reaches it.
         deliver(&slot, AgentAnswer::Confirmed);
         assert_eq!(
@@ -343,13 +378,13 @@ mod tests {
             AgentAnswer::Confirmed
         );
         // Free again once answered.
-        assert!(claim(&slot, "/org/bluez/hci0/dev_B"));
+        assert!(claim(&slot, "/org/bluez/hci0/dev_B").is_some());
     }
 
     #[test]
     fn a_cancel_for_another_device_is_ignored() {
         let slot = Shared::<AgentAnswer>::default();
-        assert!(claim(&slot, "/org/bluez/hci0/dev_A"));
+        assert!(claim(&slot, "/org/bluez/hci0/dev_A").is_some());
         assert!(!cancel_waiting(&slot, Some("/org/bluez/hci0/dev_B")));
         assert!(lock(&slot).answer.is_none());
         assert!(cancel_waiting(&slot, Some("/org/bluez/hci0/dev_A")));
@@ -364,9 +399,13 @@ mod tests {
     #[test]
     fn an_abandoned_call_frees_the_slot() {
         let slot = Shared::<AgentAnswer>::default();
-        assert!(claim(&slot, "/org/bluez/hci0/dev_A"));
+        assert!(claim(&slot, "/org/bluez/hci0/dev_A").is_some());
         drop(Answer(Arc::clone(&slot)));
-        assert!(claim(&slot, "/org/bluez/hci0/dev_B"));
+        assert!(claim(&slot, "/org/bluez/hci0/dev_B").is_some());
+    }
+
+    fn cancel_waiting(slot: &Shared<AgentAnswer>, device: Option<&str>) -> bool {
+        slot::cancel_waiting(slot, device, AgentAnswer::Cancelled)
     }
 
     fn rig() -> (AgentObject, std::sync::mpsc::Receiver<AgentRequest>) {

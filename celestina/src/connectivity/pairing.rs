@@ -113,6 +113,8 @@ pub enum PairingAsk {
 /// An incoming file the person is asked to accept. Every text is cleaned.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PushAsk {
+    /// Which push this is; its answer names it, so it applies to no other.
+    pub push: u64,
     /// The sender, listed or not; an address of zeros when obexd gave none (the key of this
     /// ask's answer only; it names no device).
     pub device: BtAddress,

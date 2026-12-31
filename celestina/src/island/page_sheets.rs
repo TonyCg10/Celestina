@@ -928,10 +928,14 @@ impl Island {
         let SheetStep::Push(push) = open.step() else {
             return None;
         };
-        let device = push.device.clone();
+        let (device, push) = (push.device.clone(), push.push);
         open.settle();
         self.step_back();
-        Some(IslandAction::Push { device, accept })
+        Some(IslandAction::Push {
+            device,
+            push,
+            accept,
+        })
     }
 
     /// BlueZ asked a pairing question (`ask`): its step is shown on the
@@ -1301,6 +1305,7 @@ fn cancel_of(step: &SheetStep, by_person: bool) -> Option<IslandAction> {
         }),
         // Not taking a file is a no, whoever left.
         SheetStep::Push(push) => Some(IslandAction::Push {
+            push: push.push,
             device: push.device.clone(),
             accept: false,
         }),

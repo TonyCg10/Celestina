@@ -606,12 +606,12 @@ impl ConnectivityHandle {
         let _ = self.obex.set(started);
     }
 
-    /// Answers the incoming file of `device` that waits: `accept` takes it,
-    /// anything else refuses it. Never waits itself. An answer with no agent
-    /// running, no push waiting or another device's push waiting is dropped.
-    pub fn answer_push(&self, device: &BtAddress, accept: bool) {
+    /// Answers the incoming file numbered `push` of `device`: `accept` takes
+    /// it, anything else refuses it. Never waits itself. An answer with no
+    /// agent running, no push waiting or another push waiting is dropped.
+    pub fn answer_push(&self, device: &BtAddress, push: u64, accept: bool) {
         match self.obex.get() {
-            Some(obex) => obex.answer(device, accept),
+            Some(obex) => obex.answer(device, push, accept),
             None => tracing::debug!("connectivity: a push answer with no agent was dropped"),
         }
     }

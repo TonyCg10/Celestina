@@ -186,13 +186,18 @@ mod tests {
         let known = directory.path().join("known");
         let (watch, calls) = watched(directory.path());
         for text in ["a", "b"] {
+            // One write can be told twice under load: drop what is still owed.
+            while calls.try_recv().is_ok() {}
             std::fs::write(&known, text).expect("a file");
             calls.recv_timeout(WAIT).expect("the change is told");
         }
         drop(watch);
-        assert_eq!(
-            calls.recv_timeout(WAIT),
-            Err(mpsc::RecvTimeoutError::Disconnected)
-        );
+        // Calls already owed may still come; then the thread is gone.
+        let end = loop {
+            if let Err(end) = calls.recv_timeout(WAIT) {
+                break end;
+            }
+        };
+        assert_eq!(end, mpsc::RecvTimeoutError::Disconnected);
     }
 }

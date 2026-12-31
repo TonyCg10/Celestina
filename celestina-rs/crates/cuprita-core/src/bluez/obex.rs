@@ -19,7 +19,7 @@ use zbus::proxy::CacheProperties;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath};
 use zbus::{interface, DBusError, MatchRule};
 
-use super::slot::{self, claim, deliver, Answer, Shared};
+use super::slot::{self, claim, deliver_to, Answer, Shared};
 use super::{
     map_error, text, tolerate, ManagedObjects, Props, BLUEZ, IFACE_DEVICE, IFACE_OBJECT_MANAGER,
 };
@@ -57,6 +57,8 @@ const ALIAS_WITHIN: Duration = Duration::from_secs(2);
 /// the shell cleans them before showing them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PushRequest {
+    /// What [`PushAnswer`] names: each push has its own.
+    pub push: u64,
     /// The `Transfer1` object path: what `watch_transfer` and
     /// `ObexHandle::cancel_transfer` take.
     pub transfer: String,
@@ -78,14 +80,15 @@ pub enum PushEvent {
     Withdrawn,
 }
 
-/// The shell's answer to the waiting push. `Accept` carries the reply
+/// The shell's answer to the push numbered `push` ([`PushRequest::push`]);
+/// one for a push that no longer waits is dropped. `name` is the reply
 /// obexd takes as the file's path: a bare name (no `/`) lands in obexd's root
 /// folder, which obexd 5.88 does for any reply without a slash. An empty
 /// `Accept` rejects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PushAnswer {
-    Accept(String),
-    Reject,
+    Accept { push: u64, name: String },
+    Reject { push: u64 },
 }
 
 /// One accepted transfer's state as `Transfer1` reports it.
@@ -120,16 +123,35 @@ fn rejected() -> ObexError {
 
 struct AgentObject {
     events: Sender<PushEvent>,
-    slot: Shared<PushAnswer>,
+    /// Holds the name to reply, `None` to refuse.
+    slot: Shared<Option<String>>,
     /// How long a push waits for its answer: `ANSWER_WITHIN`.
     patience: Duration,
 }
 
 /// Ends the waiting push and tells the shell, when one waited.
-fn withdraw(slot: &Shared<PushAnswer>, events: &Sender<PushEvent>) {
-    slot::cancel_waiting_telling(slot, None, PushAnswer::Reject, || {
+fn withdraw(slot: &Shared<Option<String>>, events: &Sender<PushEvent>) {
+    slot::cancel_waiting_telling(slot, None, None, |waited| {
+        if waited {
+            let _ = events.send(PushEvent::Withdrawn);
+        }
+    });
+}
+
+/// The clock's end: withdraws the push numbered `push` only, unanswered.
+fn give_up(slot: &Shared<Option<String>>, events: &Sender<PushEvent>, push: u64) {
+    slot::expire(slot, push, None, || {
         let _ = events.send(PushEvent::Withdrawn);
     });
+}
+
+/// Hands the shell's answer to the push it names.
+fn route(slot: &Shared<Option<String>>, answer: PushAnswer) {
+    let (push, name) = match answer {
+        PushAnswer::Accept { push, name } => (push, Some(name)),
+        PushAnswer::Reject { push } => (push, None),
+    };
+    deliver_to(slot, push, name);
 }
 
 impl AgentObject {
@@ -142,13 +164,13 @@ impl AgentObject {
         transfer: &str,
         request: impl Future<Output = Option<PushRequest>>,
     ) -> Result<String, ObexError> {
-        if !claim(&self.slot, transfer) {
+        let Some(push) = claim(&self.slot, transfer) else {
             return Err(rejected());
-        }
+        };
         // From here the future frees the slot however the call ends.
         let mut answer = Answer(Arc::clone(&self.slot));
         // Dropped with the call, which ends the clock's thread.
-        let Some(_clock) = self.clock() else {
+        let Some(_clock) = self.clock(push) else {
             return Err(rejected());
         };
         // A read that hangs must not outlive the clock or a cancel.
@@ -157,9 +179,10 @@ impl AgentObject {
             Poll::Ready(request) => Poll::Ready(request),
             Poll::Pending => Pin::new(&mut answer).poll(cx).map(|_| None),
         });
-        let Some(request) = read.await else {
+        let Some(mut request) = read.await else {
             return Err(rejected());
         };
+        request.push = push;
         {
             // Locked across the send: a withdrawal stops the `Ask` or
             // follows it.
@@ -173,21 +196,21 @@ impl AgentObject {
             }
         }
         match answer.await {
-            PushAnswer::Accept(name) if !name.is_empty() => Ok(name),
+            Some(name) if !name.is_empty() => Ok(name),
             _ => Err(rejected()),
         }
     }
 
-    /// Withdraws the waiting push once `patience` is over, unless what this
-    /// returns is dropped first; `None` when no thread can count.
-    fn clock(&self) -> Option<Sender<()>> {
+    /// Gives up on the push numbered `push` once `patience` is over, unless what
+    /// this returns is dropped first; `None` when no thread can count.
+    fn clock(&self, push: u64) -> Option<Sender<()>> {
         let (running, over) = channel::<()>();
         let (slot, events, patience) = (Arc::clone(&self.slot), self.events.clone(), self.patience);
         std::thread::Builder::new()
             .name("cuprita-obex-clock".to_owned())
             .spawn(move || {
                 if over.recv_timeout(patience) == Err(RecvTimeoutError::Timeout) {
-                    withdraw(&slot, &events);
+                    give_up(&slot, &events, push);
                 }
             })
             .ok()?;
@@ -247,6 +270,8 @@ fn request_from(
 ) -> PushRequest {
     let address = bounded(address.unwrap_or_default(), MAX_TEXT);
     PushRequest {
+        // Set by the call that asks.
+        push: 0,
         transfer: transfer.to_owned(),
         device: alias.map_or_else(|| address.clone(), |alias| bounded(alias, MAX_TEXT)),
         address,
@@ -404,7 +429,7 @@ fn serve_on(
     requests: Sender<PushEvent>,
     answers: Receiver<PushAnswer>,
 ) -> Result<ObexHandle, BluetoothError> {
-    let slot = Shared::<PushAnswer>::default();
+    let slot = Shared::<Option<String>>::default();
     let object = AgentObject {
         events: requests,
         slot: Arc::clone(&slot),
@@ -437,7 +462,7 @@ fn serve_on(
         .spawn(move || {
             // Ends when the shell drops its sender.
             for answer in answers {
-                deliver(&slot, answer);
+                route(&slot, answer);
             }
         })
         .map_err(|e| BluetoothError::Failed(e.to_string()))?;
@@ -621,7 +646,7 @@ fn follow(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bluez::slot::lock;
+    use crate::bluez::slot::{lock, OnWake};
     use std::task::{Context, Waker};
     use zbus::zvariant::{OwnedValue, Value};
 
@@ -649,6 +674,7 @@ mod tests {
 
     fn push(name: &str) -> PushRequest {
         PushRequest {
+            push: 0,
             transfer: TRANSFER.to_owned(),
             address: "AA:BB:CC:00:00:01".to_owned(),
             device: "Phone".to_owned(),
@@ -656,6 +682,19 @@ mod tests {
             size: Some(3_200_000),
             mime: Some("image/jpeg".to_owned()),
         }
+    }
+
+    /// The push the shell was asked about, and its number.
+    fn asked(event: PushEvent) -> (u64, PushRequest) {
+        match event {
+            PushEvent::Ask(request) => (request.push, PushRequest { push: 0, ..request }),
+            PushEvent::Withdrawn => panic!("a push was expected"),
+        }
+    }
+
+    fn accept(push: u64, name: &str) -> PushAnswer {
+        let name = name.to_owned();
+        PushAnswer::Accept { push, name }
     }
 
     #[test]
@@ -675,9 +714,9 @@ mod tests {
         let reply = std::thread::scope(|scope| {
             let call =
                 scope.spawn(|| zbus::block_on(object.ask(TRANSFER, async { Some(request) })));
-            let asked = rx.recv().expect("the push reaches the shell");
-            assert_eq!(asked, PushEvent::Ask(push("foto.jpg")));
-            deliver(&object.slot, PushAnswer::Accept("foto.jpg".to_owned()));
+            let (number, shown) = asked(rx.recv().expect("the push reaches the shell"));
+            assert_eq!(shown, push("foto.jpg"));
+            route(&object.slot, accept(number, "foto.jpg"));
             call.join().expect("the call does not panic")
         });
         assert!(matches!(reply, Ok(name) if name == "foto.jpg"));
@@ -686,13 +725,17 @@ mod tests {
 
     #[test]
     fn a_rejected_or_empty_answer_replies_rejected() {
-        for answer in [PushAnswer::Reject, PushAnswer::Accept(String::new())] {
+        for name in [None, Some(String::new())] {
             let (object, rx) = rig();
             let reply = std::thread::scope(|scope| {
                 let call =
                     scope.spawn(|| zbus::block_on(object.ask(TRANSFER, async { Some(push("a")) })));
-                rx.recv().expect("the push reaches the shell");
-                deliver(&object.slot, answer);
+                let (number, _) = asked(rx.recv().expect("the push reaches the shell"));
+                let answer = match name {
+                    Some(name) => accept(number, &name),
+                    None => PushAnswer::Reject { push: number },
+                };
+                route(&object.slot, answer);
                 call.join().expect("the call does not panic")
             });
             assert!(matches!(reply, Err(ObexError::Rejected(_))));
@@ -714,7 +757,8 @@ mod tests {
         let mut first = pin!(object.ask(TRANSFER, async { Some(push("uno")) }));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(first.as_mut().poll(&mut cx).is_pending());
-        assert_eq!(rx.try_recv(), Ok(PushEvent::Ask(push("uno"))));
+        let (number, shown) = asked(rx.try_recv().expect("the first is asked"));
+        assert_eq!(shown, push("uno"));
 
         let other = "/org/bluez/obex/server/session1/transfer0";
         let second = zbus::block_on(object.ask(other, async { Some(push("dos")) }));
@@ -722,7 +766,7 @@ mod tests {
         // The second never reached the shell, and the answer still goes to
         // the first.
         assert!(rx.try_recv().is_err());
-        deliver(&object.slot, PushAnswer::Accept("uno".to_owned()));
+        route(&object.slot, accept(number, "uno"));
         assert!(matches!(
             first.as_mut().poll(&mut cx),
             Poll::Ready(Ok(name)) if name == "uno"
@@ -739,7 +783,7 @@ mod tests {
             assert!(lock(&object.slot).waiting.is_some());
         }
         assert!(lock(&object.slot).waiting.is_none());
-        assert!(claim(&object.slot, TRANSFER));
+        assert!(claim(&object.slot, TRANSFER).is_some());
     }
 
     #[test]
@@ -748,7 +792,7 @@ mod tests {
         let mut call = pin!(object.ask(TRANSFER, async { Some(push("uno")) }));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(call.as_mut().poll(&mut cx).is_pending());
-        assert_eq!(rx.try_recv(), Ok(PushEvent::Ask(push("uno"))));
+        assert_eq!(rx.try_recv().map(|e| asked(e).1), Ok(push("uno")));
 
         object.withdraw();
         assert_eq!(rx.try_recv(), Ok(PushEvent::Withdrawn));
@@ -761,16 +805,6 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
-    /// Notes, the moment the call is woken, what the shell had been told.
-    struct OnWake(std::sync::Mutex<(Receiver<PushEvent>, Option<PushEvent>)>);
-
-    impl std::task::Wake for OnWake {
-        fn wake(self: Arc<Self>) {
-            let mut seen = self.0.lock().expect("not poisoned");
-            seen.1 = seen.0.try_recv().ok();
-        }
-    }
-
     #[test]
     fn a_withdrawal_is_told_before_the_call_is_woken() {
         let (object, rx) = rig();
@@ -779,12 +813,70 @@ mod tests {
         let mut cx = Context::from_waker(&waker);
         let mut call = pin!(object.ask(TRANSFER, async { Some(push("uno")) }));
         assert!(call.as_mut().poll(&mut cx).is_pending());
-        let asked = told.0.lock().expect("not poisoned").0.try_recv();
-        assert_eq!(asked, Ok(PushEvent::Ask(push("uno"))));
+        let shown = told.0.lock().expect("not poisoned").0.try_recv();
+        assert_eq!(shown.map(|e| asked(e).1), Ok(push("uno")));
 
         object.withdraw();
         let seen = told.0.lock().expect("not poisoned").1.clone();
         assert_eq!(seen, Some(PushEvent::Withdrawn));
+    }
+
+    /// Polls a new push until the shell is asked; returns its number.
+    fn ask_next<F: Future<Output = Result<String, ObexError>>>(
+        call: Pin<&mut F>,
+        rx: &Receiver<PushEvent>,
+    ) -> u64 {
+        assert!(call
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending());
+        asked(rx.try_recv().expect("the push is asked")).0
+    }
+
+    #[test]
+    fn a_late_answer_never_reaches_the_next_push() {
+        let (object, rx) = rig();
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut first = pin!(object.ask(TRANSFER, async { Some(push("uno")) }));
+        let old = ask_next(first.as_mut(), &rx);
+        object.withdraw();
+        assert!(first.as_mut().poll(&mut cx).is_ready());
+        drop(rx.try_recv());
+
+        let mut second = pin!(object.ask(TRANSFER, async { Some(push("dos")) }));
+        let new = ask_next(second.as_mut(), &rx);
+        assert_ne!(old, new);
+        for late in [accept(old, "uno"), PushAnswer::Reject { push: old }] {
+            route(&object.slot, late);
+            assert!(second.as_mut().poll(&mut cx).is_pending());
+        }
+        route(&object.slot, accept(new, "dos"));
+        assert!(matches!(
+            second.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(name)) if name == "dos"
+        ));
+    }
+
+    #[test]
+    fn a_clock_that_fires_late_leaves_the_next_push_and_an_answer_alone() {
+        let (object, rx) = rig();
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut first = pin!(object.ask(TRANSFER, async { Some(push("uno")) }));
+        let old = ask_next(first.as_mut(), &rx);
+        route(&object.slot, accept(old, "uno"));
+        // Answered and not yet resumed: the answer stands.
+        give_up(&object.slot, &object.events, old);
+        assert!(matches!(
+            first.as_mut().poll(&mut cx),
+            Poll::Ready(Ok(name)) if name == "uno"
+        ));
+
+        let mut second = pin!(object.ask(TRANSFER, async { Some(push("dos")) }));
+        let new = ask_next(second.as_mut(), &rx);
+        give_up(&object.slot, &object.events, old);
+        assert!(second.as_mut().poll(&mut cx).is_pending());
+        assert!(rx.try_recv().is_err());
+        give_up(&object.slot, &object.events, new);
+        assert_eq!(rx.try_recv(), Ok(PushEvent::Withdrawn));
     }
 
     #[test]
@@ -793,7 +885,7 @@ mod tests {
         let slot = Arc::clone(&object.slot);
         let read = async {
             // obexd's `Cancel()` arrives while the transfer is being read.
-            slot::cancel_waiting(&slot, None, PushAnswer::Reject);
+            slot::cancel_waiting(&slot, None, None);
             Some(push("uno"))
         };
         let reply = zbus::block_on(object.ask(TRANSFER, read));
@@ -918,7 +1010,7 @@ mod tests {
         assert!(matches!(reply, Err(ObexError::Rejected(_))));
         // The shell never heard of it, and the next push is asked.
         assert!(!matches!(rx.try_recv(), Ok(PushEvent::Ask(_))));
-        assert!(claim(&object.slot, TRANSFER));
+        assert!(claim(&object.slot, TRANSFER).is_some());
     }
 
     /// obexd 5.88 as the agent meets it, on a bus of the test's own.
@@ -1110,7 +1202,7 @@ mod tests {
             let listener = bus.builder().and_then(Builder::build).expect("a client");
             let _watch = watch_on(listener, &request.transfer, news).expect("watched");
             answers
-                .send(PushAnswer::Accept("foto.jpg".to_owned()))
+                .send(accept(request.push, "foto.jpg"))
                 .expect("the agent listens");
             assert_eq!(call.join().expect("no panic").expect("a name"), "foto.jpg");
 
@@ -1125,10 +1217,17 @@ mod tests {
                 state.filename = "/root/foto.jpg".to_owned();
             }
             signal(&obexd, "Status", Value::from("active"));
-            // Past the pace of progress, which also lets `Filename` be read.
-            std::thread::sleep(PROGRESS_EVERY + Duration::from_millis(50));
-            signal(&obexd, "Transferred", Value::from(40_u64));
-            assert_eq!(arriving.recv_timeout(WAIT), Ok(progress(40)));
+            // Progress is paced from when the watch handles "active", which
+            // nothing tells: signal until one is let through.
+            let deadline = Instant::now() + WAIT;
+            let told = loop {
+                signal(&obexd, "Transferred", Value::from(40_u64));
+                let told = arriving.recv_timeout(PROGRESS_EVERY / 5);
+                if told.is_ok() || Instant::now() > deadline {
+                    break told;
+                }
+            };
+            assert_eq!(told, Ok(progress(40)));
             // obexd signals the end and forgets the file at once.
             {
                 let mut state = state.lock().expect("state");

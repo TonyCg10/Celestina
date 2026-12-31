@@ -107,6 +107,8 @@ Keeping it small:
 
 ## D-Bus and the compositor
 
+- An answer or a timer that can outlive its request names it: a slot that takes
+  the next request otherwise gets the earlier one's yes.
 - A registration method must not emit its signal for a repeat registration:
   a client that registers again on that signal loops with the service at full
   CPU.

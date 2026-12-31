@@ -23,8 +23,8 @@ pub enum Reply {
         device: BtAddress,
         answer: PairingAnswer,
     },
-    /// Refuse the incoming file of `device`.
-    Push { device: BtAddress },
+    /// Refuse the incoming file numbered `push` of `device`.
+    Push { device: BtAddress, push: u64 },
     /// Stop the pairing of `device` that displays a passkey and waits for
     /// no answer.
     CancelPair(BtAddress),
@@ -147,7 +147,10 @@ impl Asks {
 fn refusal_of(ask: &PairingAsk) -> Option<Reply> {
     let device = ask.device()?.clone();
     Some(match ask {
-        PairingAsk::Push(_) => Reply::Push { device },
+        PairingAsk::Push(push) => Reply::Push {
+            device,
+            push: push.push,
+        },
         PairingAsk::Passkey { .. } => Reply::CancelPair(device),
         PairingAsk::Pin(_) => Reply::Pairing {
             device,
@@ -176,6 +179,7 @@ mod tests {
 
     fn push(name: &str) -> PairingAsk {
         PairingAsk::Push(PushAsk {
+            push: 0,
             device: address("AA:BB:CC:00:00:02"),
             alias: "Phone".to_owned(),
             name: name.to_owned(),
@@ -232,7 +236,8 @@ mod tests {
         assert_eq!(
             asks.lock(alias),
             Some(Reply::Push {
-                device: phone.clone()
+                device: phone.clone(),
+                push: 0
             })
         );
 
@@ -280,7 +285,8 @@ mod tests {
         assert_eq!(
             asks.arrive(&push("foto.jpg"), alias),
             Some(Reply::Push {
-                device: address("AA:BB:CC:00:00:02")
+                device: address("AA:BB:CC:00:00:02"),
+                push: 0
             })
         );
         // Nothing is left open: unlocking asks nothing of the agents.
@@ -330,7 +336,8 @@ mod tests {
         assert_eq!(
             asks.arrive(&push("foto.jpg"), alias),
             Some(Reply::Push {
-                device: phone.clone()
+                device: phone.clone(),
+                push: 0
             })
         );
         // What the file's agent says next is not about the pairing.

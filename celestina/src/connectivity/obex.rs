@@ -157,7 +157,11 @@ impl Layout {
 /// What the agent's thread hears.
 enum Msg {
     Push(PushEvent),
-    Answer { device: BtAddress, accept: bool },
+    Answer {
+        device: BtAddress,
+        push: u64,
+        accept: bool,
+    },
     Cancel,
     News(u64, TransferNews),
     Owner(bool),
@@ -225,12 +229,16 @@ impl Obex {
         Self { msgs, worker }
     }
 
-    /// Answers the push of `device` that waits. Dropped when no push waits
-    /// or the one that does is another device's.
-    pub fn answer(&self, device: &BtAddress, accept: bool) {
+    /// Answers the push numbered `push` of `device`. Dropped when no push
+    /// waits or the one that does is another.
+    pub fn answer(&self, device: &BtAddress, push: u64, accept: bool) {
         let device = device.clone();
         // A stopped thread has nobody to answer to.
-        let _ = self.msgs.send(Msg::Answer { device, accept });
+        let _ = self.msgs.send(Msg::Answer {
+            device,
+            push,
+            accept,
+        });
     }
 
     /// Cancels the file that is arriving, if one is.
@@ -377,7 +385,11 @@ impl Agent {
         match msg {
             Msg::Push(PushEvent::Ask(request)) => self.ask(request),
             Msg::Push(PushEvent::Withdrawn) => self.withdrawn(),
-            Msg::Answer { device, accept } => self.answered(&device, accept),
+            Msg::Answer {
+                device,
+                push,
+                accept,
+            } => self.answered(&device, push, accept),
             Msg::Cancel => self.cancel(),
             Msg::News(generation, news) => self.news(generation, news),
             Msg::Owner(owned) => self.owner_changed(owned),
@@ -396,7 +408,7 @@ impl Agent {
         match self.state {
             State::Receiving(_) => {
                 tracing::info!("bluetooth: a push during a transfer was rejected");
-                self.reply(PushAnswer::Reject);
+                self.reply(PushAnswer::Reject { push: request.push });
                 return true;
             }
             // The agent answers one push at a time: an older ask that was
@@ -414,7 +426,7 @@ impl Agent {
         let device =
             BtAddress::parse(request.address.trim()).or_else(|| BtAddress::parse(NO_DEVICE));
         let Some(device) = device else {
-            self.reply(PushAnswer::Reject);
+            self.reply(PushAnswer::Reject { push: request.push });
             return true;
         };
         let mut name = sanitise_name(&request.name);
@@ -428,6 +440,7 @@ impl Agent {
             name = clash_name(&name, 1);
         }
         let ask = PushAsk {
+            push: request.push,
             device,
             alias: clean_text(&request.device),
             name,
@@ -444,7 +457,7 @@ impl Agent {
         let listened = (self.publish)(ConnectivityEvent::Pairing(PairingAsk::Push(ask)));
         if !listened {
             self.state = State::Idle;
-            self.reply(PushAnswer::Reject);
+            self.reply(PushAnswer::Reject { push: request.push });
         }
         listened
     }
@@ -459,26 +472,34 @@ impl Agent {
         )))
     }
 
-    fn answered(&mut self, device: &BtAddress, accept: bool) -> bool {
-        let State::Asking(asked) = std::mem::replace(&mut self.state, State::Idle) else {
+    fn answered(&mut self, device: &BtAddress, push: u64, accept: bool) -> bool {
+        let waits = |asked: &Asked| asked.ask.device == *device && asked.ask.push == push;
+        let Some(asked) = self.take_asked(waits) else {
             tracing::debug!("bluetooth: a push answer no waiting push asked for was dropped");
             return true;
         };
-        if asked.ask.device != *device {
-            tracing::debug!("bluetooth: a push answer for another device was dropped");
-            self.state = State::Asking(asked);
-            return true;
-        }
         if !accept {
-            self.reply(PushAnswer::Reject);
+            self.reply(PushAnswer::Reject { push });
             return true;
         }
         self.accept(asked)
     }
 
+    /// The waiting ask, taken when `wanted`; any other state is left as it is.
+    fn take_asked(&mut self, wanted: impl FnOnce(&Asked) -> bool) -> Option<Asked> {
+        match std::mem::replace(&mut self.state, State::Idle) {
+            State::Asking(asked) if wanted(&asked) => Some(asked),
+            other => {
+                self.state = other;
+                None
+            }
+        }
+    }
+
     /// Starts watching the accepted transfer, then tells obexd the name: the
     /// watch exists first, so no news falls between.
     fn accept(&mut self, asked: Asked) -> bool {
+        let push = asked.ask.push;
         self.generation += 1;
         let generation = self.generation;
         let (news, arriving) = mpsc::channel();
@@ -496,11 +517,11 @@ impl Agent {
                     kind = error_kind(&err),
                     "bluetooth: a transfer could not be watched"
                 );
-                self.reply(PushAnswer::Reject);
+                self.reply(PushAnswer::Reject { push });
                 return true;
             }
             None => {
-                self.reply(PushAnswer::Reject);
+                self.reply(PushAnswer::Reject { push });
                 return true;
             }
         };
@@ -510,7 +531,8 @@ impl Agent {
             transferred: 0,
             size: asked.ask.size,
         };
-        self.reply(PushAnswer::Accept(state.name.clone()));
+        let name = state.name.clone();
+        self.reply(PushAnswer::Accept { push, name });
         let listened = (self.publish)(ConnectivityEvent::Transfer(state.clone()));
         self.state = State::Receiving(Receiving {
             transfer: asked.transfer,
@@ -524,6 +546,10 @@ impl Agent {
     /// The transfer is over for the person at once: obexd 5.88 only ends it
     /// at the sender's next packet, which a stalled sender never sends.
     fn cancel(&mut self) -> bool {
+        // A late cancel of an ended transfer leaves the ask that followed it.
+        if !matches!(self.state, State::Receiving(_)) {
+            return true;
+        }
         let State::Receiving(receiving) = std::mem::replace(&mut self.state, State::Idle) else {
             return true;
         };
@@ -626,10 +652,11 @@ impl Agent {
         self.cancelled = None;
         let listened = match std::mem::replace(&mut self.state, State::Idle) {
             State::Idle => true,
-            State::Asking(_) => {
-                // Frees the call the old obexd left behind, before its clock
-                // withdraws a newer ask.
-                self.reply(PushAnswer::Reject);
+            State::Asking(asked) => {
+                // Frees the call the old obexd left behind.
+                self.reply(PushAnswer::Reject {
+                    push: asked.ask.push,
+                });
                 (self.publish)(ConnectivityEvent::Pairing(PairingAsk::Withdrawn(
                     AskAgent::Files,
                 )))
@@ -649,7 +676,9 @@ impl Agent {
     fn finish(&mut self) {
         match std::mem::replace(&mut self.state, State::Idle) {
             State::Idle => {}
-            State::Asking(_) => self.reply(PushAnswer::Reject),
+            State::Asking(asked) => self.reply(PushAnswer::Reject {
+                push: asked.ask.push,
+            }),
             State::Receiving(receiving) => {
                 if let Some(registered) = &self.registered {
                     registered.agent.cancel(&receiving.transfer);
@@ -837,6 +866,14 @@ mod tests {
     const PHONE: &str = "AA:BB:CC:00:00:02";
     const TRANSFER: &str = "/org/bluez/obex/server/session0/transfer0";
 
+    /// The number of the push the rig sends.
+    const PUSH: u64 = 7;
+
+    fn accept_reply(name: &str) -> PushAnswer {
+        let name = name.to_owned();
+        PushAnswer::Accept { push: PUSH, name }
+    }
+
     /// A folder under the temporary directory, removed when dropped.
     struct Scratch(PathBuf);
 
@@ -975,9 +1012,14 @@ mod tests {
         }
 
         fn push(&self, name: &str) {
+            self.push_numbered(PUSH, name);
+        }
+
+        fn push_numbered(&self, push: u64, name: &str) {
             self.far
                 .pushes
                 .send(PushEvent::Ask(PushRequest {
+                    push,
                     transfer: TRANSFER.to_owned(),
                     address: PHONE.to_owned(),
                     device: "Phone".to_owned(),
@@ -1004,8 +1046,8 @@ mod tests {
                 self.published(),
                 ConnectivityEvent::Pairing(PairingAsk::Push(_))
             ));
-            self.obex.answer(&address(PHONE), true);
-            assert!(matches!(self.answered(), PushAnswer::Accept(_)));
+            self.obex.answer(&address(PHONE), PUSH, true);
+            assert!(matches!(self.answered(), PushAnswer::Accept { .. }));
             let (transfer, news) = self.watched.recv_timeout(WAIT).expect("a watch");
             assert_eq!(transfer, TRANSFER);
             assert!(matches!(self.published(), ConnectivityEvent::Transfer(_)));
@@ -1039,6 +1081,7 @@ mod tests {
         assert_eq!(
             rig.published(),
             ConnectivityEvent::Pairing(PairingAsk::Push(PushAsk {
+                push: PUSH,
                 device: address(PHONE),
                 alias: "Phone".to_owned(),
                 name: "foto.jpg".to_owned(),
@@ -1046,8 +1089,8 @@ mod tests {
                 kind: FileKind::Image,
             }))
         );
-        rig.obex.answer(&address(PHONE), false);
-        assert_eq!(rig.answered(), PushAnswer::Reject);
+        rig.obex.answer(&address(PHONE), PUSH, false);
+        assert_eq!(rig.answered(), PushAnswer::Reject { push: PUSH });
         rig.stop();
     }
 
@@ -1057,6 +1100,7 @@ mod tests {
         rig.far
             .pushes
             .send(PushEvent::Ask(PushRequest {
+                push: PUSH,
                 transfer: TRANSFER.to_owned(),
                 address: "11:22:33:44:55:66".to_owned(),
                 device: "11:22:33:44:55:66".to_owned(),
@@ -1086,9 +1130,9 @@ mod tests {
             panic!("a push ask");
         };
         // Another device's answer is dropped; the right one goes through.
-        rig.obex.answer(&address("AA:BB:CC:00:00:99"), true);
-        rig.obex.answer(&ask.device, true);
-        assert_eq!(rig.answered(), PushAnswer::Accept("bashrc".to_owned()));
+        rig.obex.answer(&address("AA:BB:CC:00:00:99"), PUSH, true);
+        rig.obex.answer(&ask.device, PUSH, true);
+        assert_eq!(rig.answered(), accept_reply("bashrc"));
         rig.stop();
     }
 
@@ -1202,8 +1246,8 @@ mod tests {
             panic!("a push ask");
         };
         assert!(ask.name.ends_with(".pdf .desktop"), "{}", ask.name);
-        rig.obex.answer(&ask.device, true);
-        assert_eq!(rig.answered(), PushAnswer::Accept(ask.name));
+        rig.obex.answer(&ask.device, PUSH, true);
+        assert_eq!(rig.answered(), accept_reply(&ask.name));
         rig.stop();
     }
 
@@ -1241,8 +1285,8 @@ mod tests {
         // Rejected: nothing is watched and nothing arrives.
         rig.push("no.jpg");
         rig.published();
-        rig.obex.answer(&address(PHONE), false);
-        assert_eq!(rig.answered(), PushAnswer::Reject);
+        rig.obex.answer(&address(PHONE), PUSH, false);
+        assert_eq!(rig.answered(), PushAnswer::Reject { push: PUSH });
         assert!(rig.watched.recv_timeout(QUIET).is_err());
         // Failed by the device: the partial file goes, nothing is moved.
         let news = rig.accepted("yes.jpg");
@@ -1291,8 +1335,43 @@ mod tests {
         let rig = Rig::start();
         let _news = rig.accepted("one.jpg");
         rig.push("two.jpg");
-        assert_eq!(rig.answered(), PushAnswer::Reject);
+        assert_eq!(rig.answered(), PushAnswer::Reject { push: PUSH });
         assert!(rig.events.recv_timeout(QUIET).is_err(), "no second ask");
+        rig.stop();
+    }
+
+    #[test]
+    fn an_answer_to_a_withdrawn_push_never_accepts_the_next() {
+        let rig = Rig::start();
+        rig.push("one.jpg");
+        rig.published();
+        rig.far.pushes.send(PushEvent::Withdrawn).expect("listens");
+        rig.published();
+        rig.push_numbered(PUSH + 1, "two.jpg");
+        rig.published();
+        // The yes given to the first push, arriving late.
+        rig.obex.answer(&address(PHONE), PUSH, true);
+        assert!(rig.far.answers.recv_timeout(QUIET).is_err());
+        rig.obex.answer(&address(PHONE), PUSH + 1, false);
+        assert_eq!(rig.answered(), PushAnswer::Reject { push: PUSH + 1 });
+        rig.stop();
+    }
+
+    #[test]
+    fn a_late_cancel_or_answer_leaves_what_came_after() {
+        let rig = Rig::start();
+        rig.push("one.jpg");
+        rig.published();
+        // A cancel of a transfer that already ended.
+        rig.obex.cancel();
+        rig.obex.answer(&address(PHONE), PUSH, true);
+        assert_eq!(rig.answered(), accept_reply("one.jpg"));
+        rig.published();
+        // A second answer while the file arrives.
+        rig.obex.answer(&address(PHONE), PUSH, true);
+        let (_, news) = rig.watched.recv_timeout(WAIT).expect("a watch");
+        news.send(TransferNews::Failed).expect("listens");
+        assert_eq!(rig.published(), failed("one.jpg", TransferEnd::Sender));
         rig.stop();
     }
 
@@ -1308,7 +1387,7 @@ mod tests {
         );
         // Nothing waits any more: an answer is dropped, and a stray
         // withdrawal says nothing.
-        rig.obex.answer(&address(PHONE), true);
+        rig.obex.answer(&address(PHONE), PUSH, true);
         rig.far.pushes.send(PushEvent::Withdrawn).expect("listens");
         assert!(rig.events.recv_timeout(QUIET).is_err());
         assert!(rig.far.answers.try_recv().is_err());

@@ -3569,7 +3569,11 @@ impl App {
                     }
                 }
                 IslandAction::PairingDropped { device } => self.drop_pairing(&device),
-                IslandAction::Push { device, accept } => self.answer_push(&device, accept),
+                IslandAction::Push {
+                    device,
+                    push,
+                    accept,
+                } => self.answer_push(&device, push, accept),
                 IslandAction::CancelTransfer => self.cancel_transfer(),
                 IslandAction::SecretJoin(join) => {
                     if self.secret_join_request(join.into_join()) {
@@ -3721,11 +3725,16 @@ impl App {
 
     /// The person's answer to an incoming file's ask (or the Island's refusal
     /// of one it could not show): the obex agent gets it.
-    fn answer_push(&mut self, device: &celestina_shell::connectivity::BtAddress, accept: bool) {
+    fn answer_push(
+        &mut self,
+        device: &celestina_shell::connectivity::BtAddress,
+        push: u64,
+        accept: bool,
+    ) {
         self.asks.answered(connectivity::AskAgent::Files, device);
         match self.connectivity_handle.try_borrow() {
             Ok(handle) => match handle.as_ref() {
-                Some(handle) => handle.answer_push(device, accept),
+                Some(handle) => handle.answer_push(device, push, accept),
                 None => tracing::debug!("connectivity: no workers; the push answer is dropped"),
             },
             Err(_) => tracing::warn!("the connectivity slot is in use; the push answer is lost"),
@@ -3752,7 +3761,7 @@ impl App {
         use connectivity::asks::Reply;
         match reply {
             Reply::Pairing { device, answer } => self.send_pairing_answer(&device, answer),
-            Reply::Push { device } => self.answer_push(&device, false),
+            Reply::Push { device, push } => self.answer_push(&device, push, false),
             Reply::CancelPair(device) => {
                 self.connectivity_request(celestina_shell::connectivity::Action::CancelPair(
                     device,
@@ -3837,8 +3846,12 @@ impl App {
                     self.drop_pairing(&device);
                     None
                 }
-                IslandAction::Push { device, accept } => {
-                    self.answer_push(&device, accept);
+                IslandAction::Push {
+                    device,
+                    push,
+                    accept,
+                } => {
+                    self.answer_push(&device, push, accept);
                     None
                 }
                 IslandAction::CancelTransfer => {
@@ -3983,7 +3996,9 @@ impl App {
             tracing::info!("connectivity: a pairing question nothing can show; it is cancelled");
             match ask {
                 // A file's ask waits on the obex agent, not the pairing one.
-                connectivity::PairingAsk::Push(push) => self.answer_push(&push.device, false),
+                connectivity::PairingAsk::Push(push) => {
+                    self.answer_push(&push.device, push.push, false);
+                }
                 _ => {
                     if let Some(device) = ask.device() {
                         self.drop_pairing(device);
