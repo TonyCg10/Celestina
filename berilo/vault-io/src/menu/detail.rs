@@ -12,7 +12,7 @@ pub fn totp_left(unix_secs: u64) -> u64 {
     30 - unix_secs % 30
 }
 
-fn unix_now() -> u64 {
+pub(crate) fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())

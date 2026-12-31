@@ -68,7 +68,9 @@ Floorp without losing a daily task.
 - Address bar: registrable domain in bold when not focused, never the path; full URL on focus;
   punycode with a warning for confusable IDN; states of the approved preview. Search: DuckDuckGo by
   default, configurable, with keyword shortcuts.
-- Glance (Alt+click, Alt+Enter), split view of two tabs, tab sleeping on demand and after inactivity.
+- Glance (Alt+click; Alt+Enter from the address bar), finder (Ctrl+K), split view of two tabs, tab
+  sleeping on demand and after inactivity.
+- While the house image viewer is open, `+` and `−` change its size.
 - Native modules: blocker (Brave's `adblock` on every request, cosmetic filters and scriptlets),
   window and redirect guard, shortener skipping and wait speed-up (per site), dark mode (site theme,
   Blink auto-dark, per-site CSS fixes), downloads, permissions, certificate handling, page dialogs,

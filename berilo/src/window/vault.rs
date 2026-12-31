@@ -21,9 +21,12 @@ impl<E: Host> Browser<E> {
             .any(|guard| !guard.sharing().is_empty())
     }
 
-    /// Makes the menu's own window the one handled.
+    /// Makes the window of the menu, or of the list under a field, the one
+    /// handled.
     pub(super) fn enter_vault_window(&mut self) {
-        if let Some(window) = self.vault.panel_view().and_then(|v| self.owner_of(v)) {
+        let list = self.vault.focus.as_ref().map(|list| list.view());
+        let view = self.vault.panel_view().or(list);
+        if let Some(window) = view.and_then(|v| self.owner_of(v)) {
             self.enter(window);
         }
     }
@@ -52,6 +55,8 @@ impl<E: Host> Browser<E> {
             cx.copy_typed(vec![("text/plain".to_owned(), Vec::new())]);
         }
         self.vault.set_sharing(self.screen_is_shared());
+        self.settle_focus_list();
+        self.settle_menu_field();
         let settings = self.vault_settings();
         let back = self.live_window();
         for window in self.windows() {
@@ -64,6 +69,7 @@ impl<E: Host> Browser<E> {
                 changed = true;
             }
             changed |= self.draw_vault();
+            changed |= self.flush_focus_list();
             if changed {
                 self.redraw_here(cx);
             }
@@ -99,9 +105,9 @@ impl<E: Host> Browser<E> {
         self.ui.set_vault(shown, self.vault.dim())
     }
 
-    /// While a code is on show the menu is drawn again every second.
+    /// While a code is on show the menu or the list is drawn again every second.
     fn count_second(&mut self) {
-        if self.vault_counting || !self.ui.vault_counts() {
+        if self.vault_counting || !(self.ui.vault_counts() || self.focus_list_counts()) {
             return;
         }
         let Some(sender) = &self.sender else { return };
@@ -127,9 +133,9 @@ impl<E: Host> Browser<E> {
 
     fn vault_menu_click(&mut self, click: MenuClick) {
         let guard = &self.guard;
-        let outs =
-            self.vault
-                .menu_click(click, |view| guard.fill_target(view, false), Instant::now());
+        let field = self.menu_field.as_ref();
+        let target = |view| Self::answer_target(guard, field, view);
+        let outs = self.vault.menu_click(click, target, Instant::now());
         self.vault_outs(outs);
     }
 
@@ -142,6 +148,8 @@ impl<E: Host> Browser<E> {
             return;
         }
         self.vault.set_sharing(self.screen_is_shared());
+        // A new menu over the same page is not the one the list opened.
+        self.settle_menu_field();
         let target = self.guard.fill_target(view, false);
         let outs = self.vault.toggle(Some((view, target)));
         self.vault_outs(outs);
@@ -271,6 +279,10 @@ impl<E: Host> Browser<E> {
                     kind,
                     payload,
                 } => {
+                    if let Some(guard) = self.guard_of(view) {
+                        guard.filled(view);
+                    }
+                    self.forget_pictures_of(view);
                     self.engine.bridge_send(view, Some(&frame), kind, &payload);
                 }
                 Out::Copy(secret) => {

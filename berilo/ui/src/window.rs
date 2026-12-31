@@ -8,8 +8,10 @@ use celestina_paint::{Role, Theme};
 use celestina_ui::{view, DrawPart, DrawShape, View};
 
 use super::{
-    address, compact, profile_ink, rail, resize, sidebar::sidebar, space_dialog, suggestions, Ui,
-    PROFILE_LINE,
+    address::{self, AddressPlace},
+    compact, profile_ink, rail, resize,
+    sidebar::sidebar,
+    space_dialog, suggestions, Ui, PROFILE_LINE,
 };
 
 /// `page` inside its plate: rounded, with the profile's colour as a line on
@@ -138,10 +140,23 @@ pub fn frame(
         return root;
     }
     let column = (!compact).then(|| slot(ui, profile, cx));
-    let page = super::settings::page(ui, profile, cx)
-        .or_else(|| super::home::page(ui, profile, cx))
-        .unwrap_or(page)
-        .children(glance);
+    let own = super::settings::page(ui, profile, cx).or_else(|| super::home::page(ui, profile, cx));
+    // The engine's page area comes with its own layers sunk; Berilo's pages
+    // go through the same here.
+    let page = match own {
+        Some(own) => {
+            let sunk = glance.is_some() || ui.finder_open();
+            let at = crate::web::behind::at(sunk, cx);
+            crate::web::behind::view(own, at, cx)
+        }
+        None => page,
+    };
+    // The glance lies over either, not inside: see `web::stack`.
+    let page = crate::web::stack(Key::named("page-stack"))
+        .grow()
+        .child(crate::web::layer(page))
+        .children(glance.map(crate::web::layer))
+        .children(super::finder::view(ui, cx).map(crate::web::layer));
     // The page takes what the sidebar leaves and shrinks below its content.
     let plate = if ui.mode == SidebarMode::Rail {
         // The frame reaches the window's corners.
@@ -182,7 +197,8 @@ pub fn frame(
         )));
     }
     if ui.suggestions_open() {
-        let (origin, width) = if ui.address.in_page {
+        let in_page = ui.address.place == AddressPlace::Home;
+        let (origin, width) = if in_page {
             super::home::card_at(ui, cx.size.0, cx.theme)
         } else {
             (
@@ -198,11 +214,7 @@ pub fn frame(
             cx,
         );
         // Home's card hangs over the page, whose place already counts the side.
-        root = root.child(if ui.address.in_page {
-            card
-        } else {
-            ui.hung(card)
-        });
+        root = root.child(if in_page { card } else { ui.hung(card) });
     }
     if let Some(panel) = super::panels::overlay(ui, cx) {
         root = root.child(ui.hung(panel));

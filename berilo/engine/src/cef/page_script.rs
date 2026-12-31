@@ -46,13 +46,14 @@ pub const BRIDGE: &str = concat!(
   const asked = [];
   const post = (...args) => { try { send(...args); } catch (e) {} };
 
-  // Forms: the key lights on a login form.
+  // Forms: the key lights on a login form. A page with a code field and no
+  // password only says so.
   let lastForm = "";
   const scanForms = () => {
     const pw = document.querySelectorAll("input[type=password]");
-    if (pw.length === 0) return;
-    const fresh = Array.from(pw).filter((p) => p.autocomplete === "new-password").length;
-    const kind = fresh === 0 ? "login" : pw.length - fresh > 0 ? "change" : "signup";
+    if (pw.length === 0 && !Array.from(document.querySelectorAll(CODES)).some(isCode)) return;
+    const fresh = Array.from(pw).filter(isNew).length;
+    const kind = pw.length === 0 ? "code" : fresh === 0 ? "login" : pw.length - fresh > 0 ? "change" : "signup";
     const fields = Math.min(document.querySelectorAll("input:not([type=hidden])").length, 64);
     const key = kind + fields;
     if (key !== lastForm) { lastForm = key; post("form", kind, fields); }
@@ -65,8 +66,17 @@ pub const BRIDGE: &str = concat!(
   };
   document.addEventListener("DOMContentLoaded", () => {
     scanForms();
-    new MutationObserver(queueScan).observe(document.documentElement, { childList: true, subtree: true });
+    // Attributes too: a field turned into a password or code field adds no node.
+    new MutationObserver(() => {
+      if (told && !told.isConnected) fieldGone();
+      queueScan();
+    }).observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true,
+      attributeFilter: ["type", "autocomplete", "inputmode", "name"],
+    });
   });
+  // A page back from the cache runs no load, and Berilo forgot what it said.
+  window.addEventListener("pageshow", (e) => { if (e.persisted) { lastForm = ""; scanForms(); } });
 
   // Unsaved input keeps the tab awake.
   let dirty = false;
@@ -264,6 +274,12 @@ pub const BRIDGE: &str = concat!(
     if (document.documentElement) attach(); else document.addEventListener("DOMContentLoaded", attach);
   };
 
+  // The house image viewer says only that it is up; Berilo keeps its size.
+  document.addEventListener("berilo-viewer", (e) => {
+    const state = e.detail;
+    if (state === "ask" || state === "open" || state === "closed") post("viewer", state);
+  });
+
   // Fill targets: visible fields only, never a new-password field (7.5).
   const shown = (el) => {
     if (!el || el.disabled || el.readOnly) return false;
@@ -271,18 +287,113 @@ pub const BRIDGE: &str = concat!(
     const st = getComputedStyle(el);
     return r.width >= 4 && r.height >= 4 && st.visibility !== "hidden" && st.display !== "none" && Number(st.opacity) > 0.1;
   };
-  const loginFields = () => {
-    const pw = Array.from(document.querySelectorAll("input[type=password]"))
-      .find((p) => p.autocomplete !== "new-password" && shown(p));
+  const CODES = "input[autocomplete~=one-time-code i], input[inputmode=numeric], input[name*=otp i], input[name*=code i]";
+  const marks = (el) => (el.getAttribute("autocomplete") || "").toLowerCase().split(/\s+/);
+  const isNew = (el) => marks(el).includes("new-password");
+  const isSureCode = (el) => marks(el).includes("one-time-code");
+  const isTyped = (el) => ["text", "email", "tel", "number"].includes(el.type);
+  const isCode = (el) => isTyped(el) && el.matches(CODES);
+  // The login form of `at`, the focused field unless said, else the first.
+  const loginFields = (at = document.activeElement) => {
+    const all = Array.from(document.querySelectorAll("input[type=password]"))
+      .filter((p) => !isNew(p) && !isSureCode(p) && shown(p));
+    const pw = all.find((p) => p === at)
+      || (at instanceof HTMLInputElement && all.find((p) => p.form === at.form)) || all[0];
     if (!pw) return null;
-    const scope = pw.form || document;
-    const user = Array.from(scope.querySelectorAll("input[autocomplete=username], input[type=email], input[type=text]"))
-      .find(shown) || null;
-    return { user, pw };
+    const named = (i) => marks(i).includes("username");
+    // By `type`, not `[type=text]`: an input without the attribute is text too.
+    const users = Array.from((pw.form || document).querySelectorAll("input")).filter((i) => i.form === pw.form
+      && isTyped(i) && !isSureCode(i) && (i.type === "text" || i.type === "email" || named(i)) && shown(i));
+    if (pw.form) return { user: users[0] || null, pw };
+    // Without a form, the page's first field may be its search box.
+    const before = users.filter((i) => i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
+    return { user: users.find(named) || before.pop() || null, pw };
   };
-  const codeField = () => Array.from(document.querySelectorAll(
-    "input[autocomplete=one-time-code], input[inputmode=numeric], input[name*=otp i], input[name*=code i]"))
-    .find((i) => i.type !== "password" && i.type !== "hidden" && shown(i)) || null;
+  const focusedOr = (selector, wanted) => {
+    const at = document.activeElement;
+    const ok = (i) => i instanceof HTMLInputElement && wanted(i) && shown(i);
+    return ok(at) ? at : Array.from(document.querySelectorAll(selector)).find(ok) || null;
+  };
+  const codeField = () => focusedOr(CODES, isCode);
+
+  // What a field takes and whether its own marks say so; null for the rest.
+  const kindOf = (el) => {
+    if (!(el instanceof HTMLInputElement) || !shown(el)) return null;
+    if (isTyped(el) && isSureCode(el)) return ["code", true];
+    const login = loginFields(el);
+    const shares = login && login.pw.form === el.form;
+    if (shares && (el === login.pw || el === login.user)) return ["login", true];
+    if (!isTyped(el)) return null;
+    if (shares) return isCode(el) ? ["code", false] : null;
+    if (el.form && Array.from(el.form.querySelectorAll("input[type=password]")).some(isNew)) return null;
+    if (marks(el).includes("username")) return ["user", true];
+    if (el.type === "email") return ["user", false];
+    if (isCode(el)) return ["code", false];
+    return /user|login|mail|account|usuario|correo|cuenta/i.test(el.name + " " + el.id) ? ["user", false] : null;
+  };
+  // Never a password field, whatever has the focus.
+  const userField = () => focusedOr("input", (i) => {
+    const kind = isTyped(i) && kindOf(i);
+    return !!kind && kind[0] !== "code";
+  });
+
+  // The focused field, so Berilo may show its own list under it (7.5). The
+  // page gets nothing back; Berilo checks the input and the frame itself.
+  let told = null;
+  let toldAt = null;
+  const eachWindow = (f) => {
+    for (let w = window; ; w = w.parent) { f(w); if (w === w.parent) return; }
+  };
+  // In fractions of the top viewport. Throws under a parent of another origin.
+  const placeOf = (el) => {
+    const r = el.getBoundingClientRect();
+    let x = r.left, y = r.top, w = window;
+    for (; w !== w.parent; w = w.parent) {
+      const f = w.frameElement;
+      const b = f.getBoundingClientRect();
+      const st = w.parent.getComputedStyle(f);
+      x += b.left + f.clientLeft + parseFloat(st.paddingLeft);
+      y += b.top + f.clientTop + parseFloat(st.paddingTop);
+    }
+    return [x / w.innerWidth, y / w.innerHeight, r.width / w.innerWidth, r.height / w.innerHeight];
+  };
+  const fieldGone = () => {
+    if (!told) return;
+    told = null;
+    try {
+      eachWindow((w) => { w.removeEventListener("scroll", fieldMoved, true); w.removeEventListener("resize", fieldGone); });
+    } catch (e) {}
+    post("field-gone");
+  };
+  // Focusing a field may scroll it into view, and other parts of a page
+  // scroll on their own: only a field that moved is gone.
+  const fieldMoved = () => {
+    if (!told) return;
+    try {
+      if (placeOf(told).every((v, i) => Math.abs(v - toldAt[i]) < 0.002)) return;
+    } catch (e) {}
+    fieldGone();
+  };
+  const tellField = (el) => {
+    try {
+      const kind = document.activeElement === el && kindOf(el);
+      if (!kind) return;
+      const at = placeOf(el);
+      eachWindow((w) => { w.addEventListener("scroll", fieldMoved, true); w.addEventListener("resize", fieldGone); });
+      told = el; toldAt = at;
+      post("field", ...kind, ...at);
+    } catch (e) {}
+  };
+  const onField = (e) => {
+    const active = navigator.userActivation;
+    if (!e.isTrusted || !(e.target instanceof HTMLInputElement) || (active && !active.isActive)) return;
+    // After the scroll that brings the field into view.
+    setTimeout(tellField, 0, e.target);
+  };
+  document.addEventListener("focusin", onField, true);
+  document.addEventListener("click", onField, true);
+  document.addEventListener("focusout", (e) => { if (e.isTrusted) fieldGone(); }, true);
+  window.addEventListener("pagehide", fieldGone);
   const setValue = (input, value) => {
     if (!input) return;
     const proto = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
@@ -310,6 +421,10 @@ pub const BRIDGE: &str = concat!(
         if (data.user && f.user) setValue(f.user, String(data.user));
         setValue(f.pw, String(data.password || ""));
       }
+    } else if (kind === "viewer-size" && data !== null) {
+      document.dispatchEvent(new CustomEvent("berilo-viewer-size", { detail: data }));
+    } else if (kind === "fill-user" && data) {
+      setValue(userField(), String(data.user || ""));
     } else if (kind === "fill-code" && data) {
       setValue(codeField(), String(data.code || ""));
     } else if (kind === "read-form") {

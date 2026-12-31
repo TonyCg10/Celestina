@@ -29,7 +29,7 @@ pub use berilo_settings_io as settings_io;
 pub use berilo_settings_ui as prefs_ui;
 pub use berilo_share as screenshare;
 pub use berilo_tabs as tabs;
-pub mod ui;
+pub use berilo_ui as ui;
 pub use berilo_vault_io as vault;
 pub use berilo_web as web;
 pub mod window;

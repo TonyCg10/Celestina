@@ -47,6 +47,7 @@ use crate::{
         safety::{self, SheetChoice},
         Effect, Shortcut, Ui,
     },
+    vault::focus::FieldRequest,
 };
 
 /// The session is written at most this often, and only when it changed.
@@ -58,33 +59,47 @@ const PRINT_WAIT: Duration = Duration::from_secs(60);
 
 /// Default window size (preview: 1248×768).
 use crate::prefs::ExternalLinks;
+pub use crate::ui::{page_key, MIN_SIZE};
 
 pub const OPEN_SIZE: (u32, u32) = (1248, 768);
-pub const MIN_SIZE: (u32, u32) = (640, 420);
 /// From a notice to the window's lower right corner.
 const NOTICE_INSET: f32 = 24.0;
 
-pub fn page_key() -> Key {
-    Key::named("page")
-}
-
+#[cfg(test)]
+mod bench;
 mod data;
+mod finder;
+#[cfg(test)]
+mod finder_tests;
+mod focus_list;
+#[cfg(test)]
+mod focus_list_tests;
 mod glance;
+#[cfg(test)]
+mod glance_tests;
 mod live;
 mod page_menu;
 mod page_read;
 mod panes;
 mod profiles;
 mod settings_flow;
+mod tab_preview;
+#[cfg(test)]
+mod tab_preview_tests;
 mod vault;
 #[cfg(test)]
 mod vault_tests;
+mod viewer;
+#[cfg(test)]
+mod viewer_tests;
 mod web;
 mod windows;
 
 /// What reaches the window from other threads.
 #[derive(Debug)]
 pub enum Message {
+    /// A tab under the pointer waited the label delay.
+    PreviewDue,
     /// The code on show in the vault menu lost a second.
     VaultSecond,
     /// CEF asked for work after this many ms (from any CEF thread).
@@ -260,6 +275,8 @@ pub fn window_options(exit_after: Option<std::time::Duration>, metrics: bool) ->
 struct Adopted {
     image: celestina_app::controls::ImageHandle,
     generation: u64,
+    /// The tab whose page it is; `None` for a list or a glance.
+    of: Option<crate::web::tab_preview::TabRef>,
 }
 
 pub struct Browser<E: Host> {
@@ -284,6 +301,7 @@ pub struct Browser<E: Host> {
     active: Option<TabId>,
     /// Each view's page picture and, under `true`, its open list's.
     pictures: HashMap<(ViewId, bool), Adopted>,
+    previews: tab_preview::Previews,
     /// Where each open list goes in its page.
     popups: HashMap<ViewId, (i32, i32, u32, u32)>,
     /// Whether each view can go back and forward, from its last load.
@@ -340,6 +358,17 @@ pub struct Browser<E: Host> {
     vault_counting: bool,
     /// The wake on its way for the agent's own lock.
     vault_idle: Option<Instant>,
+    /// The field the vault's list hangs under, while it is up.
+    field: Option<focus_list::Field>,
+    /// The same field, while the vault menu that the list opened is up.
+    menu_field: Option<focus_list::Field>,
+    /// The keys that list took and the person still holds.
+    taken: focus_list::Taken,
+    /// The frame whose image viewer is up, and the size keys held on it.
+    viewer: Option<viewer::Viewer>,
+    viewer_taken: focus_list::Taken,
+    /// The windows told they lost the keyboard.
+    inactive: HashSet<Option<WindowId>>,
     /// The view in front when the vault menu was last checked against it.
     vault_front: Option<ViewId>,
     /// Running screen-share captures; dropping one ends it.
@@ -426,6 +455,12 @@ impl<E: Host> Browser<E> {
             vault_counting: false,
             vault_idle: None,
             vault_front: None,
+            field: None,
+            menu_field: None,
+            taken: focus_list::Taken::default(),
+            viewer: None,
+            viewer_taken: focus_list::Taken::default(),
+            inactive: HashSet::new(),
             captures: HashMap::new(),
             keep_session: false,
             saved: None,
@@ -460,6 +495,7 @@ impl<E: Host> Browser<E> {
             profile,
             active: None,
             pictures: HashMap::new(),
+            previews: tab_preview::Previews::default(),
             popups: HashMap::new(),
             history: HashMap::new(),
             pending_copy: None,
@@ -518,6 +554,7 @@ impl<E: Host> Browser<E> {
         {
             self.active = Some(tab);
             self.ui.note_active(&self.profile, Some(tab));
+            self.forget_viewer_behind();
         }
     }
 
@@ -577,6 +614,7 @@ impl<E: Host> Browser<E> {
     }
 
     fn navigate(&mut self, f: impl FnOnce(&mut E, ViewId)) {
+        self.drop_focus_list_here();
         if let Some(view) = self.active_view() {
             f(&mut self.engine, view);
         }
@@ -599,9 +637,13 @@ impl<E: Host> Browser<E> {
                         }
                     }
                     Effect::Sleep(tab) => {
+                        self.owe_pictures();
                         let _ = self.tabs.sleep(&mut self.engine, &mut self.profile, tab);
                     }
-                    Effect::SleepSpace(space) => self.sleep_space(space),
+                    Effect::SleepSpace(space) => {
+                        self.owe_pictures();
+                        self.sleep_space(space);
+                    }
                     Effect::Wake(ids) => {
                         for id in ids {
                             let _ =
@@ -671,6 +713,11 @@ impl<E: Host> Browser<E> {
                         }
                     }
                     Effect::OpenGlance(url) => self.open_glance(&url, cx),
+                    Effect::OpenTab(url) => {
+                        self.close_glance(cx);
+                        let url = shorteners::cleaned(&url, self.settings.clean_links);
+                        next.extend(self.ui.open_url_tab(&mut self.profile, &url));
+                    }
                     Effect::Sheet(id, choice) => {
                         let tasks = self.answer_sheet(id, choice, cx);
                         next.extend(self.run_tasks(tasks));
@@ -746,6 +793,8 @@ impl<E: Host> Browser<E> {
                     Effect::NewWindow(profile) => self.open_window(profile, cx),
                     Effect::Page(view, action) => next.extend(self.page_action(view, action, cx)),
                 }
+                // Before a later effect can give a closed tab's id away.
+                self.prune_previews();
             }
             queue = next;
         }
@@ -755,6 +804,7 @@ impl<E: Host> Browser<E> {
         self.sync_vault_panel();
         self.flush_vault(cx);
         self.reconcile_glance(cx);
+        self.leave_finder(cx);
         if self.ui.settings_page().is_some() {
             self.ui.set_permission_sites(&self.guard.site_rows());
             self.show_blocker();
@@ -929,6 +979,7 @@ impl<E: Host> Browser<E> {
         let mut notices_moved = false;
         for event in &events {
             tasks.extend(self.guard.on_event(event, now));
+            self.preview_heard(event);
             downloads_moved |= matches!(event, EngineEvent::Download { .. });
             notices_moved |= matches!(
                 event,
@@ -949,6 +1000,8 @@ impl<E: Host> Browser<E> {
             self.publish_downloads(&events);
         }
         for event in events {
+            self.focus_list_heard(&event);
+            self.viewer_page_left(&event);
             match event {
                 EngineEvent::Frame { view, .. } => redraw |= visible.contains(&view),
                 EngineEvent::Popup { view, rect } => {
@@ -1123,6 +1176,7 @@ impl<E: Host> Browser<E> {
     /// survive for the next start.
     fn engine_stopped(&mut self) {
         self.stopped = true;
+        self.clear_previews();
         self.keep_session = false;
         self.drop_vault_panel();
         self.show(None);
@@ -1226,12 +1280,31 @@ impl<E: Host> Browser<E> {
                 Task::Notify { title, body } => {
                     crate::notify::post_detached(crate::APP_ID, title, body)
                 }
+                Task::Field {
+                    view,
+                    frame,
+                    kind,
+                    sure,
+                    rect,
+                    target,
+                } => {
+                    let request = FieldRequest {
+                        view,
+                        kind,
+                        sure,
+                        target,
+                    };
+                    self.open_focus_list(request, frame, rect);
+                }
+                Task::FieldGone { view, frame } => self.focus_field_gone(view, &frame),
+                Task::Viewer { view, frame, state } => self.viewer_heard(view, frame, state),
             }
         }
         effects
     }
 
     fn zoom_page(&mut self, step: Step) {
+        self.drop_focus_list_here();
         if let Some(view) = self.front_view() {
             let tasks = self.guard.zoom(view, step);
             let _no_effects = self.run_tasks(tasks);
@@ -1371,6 +1444,12 @@ impl<E: Host> Browser<E> {
                 self.settings.lists_every,
             ) != (&values.lists_off, &values.own_lists, values.lists_every);
         self.settings = values.clone();
+        if !values.image_zoom {
+            self.viewer = None;
+        }
+        if !values.tab_preview {
+            self.clear_previews();
+        }
         // One table for every window.
         self.keys = Shortcut::all(&values);
         let copied = crate::copy::vault_copied(values.vault_clipboard);
@@ -1383,6 +1462,7 @@ impl<E: Host> Browser<E> {
             pane.ui.set_vault_settings(Some(shown.clone()));
         }
         self.ui.set_vault_settings(Some(shown));
+        self.settle_focus_list();
         if let Some(at) = self.vault.next_deadline() {
             self.wake_after(at.saturating_duration_since(Instant::now()));
         }
@@ -2126,8 +2206,11 @@ impl<E: Host> Browser<E> {
                 ),
             )));
         }
+        // What a glance or the finder sinks: the page and what is drawn on it, not what
+        // floats over it.
+        let mut layers = view::row(Key::named("page-layers")).grow();
         if let Some(adopted) = active.and_then(|v| self.pictures.get(&(v, false))) {
-            area = area.child(
+            layers = layers.child(
                 view::picture(
                     Key::named("page-picture"),
                     adopted.image.id,
@@ -2141,18 +2224,28 @@ impl<E: Host> Browser<E> {
             active.and_then(|v| Some((self.pictures.get(&(v, true))?, self.popups.get(&v)?)));
         if let Some((adopted, rect)) = list {
             let image = &adopted.image;
-            area = area.child(ui::window::popup_picture(image.id, image.size, *rect));
+            layers = layers.child(ui::window::popup_picture(image.id, image.size, *rect));
         }
-        match self.drawn(cx.window) {
-            Some(drawn) => area
+        let drawn = self.drawn(cx.window);
+        let mut glance = false;
+        if let Some(drawn) = &drawn {
+            let fullscreen = drawn.ui.web.fullscreen.view().is_some();
+            glance = (drawn.tabs.glance().is_some() || drawn.ui.finder_open()) && !fullscreen;
+            layers = layers
                 .children(crate::web::veil::veil(
                     active.is_some_and(|v| drawn.guard.dimmed(v)),
-                    drawn.ui.web.fullscreen.view().is_some(),
+                    fullscreen,
                     cx.theme,
                 ))
-                .children(drawn.ui.web.load_line(active, cx))
+                .children(drawn.ui.web.load_line(active, cx));
+        }
+        let at = crate::web::behind::at(glance, cx);
+        area = area.child(crate::web::behind::view(layers, at, cx));
+        match drawn {
+            Some(drawn) => area
                 .children(drawn.ui.web.hover.views(active, cx.theme))
-                .children(drawn.ui.web.drag.view_over(active)),
+                .children(drawn.ui.web.drag.view_over(active))
+                .children(self.focus_card(cx.window, cx)),
             None => area,
         }
     }
@@ -2202,6 +2295,7 @@ impl<E: Host + 'static> App for Browser<E> {
         self.wakers.remove(&id);
         self.sizes.remove(&Some(id));
         self.expanded.remove(&Some(id));
+        self.inactive.remove(&Some(id));
         // The last window ends Berilo, a hidden main window included.
         if !self.drop_window(Some(id)) {
             self.shut_down(cx);
@@ -2271,19 +2365,30 @@ impl<E: Host + 'static> App for Browser<E> {
                 keys.push(safety::k_panel());
             }
         }
+        let finder = std::iter::once(&self.ui)
+            .chain(self.parked.iter().map(|p| &p.ui))
+            .any(Ui::finder_open);
+        keys.extend(finder.then(crate::web::finder::k_card));
+        keys.extend(self.focus_card_key());
         keys
     }
 
     fn pressed_outside(&mut self, key: Key, under: &[Key], cx: &mut AppCx<'_>) {
         self.enter(cx.window());
+        if Some(key) == self.focus_card_key() {
+            self.close_focus_list_here(cx);
+            return;
+        }
         let field = [
             ui::address::k_address_field(),
             ui::address::k_address(),
             ui::home::k_search(),
         ];
         let on_field = under.iter().any(|k| field.contains(k));
-        if key == ui::suggestions::k_card() && !on_field {
+        let finder = key == crate::web::finder::k_card() && self.ui.finder_open();
+        if finder || (key == ui::suggestions::k_card() && !on_field) {
             self.ui.address_cancel();
+            self.leave_finder(cx);
             cx.redraw();
         }
         if key == safety::k_panel() && !safety::toggles_panel(under) {
@@ -2357,6 +2462,9 @@ impl<E: Host + 'static> App for Browser<E> {
         if keysym == XKB_KEY_ESCAPE && (self.leave_fullscreen(cx) || self.glance_escape(cx)) {
             return true;
         }
+        if self.focus_list_key(keysym, held, cx) || self.viewer_key(keysym, held, cx) {
+            return true;
+        }
         // Caps Lock is no modifier of a shortcut.
         let held = [held.ctrl, held.shift, held.alt, held.logo];
         if held == [false; 4] && self.glance_header(keysym, cx) {
@@ -2369,7 +2477,8 @@ impl<E: Host + 'static> App for Browser<E> {
         true
     }
 
-    fn window_activated(&mut self, window: Option<WindowId>, active: bool, _: &mut AppCx<'_>) {
+    fn window_activated(&mut self, window: Option<WindowId>, active: bool, cx: &mut AppCx<'_>) {
+        self.focus_list_activated(window, active, cx);
         // A recording does not outlive its window's focus.
         if !active && self.enter(window) {
             self.ui.stop_recording();
@@ -2428,6 +2537,7 @@ impl<E: Host + 'static> App for Browser<E> {
                 upload(&mut pane.ui, profile);
             }
         }
+        self.preview_images(cx);
     }
 
     fn video(&mut self, cx: &mut VideoCx<'_>) {
@@ -2562,17 +2672,20 @@ impl<E: Host + 'static> Browser<E> {
                 self.flush_vault(cx);
                 cx.redraw();
             }
+            Message::PreviewDue => self.redraw_previews(cx),
             Message::VaultSecond => {
                 self.vault_counting = false;
+                let outs = self.vault.tick(Instant::now());
+                self.vault_outs(outs);
                 self.flush_vault(cx);
             }
             Message::Vault(done) => {
                 self.enter_vault_window();
                 let guard = &self.guard;
+                let field = self.answer_field();
                 // DevTools views are never a tab's view: no fill reaches one.
-                let outs =
-                    self.vault
-                        .done(done, |view| guard.fill_target(view, false), Instant::now());
+                let target = |view| Self::answer_target(guard, field.as_ref(), view);
+                let outs = self.vault.done(done, target, Instant::now());
                 self.vault_outs(outs);
                 self.flush_vault(cx);
             }
@@ -2581,6 +2694,10 @@ impl<E: Host + 'static> Browser<E> {
                 let tasks = self.guard.share_stop_all();
                 let effects = self.run_tasks(tasks);
                 self.apply(effects, cx);
+                if crate::vault::lock::locks(&signal) {
+                    self.clear_previews();
+                    self.redraw_previews(cx);
+                }
                 let outs = self.vault.signalled(&signal);
                 self.vault_outs(outs);
                 self.flush_vault(cx);
@@ -2685,7 +2802,12 @@ impl<E: Host + 'static> Browser<E> {
             self.settings_fills.retain(|(f, _)| f != field);
         }
         self.flush_settings(cx);
-        if self.page_files(&ev, cx) || self.glance_event(&ev, cx) || self.vault_event(&ev, cx) {
+        self.preview_event(&ev, cx);
+        if self.page_files(&ev, cx)
+            || self.glance_event(&ev, cx)
+            || self.focus_list_event(&ev, cx)
+            || self.vault_event(&ev, cx)
+        {
             return;
         }
         let effects = self.ui.event(&ev, &mut self.profile);
@@ -2701,6 +2823,7 @@ impl<E: Host + 'static> Browser<E> {
         let tasks = self.guard.share_stop_all();
         let _ = self.run_tasks(tasks);
         self.captures.clear();
+        self.clear_previews();
         if self.settings_changed {
             // As the session below: a worker may not get to end.
             let ticket = crate::prefs::ticket();
@@ -2727,6 +2850,8 @@ impl<E: Host + 'static> Browser<E> {
             cx.redraw();
         }
         self.ui.follow_settings(cx);
+        self.preview_tick(cx);
+        self.focus_list_tick(cx);
         self.vault_tick(cx);
         if self.ui.follow_list(&self.profile, cx) {
             cx.redraw();
@@ -2766,6 +2891,7 @@ impl<E: Host + 'static> Browser<E> {
             );
         }
         if let Some(rect) = cx.rect_of(crate::web::glance::k_area()) {
+            self.ui.web.glance.laid_out((rect.w, rect.h));
             // The home page has no page area to place the capsule by.
             if cx.rect_of(page_key()).is_none() {
                 let area = crate::web::glance::page_around((rect.w, rect.h));
@@ -2798,7 +2924,8 @@ impl<E: Host + 'static> Browser<E> {
             .copied()
             .collect();
         for view in gone {
-            if let Some(old) = self.pictures.remove(&view) {
+            let old = self.pictures.remove(&view);
+            if let Some(old) = old.and_then(|old| self.keep_leaving(view, old)) {
                 cx.release(old.image);
             }
         }
@@ -2806,24 +2933,34 @@ impl<E: Host + 'static> Browser<E> {
             let Some((texture, size, generation)) = self.engine.picture(view, popup) else {
                 continue;
             };
-            if self
-                .pictures
-                .get(&(view, popup))
-                .is_some_and(|a| a.generation == generation)
-            {
-                continue;
+            let tab = self.tabs.tab_of(view).filter(|_| !popup);
+            let of = tab.map(|tab| (self.profile.id.clone(), tab));
+            if let Some(old) = self.pictures.get_mut(&(view, popup)) {
+                if old.generation == generation {
+                    old.of = of;
+                    continue;
+                }
             }
             if let Some(old) = self.pictures.remove(&(view, popup)) {
                 cx.release(old.image);
             }
             if let Some(image) = cx.adopt(texture, size) {
-                self.pictures
-                    .insert((view, popup), Adopted { image, generation });
+                let adopted = Adopted {
+                    image,
+                    generation,
+                    of,
+                };
+                self.pictures.insert((view, popup), adopted);
             }
         }
     }
 
     fn area_input_here(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
+        if self.focus_list_release(&ev) || self.focus_list_repeat(&ev, cx) || self.viewer_holds(&ev)
+        {
+            return;
+        }
+        self.focus_list_page_input(&ev, cx);
         let view = if key == page_key() {
             if let AreaInput::Pointer { x, .. } = &ev {
                 if self.ui.page_pointer(*x) {
@@ -2837,7 +2974,8 @@ impl<E: Host + 'static> Browser<E> {
                 _ => self.active_view(),
             }
         } else if key == crate::web::glance::k_area() {
-            self.hover_input(&crate::web::glance::in_page(&ev), cx);
+            let ev_in_page = self.ui.web.glance.in_page(&ev);
+            self.hover_input(&ev_in_page, cx);
             self.tabs.glance().map(|g| g.view)
         } else {
             None
@@ -2870,6 +3008,7 @@ impl<E: Host + 'static> Browser<E> {
         } = &ev
         {
             if crate::clipboard::is_paste(*keysym, mods.ctrl, mods.alt) {
+                self.close_focus_list_here(cx);
                 self.paste_into(view, cx);
                 return;
             }
@@ -2882,6 +3021,10 @@ impl<E: Host + 'static> Browser<E> {
                 return;
             }
         }
+        let typing = matches!(
+            &ev,
+            AreaInput::Key { keysym, mods, .. } if focus_list::typing(*keysym, *mods)
+        );
         if let Some(event) =
             page_input::to_engine(ev, cx.modifiers(), Instant::now(), &mut self.pointer)
         {
@@ -2891,7 +3034,11 @@ impl<E: Host + 'static> Browser<E> {
                 InputEvent::PointerButton { pressed: true, .. }
                     | InputEvent::Key { pressed: true, .. }
             ) {
-                self.guard.input(view, Instant::now());
+                if typing {
+                    self.guard.typed(view, Instant::now());
+                } else {
+                    self.guard.input(view, Instant::now());
+                }
             }
             self.engine.send(view, event);
         }

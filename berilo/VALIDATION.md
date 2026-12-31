@@ -719,8 +719,8 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Status:** pending
 - **Related implementation:** BER-15
 - **Requires:** Berilo restarted after the landing
-- **Procedure:** Alt+click a link; press Escape. Select a word, press Alt+Enter; press F6 and then Enter on the card's open-as-tab button (or click it). Also use the glance search row of the page menu.
-- **Pass condition:** a card opens over the page with the domain in its header, Escape, × and the dimmed surround close it, the button turns it into a tab, and nothing keeps playing after closing.
+- **Procedure:** Alt+click a link; press Escape. Select a word, Alt+click an empty part of the page; press F6 and then Enter on the card's open-as-tab button (or click it). Also use the glance search row of the page menu.
+- **Pass condition:** a card opens over the page with its domain shown, Escape, × and the dimmed surround close it, the button turns it into a tab, and nothing keeps playing after closing.
 - **Result:** not run
 - **Evidence:** [BER-15](../docs/evidence/2026-12-26-ber-15.md)
 
@@ -913,6 +913,86 @@ landing and its deploy, then the new pinentry, which the deploy does not put in
 - **Pass condition:** it hangs under the key, stays inside the window and its list scrolls.
 - **Result:** not run
 - **Evidence:** [BER-19](../docs/evidence/2026-12-28-ber-19.md)
+
+## VAL-BER-22-1 — The account list under a field
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** open a login page you have an account for and click the user field; move with ↓ and press Enter; open it again and press Escape, then type a character.
+- **Pass condition:** the list hangs under the field, the first fill on the host asks a second time, the chosen account is filled, and Escape or typing closes it.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-2 — A two-step login
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** on a site that asks the user name first, click that field and pick the account; then click the password field of the next step.
+- **Pass condition:** only the user name is filled in the first step, and the second step lists the account again.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-3 — A one-time code
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** click the code field of a site whose item has a code.
+- **Pass condition:** the row shows the name, the code and the seconds left, and picking it fills the code.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-4 — The list while sharing the screen
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** share the screen from a page and click a login field in another tab.
+- **Pass condition:** the card says `"Oculto mientras compartes pantalla"` and shows no name.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-5 — Glance
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** Alt+click a link; then select a word and Alt+click an empty part of the page. Play a video inside the card.
+- **Pass condition:** the page behind is blurred and sunk, the side buttons close or open as a tab, and the video plays without dropped frames.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-6 — The finder
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** press Ctrl+K and double click the empty part of the tab list; type and press Enter, then Alt+Enter.
+- **Pass condition:** the card opens with the most visited sites, Enter opens a new tab and Alt+Enter a glance.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-7 — The tab preview
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** rest the pointer on tabs, pins and tiles: a loaded one, a sleeping one, a login page.
+- **Pass condition:** loaded and sleeping tabs show their picture, the login page shows none, and a press or a scroll removes the card.
+- **Result:** not run
+- **Evidence:** none yet
+
+## VAL-BER-22-8 — The image viewer sizes
+
+- **Status:** pending
+- **Related implementation:** BER-22
+- **Requires:** BER-22 landed and Berilo restarted
+- **Procedure:** rest the pointer on a thumbnail and press `+` and `−`; restart Berilo; then type `+` in a text field of the page.
+- **Pass condition:** the picture steps between three sizes with its name on the badge, the size is kept, and the field receives the `+`.
+- **Result:** not run
+- **Evidence:** none yet
 
 ## Closed results
 

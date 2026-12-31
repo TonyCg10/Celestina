@@ -22,7 +22,7 @@ pub const MESSAGE: &str = "berilo-bridge";
 /// exists, so Berilo's `config` finds it.
 pub const READY: &str = "berilo-ready";
 /// Arguments after the kind, at most.
-const MAX_ARGS: usize = 4;
+const MAX_ARGS: usize = 6;
 
 thread_local! {
     /// Renderer: each frame's context and the script's receiver.

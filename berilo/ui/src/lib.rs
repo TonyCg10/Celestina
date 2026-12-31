@@ -1,8 +1,10 @@
 //! Berilo's interface: sidebar, pins, spaces, menus, space dialog and compact mode, and the state they keep beside the profile.
+#![forbid(unsafe_code)]
 
 pub mod address;
 pub mod compact;
 pub mod favicons;
+pub mod finder;
 pub mod home;
 pub mod import;
 pub mod link_sheet;
@@ -10,6 +12,7 @@ pub mod list;
 pub mod page_menu;
 pub mod panels;
 pub mod pins;
+pub mod preview;
 pub mod profile_dialog;
 pub mod profile_menu;
 pub mod rail;
@@ -28,6 +31,16 @@ mod tests;
 
 use std::collections::{HashMap, HashSet};
 
+// The paths these modules had inside the `berilo` package.
+use berilo_copy as copy;
+use berilo_dark as dark;
+use berilo_downloads as downloads;
+use berilo_guard as guard;
+use berilo_prompts as prompts;
+use berilo_settings as prefs;
+use berilo_settings_ui as prefs_ui;
+use berilo_web as web;
+
 use berilo_core::{
     Profile, Session, SidebarLayout, SidebarMode, SpaceId, TabId, SIDEBAR_DEFAULT, SIDEBAR_MAX,
     SIDEBAR_MIN,
@@ -43,10 +56,18 @@ pub use crate::prefs_ui::Shortcut;
 pub use crate::web::frame::Frame;
 pub use crate::web::kit::{centred, display_host, floating_card, glyph, line, spread, text_style};
 pub use crate::web::{suggestions, vault_menu as vault};
-use address::Address;
+use address::{Address, AddressPlace};
 use profile_dialog::ProfileDialog;
 use profile_menu::{ProfileEntry, ProfileState};
 use space_dialog::SpaceDialog;
+
+/// The smallest window Berilo opens.
+pub const MIN_SIZE: (u32, u32) = (640, 420);
+
+/// The key of the page area, which the window fills and the views measure.
+pub fn page_key() -> Key {
+    Key::named("page")
+}
 
 // Token candidates: the preview's measures, none named by the tokens yet.
 /// The full sidebar's width range and default, in px (D1).
@@ -206,6 +227,8 @@ pub enum Effect {
     Navigate(String),
     /// Open this address in a glance over the page.
     OpenGlance(String),
+    /// Open this address in a new tab, as the finder does.
+    OpenTab(String),
     /// The person chose on the sheet in front.
     Sheet(crate::guard::SheetId, safety::SheetChoice),
     /// The shield's switch: the blocker is off (true) or on for the site.
@@ -321,7 +344,7 @@ pub struct Ui {
     /// Whether the page in front can go back and forward.
     pub(crate) history: (bool, bool),
     /// The pages' icons, per tab.
-    pub(crate) favicons: favicons::Favicons,
+    pub favicons: favicons::Favicons,
     pub(crate) mode: SidebarMode,
     /// The full sidebar's width: the live one while it is dragged, else the
     /// last one (the compact overlay and a return from the rail use it).
@@ -335,7 +358,7 @@ pub struct Ui {
     /// The notice the window has yet to show.
     pub(crate) outbox: Option<(Notice, Option<NoticeAction>)>,
     pub(crate) import: Option<import::ImportCard>,
-    pub(crate) settings: settings::State,
+    pub settings: settings::State,
     /// The tabs "Dormir el espacio" put to sleep, for its undo.
     pub(crate) slept: Vec<TabId>,
     /// The profile `switch_profile` left, until the next `adopt_profile`.
@@ -412,11 +435,20 @@ impl Ui {
 
     /// Whether something of Berilo takes the page's place or sits over it.
     pub fn covers_page(&self, profile: &Profile) -> bool {
-        self.settings.open || self.is_home(profile) || self.over_page()
+        self.safety.dim || self.covers_undimmed(profile)
+    }
+
+    /// The same, but for the dimming while the pinentry asks.
+    pub fn covers_undimmed(&self, profile: &Profile) -> bool {
+        self.settings.open || self.is_home(profile) || self.over_undimmed()
     }
 
     /// Whether something of Berilo sits over the page area's place.
     pub fn over_page(&self) -> bool {
+        self.safety.dim || self.over_undimmed()
+    }
+
+    fn over_undimmed(&self) -> bool {
         self.settings.packages.install.is_some()
             || self.sheet().is_some()
             || self.panel().is_some()
@@ -424,7 +456,6 @@ impl Ui {
             || self.profile_dialog.is_some()
             || self.import.is_some()
             || !self.link.is_empty()
-            || self.safety.dim
             || self.address.editing
     }
 
@@ -560,7 +591,7 @@ impl Ui {
     }
 
     /// Leaves a notice for the window to show; `undo` adds "Deshacer".
-    pub(crate) fn post(&mut self, icon: &'static str, text: String, undo: Option<u32>) {
+    pub fn post(&mut self, icon: &'static str, text: String, undo: Option<u32>) {
         let notice = Notice {
             icon,
             text,
@@ -745,7 +776,7 @@ impl Ui {
     pub fn new_tab(&mut self, profile: &mut Profile) -> Vec<Effect> {
         let (mut effects, loads) = self.add_new_tab(profile);
         if !effects.is_empty() && !loads {
-            effects.push(self.begin_editing(String::new(), true));
+            effects.push(self.begin_editing(String::new(), AddressPlace::Home));
         }
         effects
     }
@@ -855,6 +886,7 @@ impl Ui {
             Shortcut::SleepSpace => self.sleep_space(),
             Shortcut::NewSpace => self.open_dialog(SpaceDialog::create(profile)),
             Shortcut::FocusAddress => self.begin_address(profile),
+            Shortcut::Finder => self.toggle_finder(profile),
             Shortcut::Vault => vec![Effect::Vault(vault::VaultClick::Toggle)],
             Shortcut::Print => vec![Effect::Print],
             Shortcut::ZoomIn => vec![Effect::Zoom(Step::In)],
@@ -982,6 +1014,14 @@ impl Ui {
 
     /// The pointer area events of tab rows, pins and space chips.
     pub fn pointer(&mut self, key: Key, ev: &PointerEvent, profile: &mut Profile) -> Vec<Effect> {
+        // The second press of a double click on the empty part of the list.
+        if key == list::k_tab_wheel()
+            && ev.phase == PointerPhase::Press
+            && ev.button == Some(PointerButton::Left)
+            && ev.clicks == 2
+        {
+            return self.toggle_finder(profile);
+        }
         if key == k_header() {
             match (ev.phase, ev.button) {
                 (PointerPhase::Press, Some(PointerButton::Right)) => {

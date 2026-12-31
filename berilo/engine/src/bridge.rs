@@ -32,6 +32,70 @@ pub enum FormKind {
     Login,
     Signup,
     Change,
+    /// Only a code field: the page is private, and the key stays as it was.
+    Code,
+}
+
+/// What a focused field takes, as the page script guessed it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FieldKind {
+    /// A visible password field, or the user field that shares its form.
+    Login,
+    /// The first step of a two-step login.
+    User,
+    Code,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViewerState {
+    Ask,
+    Open,
+    Closed,
+}
+
+/// Where a field is, in fractions of the top viewport. The renderer says it,
+/// so it only places Berilo's card: always finite, within 0 to 1, not empty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldRect {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl FieldRect {
+    /// The part of the rectangle inside the viewport; `None` for a value that
+    /// is not finite, a negative size or nothing inside.
+    pub fn clamped(x: f64, y: f64, w: f64, h: f64) -> Option<Self> {
+        let sane = [x, y, w, h].iter().all(|v| v.is_finite()) && w >= 0.0 && h >= 0.0;
+        if !sane {
+            return None;
+        }
+        let part = |from: f64, size: f64| {
+            let start = from.clamp(0.0, 1.0) as f32;
+            let end = (from + size).clamp(0.0, 1.0) as f32;
+            (end > start).then_some((start, end - start))
+        };
+        let (x, w) = part(x, w)?;
+        let (y, h) = part(y, h)?;
+        Some(Self { x, y, w, h })
+    }
+
+    pub fn x(self) -> f32 {
+        self.x
+    }
+
+    pub fn y(self) -> f32 {
+        self.y
+    }
+
+    pub fn w(self) -> f32 {
+        self.w
+    }
+
+    pub fn h(self) -> f32 {
+        self.h
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +150,17 @@ pub enum BridgeMessage {
         body: String,
         tag: String,
     },
+    /// A field got the focus or a click. It never gets an answer.
+    Field {
+        kind: FieldKind,
+        /// Told by the field's own marks, not guessed from its name.
+        sure: bool,
+        rect: FieldRect,
+    },
+    /// The field last reported lost the focus, moved or went away.
+    FieldGone,
+    /// The house image viewer; `Ask` wants its size.
+    Viewer(ViewerState),
 }
 
 /// The frame a message came from, as CEF attributes it.
@@ -124,6 +199,7 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
                 "login" => FormKind::Login,
                 "signup" => FormKind::Signup,
                 "change" => FormKind::Change,
+                "code" => FormKind::Code,
                 _ => return None,
             };
             let fields = number(it.next())?;
@@ -220,6 +296,34 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
                 body: text(it.next(), MAX_NOTIFY_BODY)?,
                 tag: text(it.next(), MAX_NOTIFY_TAG)?,
             }
+        }
+        "field" => {
+            exact(6)?;
+            let kind = match text(it.next(), 8)?.as_str() {
+                "login" => FieldKind::Login,
+                "user" => FieldKind::User,
+                "code" => FieldKind::Code,
+                _ => return None,
+            };
+            let Some(Arg::Bool(sure)) = it.next() else {
+                return None;
+            };
+            let mut side = || number(it.next());
+            let rect = FieldRect::clamped(side()?, side()?, side()?, side()?)?;
+            BridgeMessage::Field { kind, sure, rect }
+        }
+        "field-gone" => {
+            exact(0)?;
+            BridgeMessage::FieldGone
+        }
+        "viewer" => {
+            exact(1)?;
+            BridgeMessage::Viewer(match text(it.next(), 8)?.as_str() {
+                "ask" => ViewerState::Ask,
+                "open" => ViewerState::Open,
+                "closed" => ViewerState::Closed,
+                _ => return None,
+            })
         }
         _ => return None,
     };
@@ -333,6 +437,84 @@ mod tests {
                 fields: 2
             })
         );
+    }
+
+    fn field(kind: &str, sure: Arg, sides: &[f64]) -> Vec<Arg> {
+        let mut args = vec![s(kind), sure];
+        args.extend(sides.iter().map(|v| Arg::Num(*v)));
+        args
+    }
+
+    #[test]
+    fn field_arity_and_kinds_are_exact() {
+        let sides = [0.25, 0.5, 0.25, 0.125];
+        for (name, kind) in [
+            ("login", FieldKind::Login),
+            ("user", FieldKind::User),
+            ("code", FieldKind::Code),
+        ] {
+            let Some(BridgeMessage::Field {
+                kind: got,
+                sure: true,
+                rect,
+            }) = parse("field", field(name, Arg::Bool(true), &sides))
+            else {
+                unreachable!("{name} is a kind");
+            };
+            assert_eq!(got, kind);
+            assert_eq!(
+                (rect.x(), rect.y(), rect.w(), rect.h()),
+                (0.25, 0.5, 0.25, 0.125)
+            );
+        }
+        let yes = || Arg::Bool(true);
+        assert_eq!(parse("field", field("password", yes(), &sides)), None);
+        assert_eq!(parse("field", field("login", s("true"), &sides)), None);
+        assert_eq!(parse("field", field("login", yes(), &sides[..3])), None);
+        let five = [0.1, 0.1, 0.1, 0.1, 0.1];
+        assert_eq!(parse("field", field("login", yes(), &five)), None);
+        let mut words = field("login", yes(), &sides[..3]);
+        words.push(s("0.1"));
+        assert_eq!(parse("field", words), None, "type");
+
+        assert_eq!(parse("field-gone", vec![]), Some(BridgeMessage::FieldGone));
+        assert_eq!(parse("field-gone", vec![yes()]), None);
+        for (name, state) in [
+            ("ask", ViewerState::Ask),
+            ("open", ViewerState::Open),
+            ("closed", ViewerState::Closed),
+        ] {
+            assert_eq!(
+                parse("viewer", vec![s(name)]),
+                Some(BridgeMessage::Viewer(state))
+            );
+        }
+        assert_eq!(parse("viewer", vec![s("large")]), None);
+        assert_eq!(parse("viewer", vec![]), None);
+        assert_eq!(parse("viewer", vec![s("ask"), Arg::Num(2.0)]), None);
+    }
+
+    #[test]
+    fn a_rect_is_clamped_or_dropped() {
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            for at in 0..4 {
+                let mut v = [0.1; 4];
+                v[at] = bad;
+                assert_eq!(FieldRect::clamped(v[0], v[1], v[2], v[3]), None);
+                assert_eq!(parse("field", field("login", Arg::Bool(true), &v)), None);
+            }
+        }
+        assert_eq!(FieldRect::clamped(0.5, 0.5, -0.1, 0.1), None);
+        assert_eq!(FieldRect::clamped(0.5, 0.5, 0.1, 0.0), None, "empty");
+        assert_eq!(FieldRect::clamped(1.5, 0.5, 0.1, 0.1), None, "outside");
+        assert_eq!(FieldRect::clamped(-0.5, 0.5, 0.1, 0.1), None, "outside");
+        assert_eq!(FieldRect::clamped(-1e308, 0.0, 1e308, 1.0), None);
+
+        let all = FieldRect::clamped(-1e308, -5.0, f64::MAX, 1e300);
+        assert_eq!(all, FieldRect::clamped(0.0, 0.0, 1.0, 1.0));
+        assert!(all.is_some());
+        let cut = FieldRect::clamped(-0.25, 0.75, 0.5, 9.0);
+        assert_eq!(cut, FieldRect::clamped(0.0, 0.75, 0.25, 0.25));
     }
 
     #[test]

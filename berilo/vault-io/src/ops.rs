@@ -202,6 +202,7 @@ mod tests {
             include_str!("ops.rs"),
             include_str!("rbw.rs"),
             include_str!("fill.rs"),
+            include_str!("focus.rs"),
             include_str!("menu/mod.rs"),
             include_str!("menu/list.rs"),
             include_str!("menu/detail.rs"),

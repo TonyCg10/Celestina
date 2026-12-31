@@ -8,7 +8,11 @@ use celestina_app::{
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, UiEvent, View};
 
-use super::{address, window::page_margins, Effect, Ui, PROFILE_LINE};
+use super::{
+    address::{self, AddressPlace},
+    window::page_margins,
+    Effect, Ui, PROFILE_LINE,
+};
 use super::{centred, glyph, line, text_style};
 use crate::copy;
 
@@ -98,6 +102,11 @@ impl Ui {
         if !self.settings.values.home_sites {
             return Vec::new();
         }
+        self.most_visited(profile, self.settings.values.home_count.number())
+    }
+
+    /// Home's ranking, whether or not home shows it.
+    pub(super) fn most_visited(&self, profile: &Profile, count: usize) -> Vec<Site> {
         let pinned: Vec<&str> = profile.pinned.iter().map(|t| t.url.as_str()).collect();
         let template = self.address.search.template.replace("{}", "");
         let engine_host = url::Url::parse(&template)
@@ -109,7 +118,7 @@ impl Ui {
             &pinned,
             &engine_host,
             &profile.settings.home_hidden,
-            self.settings.values.home_count.number(),
+            count,
         )
     }
 
@@ -241,10 +250,10 @@ impl Ui {
     }
     /// The key whose focus keeps the address in edit: the home field's plate or the sidebar's bar.
     pub fn address_focus_key(&self) -> Key {
-        if self.address.in_page {
-            k_search()
-        } else {
-            address::k_address()
+        match self.address.place {
+            AddressPlace::Home => k_search(),
+            AddressPlace::Finder => crate::web::finder::k_card(),
+            AddressPlace::Bar => address::k_address(),
         }
     }
 }
@@ -283,7 +292,7 @@ fn search(ui: &Ui, width: f32, cx: &ViewCx<'_>) -> View {
             18.0,
             Role::TextLo,
         ));
-    if ui.address.editing && ui.address.in_page {
+    if ui.address.editing && ui.address.place == AddressPlace::Home {
         let mut field = view::field(
             address::k_address_field(),
             address::FIELD,

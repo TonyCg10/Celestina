@@ -74,7 +74,9 @@ fn tab_list(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>) -> View {
     let ids = ui.shown_tabs(profile);
     let mut rows = view::col(Key::named("tabs")).gap(TAB_GAP);
     if ids.is_empty() {
-        return rows.grow().child(empty_space(ui, profile, cx));
+        let mut under = rows.grow().child(list::catcher());
+        under.style.position = taffy::Position::Relative;
+        return under.child(empty_space(ui, profile, cx));
     }
     let mut dragged = None;
     for (i, id) in ids.into_iter().enumerate() {

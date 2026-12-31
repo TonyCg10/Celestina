@@ -324,14 +324,12 @@ dependencies = [
  "berilo-settings-ui",
  "berilo-share",
  "berilo-tabs",
+ "berilo-ui",
  "berilo-vault-io",
  "berilo-web",
  "celestina-app",
  "celestina-app-contract",
- "celestina-app-kit",
- "celestina-app-pieces",
  "celestina-paint",
- "celestina-tokens",
  "celestina-ui",
  "celestina-wayland",
  "rustix",
@@ -596,6 +594,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-ui"
+version = "0.1.0"
+dependencies = [
+ "berilo-copy",
+ "berilo-core",
+ "berilo-dark",
+ "berilo-downloads",
+ "berilo-engine",
+ "berilo-guard",
+ "berilo-page",
+ "berilo-profiles",
+ "berilo-prompts",
+ "berilo-session-io",
+ "berilo-settings",
+ "berilo-settings-ui",
+ "berilo-vault-io",
+ "berilo-web",
+ "celestina-app",
+ "celestina-app-kit",
+ "celestina-app-pieces",
+ "celestina-paint",
+ "celestina-tokens",
+ "celestina-ui",
+ "taffy",
+ "url",
+]
+
+[[package]]
 name = "berilo-vault-harness"
 version = "0.1.0"
 dependencies = [
@@ -611,6 +637,7 @@ version = "0.1.0"
 dependencies = [
  "berilo-core",
  "berilo-engine",
+ "berilo-prompts",
  "berilo-settings",
  "celestina-app",
  "rustix",

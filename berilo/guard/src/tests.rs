@@ -6,7 +6,10 @@ use berilo_core::{
     download::Class,
     permissions::{Decision, Kind},
 };
-use berilo_engine::{DialogKind, PermissionKind};
+use berilo_engine::{
+    bridge::{FieldKind, FieldRect},
+    DialogKind, PermissionKind,
+};
 use berilo_settings::{Guarded, Permission};
 
 use super::*;
@@ -1105,4 +1108,182 @@ fn a_site_written_in_two_dark_lists_is_listed_once() {
         guard.dark_sites(),
         [("https://a.com".to_owned(), SiteDark::Original)]
     );
+}
+
+fn field(kind: FieldKind) -> BridgeMessage {
+    let Some(rect) = FieldRect::clamped(0.1, 0.1, 0.2, 0.1) else {
+        unreachable!("a sane rectangle");
+    };
+    BridgeMessage::Field {
+        kind,
+        sure: true,
+        rect,
+    }
+}
+
+fn a_frame(id: &str, url: &str, main: bool) -> FrameRef {
+    FrameRef {
+        id: id.into(),
+        url: url.into(),
+        main,
+    }
+}
+
+fn says(guard: &mut Guard, frame: &FrameRef, message: BridgeMessage, now: Instant) -> Vec<Task> {
+    let event = EngineEvent::Bridge {
+        view: A,
+        frame: frame.clone(),
+        message,
+    };
+    guard.on_event(&event, now)
+}
+
+/// One list for the window under the field of `frame`, and nothing else.
+fn only_lists(tasks: &[Task], frame: &str) -> bool {
+    matches!(tasks, [Task::Field { view: A, frame: from, .. }] if from.id == frame)
+}
+
+fn commits(guard: &mut Guard, url: &str, now: Instant) {
+    let state = EngineEvent::CertState {
+        view: A,
+        error: false,
+    };
+    guard.on_event(&state, now);
+    at(guard, A, url, now);
+}
+
+#[test]
+fn the_target_is_the_reporting_frame() -> Result<(), Box<dyn std::error::Error>> {
+    let page = "https://a.example/";
+    let (mut guard, now) = steered(page, |_| {});
+    let main = a_frame("m", page, true);
+    let inner = a_frame("i", "https://login.a.example/", false);
+    let ready = |frame: &FrameRef| EngineEvent::FrameReady {
+        view: A,
+        frame: frame.clone(),
+    };
+    guard.on_event(&ready(&inner), now);
+    // The key's frame is another one.
+    let form = BridgeMessage::Form {
+        kind: FormKind::Login,
+        fields: 2,
+    };
+    says(&mut guard, &main, form, now);
+    let tasks = says(&mut guard, &inner, field(FieldKind::Login), now);
+    assert!(only_lists(&tasks, "i"), "{tasks:?}");
+    let gone = says(&mut guard, &inner, BridgeMessage::FieldGone, now);
+    assert_eq!(
+        gone,
+        [Task::FieldGone {
+            view: A,
+            frame: inner.clone()
+        }]
+    );
+
+    let opened = guard.field_target(A, &inner, false).ok_or("no target")?;
+    assert_eq!(opened.frame_id, "i");
+    assert_eq!(opened.frame_url, "https://login.a.example/");
+    assert_eq!(opened.top_url, page);
+    assert_eq!(fill::check(&opened), Ok(()));
+    let again = |guard: &Guard| {
+        let now = guard.field_target(A, &inner, false);
+        fill::recheck(&opened, now.as_ref())
+    };
+    assert_eq!(again(&guard), Ok(()));
+
+    // Another frame's new document leaves the target, its own does not.
+    let ad = a_frame("ad", "https://ads.example/", false);
+    guard.on_event(&ready(&ad), now);
+    assert_eq!(again(&guard), Ok(()));
+    let moved = a_frame("i", "https://evil.example/", false);
+    guard.on_event(&ready(&moved), now);
+    assert_eq!(again(&guard), Err(fill::Refusal::Changed));
+
+    let opened = guard.field_target(A, &main, false).ok_or("no target")?;
+    at(&mut guard, A, page, now);
+    assert_eq!(
+        fill::recheck(&opened, guard.field_target(A, &main, false).as_ref()),
+        Err(fill::Refusal::Changed)
+    );
+    assert_eq!(guard.field_target(B, &main, false), None, "no such view");
+    Ok(())
+}
+
+#[test]
+fn more_frames_than_counted_make_every_target_stale() -> Result<(), Box<dyn std::error::Error>> {
+    let page = "https://a.example/";
+    let (mut guard, now) = steered(page, |_| {});
+    let main = a_frame("m", page, true);
+    let opened = guard.field_target(A, &main, false).ok_or("no target")?;
+    for n in 0..=MAX_FRAMES {
+        let frame = a_frame(&n.to_string(), page, false);
+        guard.on_event(&EngineEvent::FrameReady { view: A, frame }, now);
+    }
+    assert!(guard.commits[&A].frames.len() <= MAX_FRAMES);
+    assert_eq!(
+        fill::recheck(&opened, guard.field_target(A, &main, false).as_ref()),
+        Err(fill::Refusal::Changed)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_frame_without_fill_does_not_use_up_the_input() {
+    let page = "https://a.example/";
+    let (mut guard, now) = steered(page, |_| {});
+    let ad = a_frame("ad", "https://ads.example/", false);
+    for _ in 0..50 {
+        assert_eq!(says(&mut guard, &ad, field(FieldKind::Login), now), []);
+    }
+    let own = guard
+        .bridge
+        .message(A, a_frame("m", page, true), field(FieldKind::Login), now);
+    assert!(matches!(own, Outcome::Field { .. }));
+}
+
+#[test]
+fn a_fill_or_password_field_makes_the_page_private_until_it_commits() {
+    let page = "https://a.example/";
+    let main = a_frame("m", page, true);
+    let form = |kind| BridgeMessage::Form { kind, fields: 1 };
+    let (mut guard, now) = steered(page, |_| {});
+    assert!(!guard.private_page(A));
+    let tasks = says(&mut guard, &main, field(FieldKind::User), now);
+    assert!(only_lists(&tasks, "m"), "{tasks:?}");
+    assert!(!guard.private_page(A), "a user name alone");
+
+    for message in [
+        form(FormKind::Login),
+        form(FormKind::Signup),
+        form(FormKind::Change),
+        form(FormKind::Code),
+        field(FieldKind::Login),
+        field(FieldKind::Code),
+    ] {
+        let lights =
+            matches!(&message, BridgeMessage::Form { kind, .. } if *kind != FormKind::Code);
+        let is_field = matches!(message, BridgeMessage::Field { .. });
+        guard.input(A, now);
+        let tasks = says(&mut guard, &main, message, now);
+        assert!(tasks.is_empty() || is_field && only_lists(&tasks, "m"));
+        assert!(guard.private_page(A));
+        assert_eq!(guard.login_form(A), lights);
+        at(&mut guard, A, "https://a.example/#pushed", now);
+        assert!(guard.private_page(A), "the same document");
+        commits(&mut guard, page, now);
+        assert!(!guard.private_page(A));
+    }
+
+    guard.filled(A);
+    assert!(guard.private_page(A));
+    assert!(!guard.private_page(B));
+    commits(&mut guard, page, now);
+    assert!(!guard.private_page(A));
+
+    let error = EngineEvent::CertState {
+        view: A,
+        error: true,
+    };
+    guard.on_event(&error, now);
+    assert!(guard.private_page(A));
 }

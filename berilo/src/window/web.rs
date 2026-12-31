@@ -218,6 +218,8 @@ impl<E: Host> Browser<E> {
             return false;
         };
         self.engine.exit_fullscreen(view);
+        // Its picture is the full screen's until it paints again.
+        self.previews.unpainted.insert(view);
         set_compositor(self.window, false, cx);
         self.redraw_here(cx);
         true

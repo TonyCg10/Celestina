@@ -15,6 +15,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use berilo_engine::ViewId;
 
+pub(crate) use detail::unix_now;
 pub use detail::{totp_left, DetailShown, FieldShown, Slot};
 pub use form::{CustomShown, FormField, FormFieldShown, FormShown};
 pub use generator::{GenOption, GenShown};
@@ -86,6 +87,13 @@ impl Text {
 impl From<&str> for Text {
     fn from(text: &str) -> Self {
         Self::new(text)
+    }
+}
+
+/// Takes the string as it is: no copy is left behind.
+impl From<String> for Text {
+    fn from(text: String) -> Self {
+        Self(Zeroizing::new(text))
     }
 }
 

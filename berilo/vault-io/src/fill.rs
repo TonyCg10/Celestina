@@ -4,6 +4,7 @@
 use std::{collections::BTreeMap, path::Path};
 
 use url::{Host, Url};
+use zeroize::Zeroizing;
 
 use berilo_core::site::site_of;
 
@@ -81,6 +82,41 @@ pub fn recheck(opened: &Target, now: Option<&Target>) -> Result<(), Refusal> {
         return Err(Refusal::Changed);
     }
     check(now)
+}
+
+/// One fill message's JSON. Its buffer holds the worst escaping of `len`
+/// bytes from the start, so no smaller one is left unwiped.
+fn payload(body: &impl serde::Serialize, len: usize) -> Zeroizing<String> {
+    let mut out = Zeroizing::new(Vec::with_capacity(len * 6 + 64));
+    if serde_json::to_writer(&mut *out, body).is_err() {
+        return Zeroizing::default();
+    }
+    Zeroizing::new(String::from_utf8(std::mem::take(&mut *out)).unwrap_or_default())
+}
+
+pub(crate) fn login_payload(user: &str, password: &str) -> Zeroizing<String> {
+    #[derive(serde::Serialize)]
+    struct Login<'a> {
+        user: &'a str,
+        password: &'a str,
+    }
+    payload(&Login { user, password }, user.len() + password.len())
+}
+
+pub(crate) fn user_payload(user: &str) -> Zeroizing<String> {
+    #[derive(serde::Serialize)]
+    struct User<'a> {
+        user: &'a str,
+    }
+    payload(&User { user }, user.len())
+}
+
+pub(crate) fn code_payload(code: &str) -> Zeroizing<String> {
+    #[derive(serde::Serialize)]
+    struct Code<'a> {
+        code: &'a str,
+    }
+    payload(&Code { code }, code.len())
 }
 
 pub const SEEN_FILE: &str = "boveda/vistos.toml";

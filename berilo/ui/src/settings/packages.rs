@@ -10,10 +10,7 @@ use celestina_ui::{view, View};
 
 use super::{group, info_row};
 use crate::prefs::Section;
-use crate::{
-    copy,
-    ui::{centred, glyph, text_style, Effect, Ui},
-};
+use crate::{centred, copy, glyph, text_style, Effect, Ui};
 
 /// The install sheet's card: 592 wide, up to 640 tall, 64 and 80 px less than the window.
 pub(crate) const SHEET_MAX: (f32, f32) = (592.0, 640.0);

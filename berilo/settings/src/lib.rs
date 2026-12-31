@@ -110,6 +110,8 @@ settings! {
     middle_click: MiddleClick = MiddleClick::default(),
     wheel_tabs: bool = true,
     swipe_spaces: bool = true,
+    /// The picture of a tab under the pointer; off, none is kept.
+    tab_preview: bool = true,
 
     /// The keyword of the engine bare words search with.
     engine: String = DEFAULT_ENGINE.keyword.to_owned(),
@@ -178,6 +180,8 @@ settings! {
     /// The vault menu asks for each site's icon, so whoever serves them sees
     /// the domains of the accounts.
     vault_icons: bool = true,
+    /// The accounts of the site show under a login field that gets the focus.
+    vault_on_focus: bool = true,
     /// The own password is kept only in the agent's memory, so Berilo asks the
     /// master password once per start.
     vault_master_on_start: bool = false,
@@ -187,6 +191,7 @@ settings! {
     shortcuts: BTreeMap<ShortcutId, Option<Combo>> = BTreeMap::new(),
 
     image_zoom: bool = true,
+    image_zoom_size: ImageZoomSize = ImageZoomSize::default(),
     /// Hosts no package runs on, beside the vault's own.
     package_blocked: Vec<String> = Vec::new(),
 }
@@ -194,10 +199,14 @@ settings! {
 impl Settings {
     /// The combination of an action now; `None` when it has none.
     pub fn combo(&self, id: ShortcutId) -> Option<Combo> {
-        self.shortcuts
-            .get(&id)
-            .copied()
-            .unwrap_or_else(|| Some(id.factory()))
+        self.shortcuts.get(&id).copied().unwrap_or_else(|| {
+            let factory = id.factory();
+            // The finder came after people had keys of their own: one of
+            // theirs on its factory keys stays, and it has none.
+            let taken =
+                id == ShortcutId::Finder && self.shortcuts.values().any(|c| *c == Some(factory));
+            (!taken).then_some(factory)
+        })
     }
 
     /// Whether `id` may take `combo` now.

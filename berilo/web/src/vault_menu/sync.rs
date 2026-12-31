@@ -238,15 +238,15 @@ impl State {
         hosts
     }
 
-    /// Uploads the icons the menu shows through `upload` and gives back the
-    /// handles to release: all of them once the menu closes or the vault
+    /// Uploads the icons the menu or the list shows through `upload` and gives back the
+    /// handles to release: all of them once both close or the vault
     /// locks.
     pub fn upload(
         &mut self,
         icons: &Icons,
         mut upload: impl FnMut(&[u8], (u32, u32)) -> Option<ImageHandle>,
     ) -> Vec<ImageHandle> {
-        let wanted: HashMap<&str, &Picture> = if self.shown.is_some() {
+        let wanted: HashMap<&str, &Picture> = if self.shown.is_some() || self.listed {
             icons.ready().collect()
         } else {
             HashMap::new()

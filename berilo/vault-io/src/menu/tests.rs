@@ -31,6 +31,7 @@ pub(crate) const TEXTS: Texts = Texts {
     other_site: |name, site, host| format!("{name} of {site} on {host}"),
     first_fill: |name, host| format!("{name} on {host}"),
     first_code: |name, host| format!("code of {name} on {host}"),
+    first_user: |name, host| format!("user of {name} on {host}"),
     own_gone: "own gone",
     update_needed: "update",
     changed_elsewhere: "changed elsewhere",

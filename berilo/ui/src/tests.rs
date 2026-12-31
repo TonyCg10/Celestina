@@ -581,7 +581,7 @@ fn shortcuts_round_trip_and_switch_spaces() {
     for s in Shortcut::all(&Default::default()) {
         assert!(Shortcut::from_id(s.id).is_some(), "id {}", s.id);
     }
-    assert_eq!(Shortcut::all(&Default::default()).len(), 14 + 8 + 18);
+    assert_eq!(Shortcut::all(&Default::default()).len(), 15 + 8 + 18);
     assert_eq!(
         ui.shortcut(Shortcut::Space(2), &mut p),
         vec![Effect::Show(Some(TabId(20)))]
@@ -738,7 +738,7 @@ mod safety_tests {
         downloads::Row,
         guard::{Sheet, SheetId, SheetKind, ShieldInfo},
         prompts::{PromptId, PromptKind},
-        ui::safety::{k_dl_action, SheetButton, SheetChoice},
+        safety::{k_dl_action, SheetButton, SheetChoice},
     };
 
     fn sheet(kind: PromptKind, armed: bool) -> Sheet {
@@ -897,7 +897,7 @@ mod safety_tests {
                 );
             }
             assert!(
-                has_key(&window_of(&ui, &p), crate::ui::safety::k_sheet()),
+                has_key(&window_of(&ui, &p), crate::safety::k_sheet()),
                 "{kind:?}"
             );
         }
@@ -1024,7 +1024,7 @@ mod safety_tests {
         let mut values = ui.settings_values().clone();
         values.blocker = false;
         ui.set_settings_values(values);
-        let shield = UiEvent::Click(crate::ui::address::k_shield());
+        let shield = UiEvent::Click(crate::address::k_shield());
         let (_, items) = dropdown(ui.event(&shield, &mut p))?;
         assert_eq!(labels(&items)[1], copy::SHIELD_BLOCKING_OFF);
         assert!(!items[1].enabled);
@@ -1050,9 +1050,9 @@ mod safety_tests {
             dark_setting: SiteDark::Dark,
         };
         ui.set_shield(Some(info("example.org")));
-        let shield = UiEvent::Click(crate::ui::address::k_shield());
+        let shield = UiEvent::Click(crate::address::k_shield());
         let (anchor, items) = dropdown(ui.event(&shield, &mut p))?;
-        assert_eq!(anchor, crate::ui::address::k_shield());
+        assert_eq!(anchor, crate::address::k_shield());
         assert_eq!(
             labels(&items),
             [
@@ -1125,7 +1125,7 @@ mod safety_tests {
         ];
         ui.set_downloads(rows, Some(0.4));
         assert!(has_key(&window_of(&ui, &p), Key::named("downloads-icon")));
-        ui.event(&UiEvent::Click(crate::ui::k_downloads()), &mut p);
+        ui.event(&UiEvent::Click(crate::k_downloads()), &mut p);
         let view = window_of(&ui, &p);
         let seen = texts_of(&view);
         assert!(seen.iter().any(|t| t == copy::DL_EXECUTABLE), "{seen:?}");
@@ -2081,7 +2081,7 @@ mod settings_page {
 
     #[test]
     fn every_page_fits() {
-        use crate::window::MIN_SIZE;
+        use crate::MIN_SIZE;
         use berilo_core::import::Browser;
         use celestina_app::controls::testing::fit::{check_fit, FitFault, FIT_SIZES};
         use celestina_app::modal::DialogSize;
@@ -2363,7 +2363,7 @@ mod sidebar_width {
     use celestina_ui::UiEvent;
 
     use super::*;
-    use crate::ui::{
+    use crate::{
         rail,
         resize::{Grip, PIN_OUT, RAIL_IN, RAIL_OUT, TO_RAIL},
     };
@@ -3114,7 +3114,13 @@ mod sidebar_width {
         let tab = k_tab(TabId(12));
         let rest = window_of(&ui, &p);
         assert!(!has_key(&rest, k_close(TabId(12))));
-        assert!(node(&rest, tab).is_some_and(|v| v.label.as_ref().is_some_and(|l| l.is_beside())));
+        // The preview card takes the label's place while it is on.
+        assert!(node(&rest, tab).is_some_and(|v| v.label.is_none()));
+        let mut off = ui.settings_values().clone();
+        off.tab_preview = false;
+        ui.set_settings_values(off);
+        let bare = window_of(&ui, &p);
+        assert!(node(&bare, tab).is_some_and(|v| v.label.as_ref().is_some_and(|l| l.is_beside())));
         ui.pointer(
             tab,
             &pointer(PointerPhase::Enter, (5.0, 5.0), None),
@@ -3338,7 +3344,7 @@ mod home_page {
     use celestina_ui::ListKey;
 
     use super::*;
-    use crate::ui::{address, home, suggestions, tabs};
+    use crate::{address, home, suggestions, tabs};
 
     fn blank() -> (Profile, TabId) {
         let mut p = profile(1);
@@ -3425,7 +3431,7 @@ mod home_page {
             effects,
             vec![Effect::Show(Some(tab)), Effect::FocusAddress(String::new())]
         );
-        assert!(ui.address().editing && ui.address.in_page);
+        assert!(ui.address().editing && ui.address.place == crate::address::AddressPlace::Home);
         ui.note_active(&p, Some(tab));
         let view = window_of(&ui, &p);
         let field_in = |root: Key| -> Result<bool, String> {
@@ -3482,7 +3488,7 @@ mod home_page {
             ui.home_arrived(&p),
             vec![Effect::FocusAddress(String::new())]
         );
-        assert!(ui.address.in_page);
+        assert!(ui.address.place == crate::address::AddressPlace::Home);
         assert!(ui.home_arrived(&p).is_empty(), "once");
         // A home tab: only the field.
         let (mut p, id) = blank();
@@ -3491,7 +3497,7 @@ mod home_page {
             ui.click(k_home(), &mut p),
             vec![Effect::FocusAddress(String::new())]
         );
-        assert!(ui.address.in_page);
+        assert!(ui.address.place == crate::address::AddressPlace::Home);
         let all = Shortcut::all(&Default::default());
         let alt_home = all
             .iter()
@@ -3652,7 +3658,7 @@ mod home_page {
 
 mod profile_dialog_tests {
     use super::*;
-    use crate::ui::profile_dialog::{k_profile_colour, DeleteOff};
+    use crate::profile_dialog::{k_profile_colour, DeleteOff};
 
     fn entry(id: &str, name: &str, colour: &str, elsewhere: bool) -> ProfileEntry {
         ProfileEntry {
@@ -3864,7 +3870,7 @@ mod profile_dialog_tests {
 /// BER-7: the home page's sites can be turned off.
 mod home_sites {
     use super::*;
-    use crate::ui::home;
+    use crate::home;
     use berilo_core::{Bookmarks, History, HistoryEntry};
 
     fn home_profile() -> (Profile, Ui) {
@@ -3912,7 +3918,7 @@ fn a_panel_over_the_page_keeps_the_pointer() -> Result<(), String> {
     let tree = laid_out(window_of(&ui, &p), SIZE);
     let panel = rect_of(&tree, safety::k_panel());
     let now = std::time::Instant::now() + std::time::Duration::from_secs(1);
-    let page = rect_of(&tree, crate::window::page_key());
+    let page = rect_of(&tree, crate::page_key());
     let mut over_page = 0;
     for x in [
         panel.x + 3.0,
@@ -4093,7 +4099,7 @@ mod behaviour {
             ));
         }
         let rows = |ui: &mut Ui| {
-            ui.begin_editing(String::new(), true);
+            ui.begin_editing(String::new(), crate::address::AddressPlace::Home);
             ui.address_typed("word", &p);
             ui.address().items().len()
         };

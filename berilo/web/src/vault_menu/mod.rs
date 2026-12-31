@@ -168,6 +168,8 @@ pub struct State {
     pub scroll: ScrollState,
     body: Option<f32>,
     key: Option<Rect>,
+    /// The window shows the list under a field, which draws the icons too.
+    pub listed: bool,
     /// The uploaded site icons by host, with the pixels each was made from.
     icons: HashMap<String, (ImageHandle, Picture)>,
 }

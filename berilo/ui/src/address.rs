@@ -56,16 +56,29 @@ pub fn k_share_stop() -> Key {
 pub fn k_recording() -> Key {
     Key::named("address-recording")
 }
+/// Where the address is being typed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AddressPlace {
+    /// The sidebar's bar, or the icon column's.
+    Bar,
+    /// The home page's field.
+    Home,
+    /// The floating finder, where Enter opens a new tab.
+    Finder,
+}
+
 pub struct Address {
     pub(crate) editing: bool,
-    /// Editing happens in the home page's field, not in the sidebar's bar.
-    pub(crate) in_page: bool,
+    /// [`AddressPlace::Bar`] while nothing is edited.
+    pub(crate) place: AddressPlace,
+    /// The finder closed and the window has yet to hand the keys back.
+    pub(crate) finder_left: bool,
     /// The field held the focus since editing began; losing it ends editing.
     seen_focus: bool,
     /// The text the field was filled with; suggestions wait for a change.
     initial: String,
     selected: usize,
-    items: Vec<Suggestion>,
+    pub(crate) items: Vec<Suggestion>,
     history: History,
     bookmarks: Bookmarks,
     visited: Vec<HistoryEntry>,
@@ -79,7 +92,8 @@ impl Address {
     pub fn new() -> Self {
         Self {
             editing: false,
-            in_page: false,
+            place: AddressPlace::Bar,
+            finder_left: false,
             seen_focus: false,
             initial: String::new(),
             selected: 0,
@@ -98,7 +112,7 @@ impl Address {
     }
 
     /// The sites the look-alike warning compares with.
-    pub(crate) fn known(&self) -> &KnownSites {
+    pub fn known(&self) -> &KnownSites {
         &self.known
     }
 
@@ -116,8 +130,9 @@ impl Address {
     }
 
     fn close(&mut self) {
+        self.finder_left |= self.place == AddressPlace::Finder;
         self.editing = false;
-        self.in_page = false;
+        self.place = AddressPlace::Bar;
         self.seen_focus = false;
         self.items.clear();
         self.selected = 0;
@@ -185,7 +200,9 @@ impl Ui {
 
     /// The suggestions card shows while editing with something offered.
     pub fn suggestions_open(&self) -> bool {
-        self.address.editing && !self.address.items.is_empty()
+        self.address.editing
+            && self.address.place != AddressPlace::Finder
+            && !self.address.items.is_empty()
     }
 
     pub(super) fn active_url<'a>(&self, profile: &'a Profile) -> Option<&'a str> {
@@ -202,22 +219,31 @@ impl Ui {
             .and_then(|u| url::Url::parse(u).ok())
             .map(|u| url_display::focused(&u))
             .unwrap_or_default();
-        let in_page = self.is_home(profile);
-        vec![self.begin_editing(text, in_page)]
+        let place = if self.is_home(profile) {
+            AddressPlace::Home
+        } else {
+            AddressPlace::Bar
+        };
+        vec![self.begin_editing(text, place)]
     }
 
-    /// Editing begins with `text`, in the home page's field when `in_page`
-    /// (also for a tab that is about to show it).
-    pub(super) fn begin_editing(&mut self, text: String, in_page: bool) -> Effect {
+    /// Editing begins with `text` in `place` (the home field also for a tab
+    /// that is about to show it).
+    pub(super) fn begin_editing(&mut self, text: String, place: AddressPlace) -> Effect {
         self.address.close();
         self.address.editing = true;
-        self.address.in_page = in_page;
+        self.address.place = place;
         self.address.initial.clone_from(&text);
         Effect::FocusAddress(text)
     }
 
     /// The field's text changed.
     pub fn address_typed(&mut self, text: &str, profile: &Profile) {
+        if self.address.place == AddressPlace::Finder && text.trim().is_empty() {
+            self.address.selected = 0;
+            self.address.items = self.finder_sites(profile);
+            return;
+        }
         let address = &mut self.address;
         address.selected = 0;
         if !address.editing || text == address.initial {
@@ -296,6 +322,10 @@ impl Ui {
     /// Enter (`alt` opens a glance) on the selected suggestion, or on the
     /// typed text when nothing is offered.
     pub fn submit_address(&mut self, text: &str, alt: bool) -> Vec<Effect> {
+        let bare = self.address.items.is_empty() && text.trim().is_empty();
+        if bare && self.address.place == AddressPlace::Finder {
+            return Vec::new();
+        }
         let picked = match self.address.items.get(self.address.selected) {
             Some(item) => item.pick(&self.address.search),
             None => Suggestion::Search {
@@ -322,10 +352,12 @@ impl Ui {
         let Some(picked) = picked else {
             return Vec::new();
         };
+        let finder = self.address.place == AddressPlace::Finder;
         self.address.close();
         vec![match picked {
             Pick::Switch(tab) => Effect::Show(Some(tab)),
             Pick::Navigate(url) if alt => Effect::OpenGlance(url),
+            Pick::Navigate(url) if finder => Effect::OpenTab(url),
             Pick::Navigate(url) => Effect::Navigate(url),
         }]
     }
@@ -595,7 +627,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
         .padding_xy(cx.theme.spacing.md, 0.0)
         .gap(cx.theme.spacing.sm)
         .fill(Role::ControlFill);
-    if ui.address.editing && !ui.address.in_page {
+    if ui.address.editing && ui.address.place == AddressPlace::Bar {
         let mut field = view::field(
             k_address_field(),
             FIELD,

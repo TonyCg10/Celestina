@@ -25,7 +25,8 @@ Berilo's constraints; it cannot relax the root or grant authority.
 - `celestina-rs/crates/berilo-core` owns the pure domain. It has no window.
 - `engine/` is the only crate that links CEF and the only one that may use
   `unsafe`, at the CEF/EGL boundary, each use with a `// SAFETY:` comment.
-- `src/` owns the window, the views and the modules on `celestina-app`.
+- `src/` owns the window and the modules on `celestina-app`; the interface views are the package
+  `berilo-ui` in `ui/`.
 - No blocking IO on the UI thread. Processes are started without a shell and
   with an explicit argv.
 

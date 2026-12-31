@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 berilo-engine = { path = "../engine" }
+berilo-prompts = { path = "../prompts" }
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
 berilo-settings = { path = "../settings" }
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }

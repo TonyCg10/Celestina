@@ -414,6 +414,9 @@ a second from a frame, that frame is ignored until it navigates.
 | Message | Carries | Effect | Reply |
 |---|---|---|---|
 | `form` | kind (login, signup, change), field count | Lights the key in the bar | None, ever |
+| `field` | kind (login, user, code), whether that is sure, x, y, w, h as fractions of the viewport | May open Berilo's own list under the field (7.5) | None, ever |
+| `field-gone` | nothing | Closes that frame's list | None, ever |
+| `viewer` | `ask`, `open` or `closed` | The house image viewer. Taken only with `image_zoom` on and from the view in front (`closed` also from behind); `open` only from the main frame or one whose site equals the top's. The package repeats `open` every 500 ms and Berilo forgets a viewer after 2 s without it. `open` lets Berilo take a real `+` or `−` with no Ctrl, Alt or Logo while the page or glance has the keys, to change `image_zoom_size`; a navigation, a tab switch or `closed` ends it | `viewer-size` to that frame: 0, 1 or 2 |
 | `dirty` | bool | Tab not slept on inactivity (at most 24 h) | None |
 | `scroll` | one number | Restored on wake | None |
 | `theme` | one bool, main frame only | Whether auto dark runs on that page; the person's switch wins | None |
@@ -423,13 +426,18 @@ a second from a frame, that frame is ignored until it navigates.
 | `form-values` | user and password of the reported form | Only within 2 s of a native `read-form` request to that frame (7.6) | None |
 | `pkg-storage` | package id, op, key ≤ 256 B, value ≤ 64 KiB | Section 6.2 | That package's own stored value for that site |
 
-Berilo to page: `config` (packages and their settings), `read-form`, `fill` (7.5), `paste` and `clipboard-answer` (6.3), screen
-frames (6.4). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
+Berilo to page: `config` (packages and their settings), `read-form`, `fill`, `fill-code` and
+`fill-user` (the user name alone) (7.5, 7.6), `paste` and `clipboard-answer` (6.3), screen frames (6.4),
+`viewer-size`. Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
 
 Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; add
 `bridge_sender_is_cef_frame` (a frame claiming another origin in its payload is ignored),
 `bridge_flood_ignored`, `form_values_refused_without_request`.
+
+A page cannot write a setting through `viewer`: only the key does. Forging it costs the page its own `+`
+and `−` and tells it the size, which it can measure on a picture anyway. A frame of another site cannot
+take those keys from the page around it.
 
 ### 6.2 Packages
 
@@ -662,7 +670,31 @@ editor; the edit is kept. A share Berilo did not start is not detected. A secret
 locked, zeroized field like the pinentry's (notes: the toolkit's editor, not zeroized). Trash asks first,
 default `"Cancelar"`; there is no permanent delete.
 
-Target frame: the frame that reported the focused login form, taken from CEF. Fill is possible only when
+List under a field (setting `"Mostrar cuentas al enfocar un campo"`, default on): the second and last
+route to a fill. A `field` report may make Berilo show its own list over the page; only a click or a key
+on that list fills, by the same steps 1 to 5.
+
+- It opens for the tab in front of the active window with nothing of Berilo over the page, within the
+  guard's window of real input to that view, one list per input, and only for a frame that passes the
+  four conditions below. A key that types is no such input: a press, a paste, Tab and the like are.
+- The rectangle is hostile: fractions clamped to 0–1, a value that is not finite drops the report. It
+  only places the card, always inside the page area. Same-origin frames add their offsets; a frame that
+  cannot read its parent sends no rectangle and gets no list.
+- The target is the frame that reported, as CEF names it, with its committed URL and commit count at the
+  report. Both are checked again at the choice and before anything is sent, also for the menu that the
+  list's `"Buscar en la bóveda…"` opened.
+- The list arms 500 ms after each appearance, move, change of rows and first-fill line. A click before
+  that does nothing and does not reach the page.
+- Up, Down and Escape are the list's while it is up, and Enter only with a row selected; no row starts
+  selected. The page gets neither those keys nor their repeats and release, and an Enter held down accepts
+  nothing more. Any key that types closes the list and goes to the page.
+- It closes on Escape, a press outside, the wheel, typing, the field's blur or removal, navigation, a
+  change of tab or window, a resize, a zoom, a lock, a share starting or stopping, and the menu opening.
+  The pinentry of the person's own choice takes the keyboard without closing it.
+- Accepted: the page can see the pointer leave its area over the card. It learns nothing of the vault. A
+  hostile script on the site itself gains only what the menu's fill already gives it.
+
+Target frame: the frame that reported the focused login form or field, taken from CEF. Fill is possible only when
 all hold:
 
 1. The frame's committed URL is `https:` (or `http:` on `localhost` or a loopback address).
@@ -697,7 +729,8 @@ Fill, on the click:
    `autocomplete="new-password"`.
 5. Zeroize the buffer. The password was in Berilo for one call.
 
-Never: a fill at load, on focus or from a bridge message; a fill of more than one item; a fetch of
+A load, a focus or a bridge message never fills. A focus report may make Berilo show its own list; only a
+click or a key on that list fills. Also never: a fill of more than one item; a fetch of
 anything named by vault data other than a site icon (7.9); a vault string in a log.
 
 Copy (D5): `"Copiar"` on a row puts the password or code on the system selection with the hint
@@ -716,6 +749,11 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
   the same frame under the rules of 7.5 (first-fill line and recheck included), or shown in the item's
   detail with copy. The seed leaves `rbw` only when the person writes a new one in the form; it is
   never read back.
+- Code in the list under a code field: read as the list opens, for three accounts of the site at most and
+  without leave to show a dialog, so an item with reprompt fails that read. Its row says
+  `"<name> · código"` and the click asks. A code is wiped when its time is over.
+- Two-step login: under a field for the user name alone, the choice sends `fill-user` with the user name.
+  No password is read and no pair is recorded in `vistos.toml`.
 - Save and edit: started by the person in the menu, never by a page event. `item save` on standard input;
   nothing of the item is in the process list. `"Tomar de la página"` puts the target frame's origin in
   the item's address and reads nothing from the page.
@@ -731,6 +769,9 @@ Tests: plan's six; add `first_fill_asks_once_per_host`, `cross_site_frame_never_
   error, not a warning.
 - The item list (names, user names, URIs, trashed ones included) is held while the menu is open, in a
   zeroized buffer, and dropped when it closes. Not locked: it can exceed the lock limit (8 MiB here).
+- The list under a field reads the item list as it opens, keeps the site's logins and wipes the rest at
+  once; what it kept, codes included, is wiped at every close. Its icons come from memory only: a focus
+  makes no request. The read restarts the agent's idle time, but needs real input first.
 - Unavoidable copies, stated: Chromium's own message buffers and the page's field hold the password
   after a fill; `rbw` holds decrypted fields in plain strings (audit F8).
 - `RLIMIT_CORE` 0 for the whole tree (4.1). `PR_SET_DUMPABLE` 0 on the main process is tried in chunk 3

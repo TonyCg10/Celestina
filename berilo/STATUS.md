@@ -1,6 +1,6 @@
 # Berilo status
 
-- **Updated:** 2026-12-28
+- **Updated:** 2026-12-29
 - **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
   evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
 - **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
@@ -40,6 +40,9 @@
   patches `0003` and `0004`, and `berilo-pinentry` updated in `/usr/bin/` by hand. Not seen on
   screen, not run against Bitwarden's cloud. Also: the reload button turns while a page loads and
   the icon column's separators are plain lines.
+- BER-22: the accounts of a site list under the focused field; Glance sits over the blurred page;
+  Ctrl+K opens a finder; a resting pointer shows a tab's picture; `+` and `−` size the open image
+  viewer. `berilo-ui` is a package of its own. Not seen on screen.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

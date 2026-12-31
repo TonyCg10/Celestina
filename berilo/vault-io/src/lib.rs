@@ -3,6 +3,7 @@
 
 pub mod control;
 pub mod fill;
+pub mod focus;
 pub mod items;
 pub mod lock;
 pub mod matching;

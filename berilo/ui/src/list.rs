@@ -158,6 +158,19 @@ pub(super) fn floating(
     node
 }
 
+/// What lies under the list: it takes the wheel on the empty space, and a
+/// double click there opens the finder.
+pub(super) fn catcher() -> View {
+    spread(view::pointer_area(
+        k_tab_wheel(),
+        PointerSpec {
+            buttons: ButtonMask::LEFT,
+            wheel: true,
+            ..PointerSpec::default()
+        },
+    ))
+}
+
 /// The list's viewport: `content` at the list's scroll, over a catcher for
 /// the wheel on the empty space.
 pub(super) fn viewport(ui: &Ui, content: View, cx: &ViewCx<'_>) -> View {
@@ -167,21 +180,13 @@ pub(super) fn viewport(ui: &Ui, content: View, cx: &ViewCx<'_>) -> View {
         normal(cx)
     };
     let offset = cx.glide(k_tab_list(), 0, ui.list.offset, Glide::standard(time));
-    let catcher = spread(view::pointer_area(
-        k_tab_wheel(),
-        PointerSpec {
-            buttons: ButtonMask::NONE,
-            wheel: true,
-            ..PointerSpec::default()
-        },
-    ));
     let below = ui.list.content - ui.list.height - offset;
     let mut content = content.absolute(0.0, -offset).scroll_edges(offset, below);
     content.style.inset.right = taffy::LengthPercentageAuto::length(0.0);
     let mut area = view::col(k_tab_list())
         .grow()
         .clip()
-        .child(catcher)
+        .child(catcher())
         .child(content);
     area.style.position = taffy::Position::Relative;
     area.style.size.width = taffy::Dimension::percent(1.0);
@@ -267,13 +272,13 @@ impl Ui {
 
     /// Keeps the shown tab in view when it, the list or the viewport changed;
     /// true when the scroll moved.
-    pub(crate) fn follow_list(&mut self, profile: &Profile, cx: &TickCx<'_>) -> bool {
+    pub fn follow_list(&mut self, profile: &Profile, cx: &TickCx<'_>) -> bool {
         self.list.reach = Follow::edge_reach(cx);
         cx.rect_of(k_tab_list())
             .is_some_and(|rect| self.follow_height(profile, rect.h))
     }
 
-    pub(super) fn follow_height(&mut self, profile: &Profile, height: f32) -> bool {
+    pub fn follow_height(&mut self, profile: &Profile, height: f32) -> bool {
         let tabs = self.shown_tabs(profile);
         // The full sidebar ends its list with the "new tab" row.
         let rows = tabs.len() + usize::from(self.mode != SidebarMode::Rail);

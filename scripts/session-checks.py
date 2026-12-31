@@ -90,7 +90,7 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("cargo", "fmt", "-p", "berilo", "-p", "berilo-engine", "-p", "berilo-pinentry",
          "-p", "berilo-blocker", "-p", "berilo-bridge", "-p", "berilo-downloads",
          "-p", "berilo-packages", "-p", "berilo-prompts", "-p", "berilo-share",
-         "-p", "berilo-web", "-p", "berilo-copy",
+         "-p", "berilo-web", "-p", "berilo-copy", "-p", "berilo-ui",
          "--", "--check"),
         ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--workspace", "--locked"),

@@ -1,14 +1,18 @@
 //! What a page expects and Berilo draws or decides: full screen, the hovered
-//! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page and the glance
-//! card, plus the cards that hang from the bar (suggestions, vault menu) and
+//! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page, the page sunk
+//! behind what floats over it (and the stack that lays one over the other), the glance
+//! card and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
 //! their view helpers. State and views, without a window.
 
 #![forbid(unsafe_code)]
 
 use celestina_app::{Glide, Key, ViewCx};
 
+pub mod behind;
 pub mod drag;
 pub mod files;
+pub mod finder;
+pub mod focus_list;
 pub mod frame;
 pub mod fullscreen;
 pub mod glance;
@@ -18,6 +22,7 @@ pub mod loading;
 pub mod notice;
 pub mod secret_field;
 pub mod suggestions;
+pub mod tab_preview;
 pub mod vault_menu;
 pub mod vault_page;
 pub mod veil;
@@ -41,6 +46,32 @@ fn filled(mut node: celestina_ui::View) -> celestina_ui::View {
     node
 }
 
+/// A box whose [`layer`]s lie over one another, each as large as it. In the
+/// layout's flow: an absolute node sized by percentage or by opposite insets
+/// inside a box that grew comes out as large as the window.
+pub fn stack(key: celestina_ui::Key) -> celestina_ui::View {
+    use taffy::prelude::{fr, length, minmax};
+    let mut stack = celestina_ui::view::row(key);
+    stack.style.display = taffy::Display::Grid;
+    stack.style.grid_template_columns = vec![minmax(length(0.0), fr(1.0))];
+    stack.style.grid_template_rows = vec![minmax(length(0.0), fr(1.0))];
+    let zero = taffy::LengthPercentageAuto::length(0.0);
+    (stack.style.min_size.width, stack.style.min_size.height) = (zero, zero);
+    stack
+}
+
+/// `node` as one layer of a [`stack`], over the ones put in before it.
+pub fn layer(mut node: celestina_ui::View) -> celestina_ui::View {
+    let only = || taffy::Line {
+        start: taffy::prelude::line(1),
+        end: taffy::prelude::line(2),
+    };
+    (node.style.grid_row, node.style.grid_column) = (only(), only());
+    let zero = taffy::LengthPercentageAuto::length(0.0);
+    (node.style.min_size.width, node.style.min_size.height) = (zero, zero);
+    node
+}
+
 /// What one window holds of what its page asked.
 #[derive(Default)]
 pub struct Web {
@@ -50,7 +81,9 @@ pub struct Web {
     pub drag: drag::Drag,
     pub files: files::Files,
     pub glance: glance::Glance,
+    pub preview: tab_preview::Card,
     pub vault: vault_menu::State,
+    pub focus_list: focus_list::State,
 }
 
 impl Web {

@@ -190,7 +190,7 @@ fn choice_words(id: &str) -> Option<Vec<&'static str>> {
         many_downloads: ManyDownloads, dangerous_files: DangerousFiles, history: History,
         on_exit: OnExit, vault_lock: VaultLock, vault_confirm: VaultConfirm,
         vault_match: VaultMatch, vault_clipboard: VaultClipboard, vault_sync: VaultSync,
-        vault_server: VaultServer,
+        vault_server: VaultServer, image_zoom_size: ImageZoomSize,
     )
 }
 

@@ -283,6 +283,18 @@ fn lists_engines_and_shortcuts_round_trip() {
 }
 
 #[test]
+fn a_taken_ctrl_k_leaves_the_finder_without_keys() {
+    let loaded = parse("[shortcuts]\nkey_new_tab = \"ctrl+k\"\n");
+    assert!(loaded.bad.is_empty(), "{:?}", loaded.bad);
+    let settings = loaded.settings;
+    let theirs = Some(ShortcutId::Finder.factory());
+    assert_eq!(settings.combo(ShortcutId::NewTab), theirs);
+    assert_eq!(settings.combo(ShortcutId::Finder), None);
+    let text = to_text(&settings).unwrap_or_default();
+    assert!(!text.contains("key_finder"), "{text}");
+}
+
+#[test]
 fn an_engine_keeps_the_query_out_of_the_host() {
     for template in [
         "http://a.example/?q={}",

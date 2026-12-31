@@ -404,6 +404,7 @@ pub static ALL: &[Setting] = &[
     row!(Tabs 1, "mouse", choice middle_click: MiddleClick),
     row!(Tabs 1, "mouse", switch wheel_tabs),
     row!(Tabs 1, "chevron-right", switch swipe_spaces),
+    row!(Tabs 1, "eye", switch tab_preview),
     Setting {
         id: "engine",
         section: Section::Search,
@@ -489,6 +490,7 @@ pub static ALL: &[Setting] = &[
     row!(Vault 1, "lock", switch vault_master_on_start),
     row!(Vault 1, "globe", switch vault_icons),
     row!(Vault 2, "check", choice vault_confirm: VaultConfirm, risk [2]),
+    row!(Vault 2, "key", switch vault_on_focus),
     row!(Vault 2, "globe", choice vault_match: VaultMatch),
     row!(Vault 2, "copy", choice vault_clipboard: VaultClipboard, risk [3]),
     row!(Vault 3, "view-refresh", choice vault_sync: VaultSync),
@@ -506,6 +508,7 @@ pub static ALL: &[Setting] = &[
     row!(2, key "key_home" Home),
     row!(2, key "key_print" Print),
     row!(2, key "key_vault" Vault),
+    row!(2, key "key_finder" Finder),
     Setting {
         id: "packages",
         section: Section::Packages,
@@ -519,6 +522,7 @@ pub static ALL: &[Setting] = &[
         hold: None,
     },
     row!(Packages 0, "zoom-in", switch image_zoom),
+    row!(Packages 0, "zoom-in", choice image_zoom_size: ImageZoomSize),
     row!(Packages 0, "list-x", action "package_blocked" PackageBlocked),
     row!(Import 0, "folder-down", action "import_browsers" ImportBrowsers),
 ];

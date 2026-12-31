@@ -27,6 +27,8 @@ use berilo_engine::{
     PermissionKind, Request, RequestId, ResourceVerdict, ViewId, ViewSize,
 };
 
+#[path = "cef_harness_cases/fields.rs"]
+mod fields;
 #[path = "cef_harness_cases/icons.rs"]
 mod icons;
 #[path = "cef_harness_cases/permissions.rs"]
@@ -2667,6 +2669,32 @@ fn main() -> ExitCode {
         ),
         ("bridge_reports_login_form", bridge_reports_login_form),
         ("bridge_sender_is_cef_frame", bridge_sender_is_cef_frame),
+        (
+            "retyped_field_reports_the_form",
+            fields::retyped_field_reports_the_form,
+        ),
+        ("image_viewer_is_relayed", fields::image_viewer_is_relayed),
+        (
+            "formless_login_takes_the_nearest_field",
+            fields::formless_login_takes_the_nearest_field,
+        ),
+        (
+            "focus_reports_the_field_once_clicked",
+            fields::focus_reports_the_field_once_clicked,
+        ),
+        ("autofocus_is_ignored", fields::autofocus_is_ignored),
+        (
+            "same_origin_frame_adds_its_offset",
+            fields::same_origin_frame_adds_its_offset,
+        ),
+        (
+            "cross_origin_frame_reports_no_field",
+            fields::cross_origin_frame_reports_no_field,
+        ),
+        (
+            "user_only_fill_never_touches_a_password_field",
+            fields::user_only_fill_never_touches_a_password_field,
+        ),
         ("notification_through_bridge", notification_through_bridge),
         (
             "empty_frame_keeps_its_interfaces",

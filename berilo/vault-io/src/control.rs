@@ -10,6 +10,7 @@ use berilo_engine::ViewId;
 
 use super::{
     fill::{self, Seen, Target},
+    focus::{FocusAnswer, FocusAsk, FocusList},
     items::{ItemAnswer, ItemJob, OwnKind},
     lock::Signal,
     menu::{
@@ -39,12 +40,20 @@ pub enum Job {
         view: ViewId,
         item: String,
         target: Target,
+        /// The token of the focus list that asked; `None`: the menu.
+        list: Option<u32>,
     },
     /// A one-time code to fill, under the same checks as a password.
     Code {
         view: ViewId,
         item: String,
         target: Target,
+        list: Option<u32>,
+    },
+    /// What the focus list shows; never a dialog.
+    Focus {
+        token: u32,
+        ask: FocusAsk,
     },
     Copy {
         item: String,
@@ -77,13 +86,19 @@ pub enum Done {
         view: ViewId,
         item: String,
         target: Target,
+        list: Option<u32>,
         result: Result<Secret, Failure>,
     },
     Password {
         view: ViewId,
         item: String,
         target: Target,
+        list: Option<u32>,
         result: Result<Secret, Failure>,
+    },
+    Focus {
+        token: u32,
+        result: Result<FocusAnswer, Failure>,
     },
     Copy(Result<Secret, Failure>),
     /// `false`: no way of 7.4 locked the vault.
@@ -133,13 +148,16 @@ pub enum Out {
 pub struct Control {
     pub status: Status,
     pub(crate) menu: Option<Menu>,
-    seen: Seen,
+    /// The list under a focused field; never beside the menu.
+    pub focus: Option<FocusList>,
+    pub(crate) focus_token: u32,
+    pub(crate) seen: Seen,
     offline: bool,
     copied_at: Option<Instant>,
-    today: String,
+    pub(crate) today: String,
     account: Account,
     pub(crate) texts: &'static Texts,
-    rules: Rules,
+    pub(crate) rules: Rules,
     copied_text: &'static str,
     /// The worker runs, so the rules may reach it.
     started: bool,
@@ -149,7 +167,7 @@ pub struct Control {
     own_notice: Option<OwnNotice>,
     /// The deletion the setting asked for runs.
     dropping: bool,
-    sharing: bool,
+    pub(crate) sharing: bool,
     master_on_start: bool,
     /// A lock was asked for and its answer has not come: nothing asked
     /// before it opens or shows anything.
@@ -182,6 +200,7 @@ pub struct Texts {
     /// Item name, this host.
     pub first_fill: fn(&str, &str) -> String,
     pub first_code: fn(&str, &str) -> String,
+    pub first_user: fn(&str, &str) -> String,
     pub own_gone: &'static str,
     pub update_needed: &'static str,
     pub changed_elsewhere: &'static str,
@@ -233,6 +252,8 @@ impl Control {
         Self {
             status: Status::Unknown,
             menu: None,
+            focus: None,
+            focus_token: 0,
             seen: Seen::default(),
             offline: false,
             copied_at: None,
@@ -279,6 +300,9 @@ impl Control {
         if let Some(menu) = self.menu.as_mut() {
             menu.set_rules(rules.fill);
         }
+        if rules.fill != self.rules.fill {
+            self.close_focus();
+        }
         let before = std::mem::replace(&mut self.rules, rules).terms;
         if !self.rules.icons || before.server != self.rules.terms.server {
             self.icons.clear();
@@ -298,8 +322,9 @@ impl Control {
         vec![Out::Run(Job::Rules(self.rules.terms.clone()))]
     }
 
-    fn set_status(&mut self, status: Status) {
+    pub(crate) fn set_status(&mut self, status: Status) {
         self.status = status;
+        self.focus_status();
         if status != Status::Open {
             self.icons.clear();
             self.idle_at = None;
@@ -363,6 +388,7 @@ impl Control {
         }
         self.account.working = true;
         self.menu = None;
+        self.close_focus();
         self.icons.clear();
         self.own = OwnKind::None;
         self.own_notice = None;
@@ -418,6 +444,9 @@ impl Control {
     /// `true` when that changed.
     pub fn set_sharing(&mut self, sharing: bool) -> bool {
         let changed = std::mem::replace(&mut self.sharing, sharing) != sharing;
+        if changed {
+            self.close_focus();
+        }
         if let Some(menu) = self.menu.as_mut() {
             menu.set_sharing(sharing);
         }
@@ -481,6 +510,7 @@ impl Control {
     /// The menu opened on `view` (its fill target, if a login form was
     /// reported) or closed. A changed form stays open and asks.
     pub fn toggle(&mut self, open: Option<(ViewId, Option<Target>)>) -> Vec<Out> {
+        self.close_focus();
         let Some((view, target)) = open else {
             self.close();
             return Vec::new();
@@ -557,21 +587,7 @@ impl Control {
         };
         menu.notice = None;
         match click {
-            MenuClick::Unlock if self.status == Status::Locked => {
-                self.set_status(Status::Unlocking);
-                let own = match self.own {
-                    OwnKind::None => false,
-                    // On its way out.
-                    OwnKind::Disk => !self.master_on_start,
-                    OwnKind::Memory => true,
-                };
-                if self.managed == Some(true) && own {
-                    vec![Out::Run(Job::Items(ItemJob::UnlockOwn))]
-                } else {
-                    vec![Out::Run(Job::Unlock)]
-                }
-            }
-            MenuClick::Unlock => Vec::new(),
+            MenuClick::Unlock => self.unlock(),
             MenuClick::Lock => self.lock_now(),
             MenuClick::Fill(id) => self.fill(&id, false),
             MenuClick::FillCode(id) => self.fill(&id, true),
@@ -581,6 +597,31 @@ impl Control {
                 self.settle_menu(outs, now)
             }
         }
+    }
+
+    /// A native click asked to unlock: the own password's dialog, or the
+    /// master password's.
+    pub(crate) fn unlock(&mut self) -> Vec<Out> {
+        if self.status != Status::Locked {
+            return Vec::new();
+        }
+        self.set_status(Status::Unlocking);
+        vec![Out::Run(if self.unlocks_own() {
+            Job::Items(ItemJob::UnlockOwn)
+        } else {
+            Job::Unlock
+        })]
+    }
+
+    /// Whether an unlock asks for the own password.
+    pub(crate) fn unlocks_own(&self) -> bool {
+        let own = match self.own {
+            OwnKind::None => false,
+            // On its way out.
+            OwnKind::Disk => !self.master_on_start,
+            OwnKind::Memory => true,
+        };
+        self.managed == Some(true) && own
     }
 
     /// What follows the menu's own answer: the clear timer of a copy, and the
@@ -622,7 +663,7 @@ impl Control {
             self.seen.record(&item, &host, &self.today);
             outs.push(Out::Run(Job::SaveSeen(self.seen.clone())));
         }
-        outs.push(Out::Run(filling(code, view, item, target)));
+        outs.push(Out::Run(filling(code, view, item, target, None)));
         outs
     }
 
@@ -641,7 +682,7 @@ impl Control {
         }
         vec![
             Out::Run(Job::SaveSeen(self.seen.clone())),
-            Out::Run(filling(code, view, item, target)),
+            Out::Run(filling(code, view, item, target, None)),
         ]
     }
 
@@ -650,6 +691,17 @@ impl Control {
         &mut self,
         done: Done,
         now_target: impl Fn(ViewId) -> Option<Target>,
+        now: Instant,
+    ) -> Vec<Out> {
+        let mut outs = self.answered(done, &now_target, now);
+        outs.extend(self.focus_follow(&now_target, now));
+        outs
+    }
+
+    fn answered(
+        &mut self,
+        done: Done,
+        now_target: &impl Fn(ViewId) -> Option<Target>,
         now: Instant,
     ) -> Vec<Out> {
         if matches!(done, Done::Locked(_)) {
@@ -682,11 +734,25 @@ impl Control {
                 }
                 Vec::new()
             }
+            Done::Focus { token, result } => self.focus_answer(token, result, now_target, now),
+            Done::Password {
+                list: Some(token),
+                item,
+                result,
+                ..
+            } => self.focus_filled(token, &item, false, result, now_target),
+            Done::Code {
+                list: Some(token),
+                item,
+                result,
+                ..
+            } => self.focus_filled(token, &item, true, result, now_target),
             Done::Password {
                 view,
                 item,
                 target,
                 result,
+                ..
             } => {
                 let Ok(secret) = result else {
                     self.notify(self.texts.no_answer);
@@ -704,10 +770,7 @@ impl Control {
                 let Some(password) = secret.as_str() else {
                     return Vec::new();
                 };
-                let payload = Zeroizing::new(
-                    serde_json::json!({ "user": user.unwrap_or_default(), "password": password })
-                        .to_string(),
-                );
+                let payload = fill::login_payload(user.unwrap_or_default(), password);
                 self.menu = None;
                 vec![Out::Send {
                     view,
@@ -733,7 +796,7 @@ impl Control {
                 let Some(code) = secret.as_str() else {
                     return Vec::new();
                 };
-                let payload = Zeroizing::new(serde_json::json!({ "code": code }).to_string());
+                let payload = fill::code_payload(code);
                 self.menu = None;
                 vec![Out::Send {
                     view,
@@ -787,6 +850,7 @@ impl Control {
                 if let Some(menu) = self.menu.as_mut() {
                     menu.wipe();
                 }
+                self.close_focus();
                 self.notify(self.texts.no_answer);
                 vec![Out::Run(Job::Status)]
             }
@@ -962,6 +1026,7 @@ impl Control {
     /// The person, the session or the machine's sleep locks. The menu is
     /// wiped now: the worker may be waiting on a dialog for minutes.
     pub fn lock_now(&mut self) -> Vec<Out> {
+        self.close_focus();
         match self.status {
             Status::Off(Off::Server) => {}
             Status::Off(_) => return Vec::new(),
@@ -984,6 +1049,9 @@ impl Control {
         if let Some(menu) = self.menu.as_mut() {
             menu.tick(now);
         }
+        if let Some(list) = self.focus.as_mut() {
+            list.expire(now);
+        }
         let mut outs = Vec::new();
         if self.copy_deadline().is_some_and(|at| now >= at) {
             self.copied_at = None;
@@ -1004,7 +1072,12 @@ impl Control {
     /// window's timer.
     pub fn next_deadline(&self) -> Option<Instant> {
         let shown = self.menu.as_ref().and_then(Menu::next_deadline);
-        self.copy_deadline().into_iter().chain(shown).min()
+        let code = self.focus.as_ref().and_then(FocusList::next_deadline);
+        self.copy_deadline()
+            .into_iter()
+            .chain(shown)
+            .chain(code)
+            .min()
     }
 }
 
@@ -1026,6 +1099,7 @@ fn uses_agent(done: &Done) -> bool {
     match done {
         Done::Unlocked(result) => result.is_ok(),
         Done::Listed(result) => result.is_ok(),
+        Done::Focus { result, .. } => result.is_ok(),
         Done::Password { result, .. } | Done::Code { result, .. } | Done::Copy(result) => {
             result.is_ok()
         }
@@ -1044,16 +1118,32 @@ fn uses_agent(done: &Done) -> bool {
     }
 }
 
-fn filling(code: bool, view: ViewId, item: String, target: Target) -> Job {
+pub(crate) fn filling(
+    code: bool,
+    view: ViewId,
+    item: String,
+    target: Target,
+    list: Option<u32>,
+) -> Job {
     if code {
-        Job::Code { view, item, target }
+        Job::Code {
+            view,
+            item,
+            target,
+            list,
+        }
     } else {
-        Job::Password { view, item, target }
+        Job::Password {
+            view,
+            item,
+            target,
+            list,
+        }
     }
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use berilo_settings::{
         Settings, VaultClipboard, VaultConfirm, VaultLock, VaultServer, VaultSync,
     };
@@ -1061,7 +1151,7 @@ mod tests {
     use super::*;
     use crate::menu::{ListShown, MenuClick, Page};
 
-    const TEXTS: Texts = Texts {
+    pub(crate) const TEXTS: Texts = Texts {
         changed: "changed",
         no_answer: "no answer",
         copied: "copied",
@@ -1077,6 +1167,7 @@ mod tests {
         other_site: |name, site, host| format!("{name} of {site} on {host}"),
         first_fill: |name, host| format!("{name} on {host}"),
         first_code: |name, host| format!("code of {name} on {host}"),
+        first_user: |name, host| format!("user of {name} on {host}"),
         own_gone: "own gone",
         update_needed: "update",
         changed_elsewhere: "changed elsewhere",
@@ -1155,9 +1246,9 @@ mod tests {
         assert!(c.icons_wanted(&hosts).is_empty(), "locked asks nothing");
     }
 
-    const ID: &str = "0b5f7c4e-1a2b-4c3d-8e9f-001122334455";
+    pub(crate) const ID: &str = "0b5f7c4e-1a2b-4c3d-8e9f-001122334455";
 
-    fn target() -> Target {
+    pub(crate) fn target() -> Target {
         Target {
             frame_id: "f".into(),
             frame_url: "https://banco.example/login".into(),
@@ -1168,7 +1259,7 @@ mod tests {
         }
     }
 
-    fn item() -> Item {
+    pub(crate) fn item() -> Item {
         Item {
             id: ID.into(),
             name: "Banco".into(),
@@ -1177,7 +1268,7 @@ mod tests {
         }
     }
 
-    fn secret(s: &str) -> Secret {
+    pub(crate) fn secret(s: &str) -> Secret {
         let mut out = Secret::new();
         out.push(s.as_bytes());
         out
@@ -1250,7 +1341,10 @@ mod tests {
         open_list(&mut c);
         c.seen.record(ID, "banco.example", "x");
         let outs = click(&mut c, fill(), |_| Some(target()));
-        let Some(Out::Run(Job::Password { view, item, target })) = outs.into_iter().next() else {
+        let Some(Out::Run(Job::Password {
+            view, item, target, ..
+        })) = outs.into_iter().next()
+        else {
             return Err("expected a password job".into());
         };
         let mut moved = target.clone();
@@ -1260,6 +1354,7 @@ mod tests {
                 view,
                 item,
                 target,
+                list: None,
                 result: Ok(secret("s3cr3t")),
             },
             |_| Some(moved.clone()),
@@ -1280,7 +1375,9 @@ mod tests {
         );
         let outs = click(&mut c, MenuClick::Confirm, |_| Some(target()));
         let job = outs.into_iter().find_map(|o| match o {
-            Out::Run(Job::Password { view, item, target }) => Some((view, item, target)),
+            Out::Run(Job::Password {
+                view, item, target, ..
+            }) => Some((view, item, target)),
             _ => None,
         });
         let Some((view, item, target)) = job else {
@@ -1291,6 +1388,7 @@ mod tests {
                 view,
                 item,
                 target,
+                list: None,
                 result: Ok(secret("s3cr3t")),
             },
             |_| Some(super::tests::target()),
@@ -1323,7 +1421,7 @@ mod tests {
         assert!(c.tick(t0 + COPY_FOR * 2).is_empty(), "once");
     }
 
-    fn rules(change: impl FnOnce(&mut Settings)) -> Rules {
+    pub(crate) fn rules(change: impl FnOnce(&mut Settings)) -> Rules {
         let mut values = Settings::default();
         change(&mut values);
         Rules::from(&values)
@@ -1460,6 +1558,7 @@ mod tests {
                 view: ViewId(1),
                 item: ID.into(),
                 target: target(),
+                list: None,
                 result: Ok(secret("s3cr3t")),
             },
         ] {
@@ -1549,6 +1648,7 @@ mod tests {
             view: ViewId(1),
             item: ID.into(),
             target,
+            list: None,
             result: Ok(secret("123456")),
         }
     }

@@ -224,12 +224,12 @@ fn tab_tile(
         plate = plate.opacity(SLEEPING);
     }
     let spec = if pinned { row_spec() } else { list_row_spec() };
-    Some(
-        view::pointer_area(key, spec)
-            .size(side, side)
-            .label(Label::owned(title_of(tab)).beside().label_text(true))
-            .child(plate),
-    )
+    let mut area = view::pointer_area(key, spec).size(side, side);
+    // The preview card takes the label's place while it is on.
+    if !ui.settings_values().tab_preview {
+        area = area.label(Label::owned(title_of(tab)).beside().label_text(true));
+    }
+    Some(area.child(plate))
 }
 
 /// Divides the column's blocks, as the shell's menus divide theirs.

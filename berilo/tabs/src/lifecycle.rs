@@ -20,6 +20,9 @@ pub struct Lifecycle {
     /// Views that may not close now: recording, sharing the screen,
     /// downloading or with a form not sent.
     busy: HashSet<ViewId>,
+    /// Views still to be pictured: `sleep` leaves them for `close_pictured`.
+    pictured: HashSet<ViewId>,
+    pub(super) closing: Vec<ViewId>,
     pub(super) shown: Vec<TabId>,
     pub(super) glance: Option<Glance>,
     pub(super) split: Option<Split>,
@@ -91,6 +94,8 @@ impl Lifecycle {
             by_view: HashMap::new(),
             rules: SleepRules::default(),
             busy: HashSet::new(),
+            pictured: HashSet::new(),
+            closing: Vec::new(),
             shown: Vec::new(),
             glance: None,
             split: None,
@@ -103,6 +108,25 @@ impl Lifecycle {
 
     pub fn set_busy(&mut self, views: HashSet<ViewId>) {
         self.busy = views;
+    }
+
+    /// The views whose page is still to be pictured: one that sleeps stays
+    /// open until `close_pictured`.
+    pub fn picture_first(&mut self, views: HashSet<ViewId>) {
+        self.pictured = views;
+    }
+
+    /// Closes the views that slept waiting for their picture, but those
+    /// `owed` one still.
+    pub fn close_pictured<E: Engine>(&mut self, engine: &mut E, owed: impl Fn(ViewId) -> bool) {
+        self.closing.retain(|view| {
+            let keep = owed(*view);
+            if !keep {
+                engine.close(*view);
+            }
+            keep
+        });
+        self.pictured.clear();
     }
 
     pub fn view_of(&self, tab: TabId) -> Option<ViewId> {
@@ -226,7 +250,11 @@ impl Lifecycle {
         };
         self.views.remove(&id);
         self.by_view.remove(&view);
-        engine.close(view);
+        if self.pictured.remove(&view) {
+            self.closing.push(view);
+        } else {
+            engine.close(view);
+        }
         tab.state = TabState::Sleeping;
         Ok(true)
     }

@@ -34,7 +34,7 @@ pub enum Pick {
     Confirm(Confirm),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct RowShown {
     pub id: String,
     pub kind: ItemKind,

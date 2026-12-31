@@ -107,6 +107,20 @@ choices! {
     VaultSync default Hour1 { Min15 = "15m", Hour1 = "1h", Hours6 = "6h" }
     /// `Own` is `Settings::vault_url`.
     VaultServer default Bitwarden { Bitwarden = "bitwarden", Own = "own" }
+    /// The image viewer's size: 35, 50 or 70 % of the page.
+    ImageZoomSize default Medium { Small = "small", Medium = "medium", Large = "large" }
+}
+
+impl ImageZoomSize {
+    /// The next size up or down; an end of the scale stays.
+    pub fn step(self, up: bool) -> Self {
+        let next = if up {
+            self.index() + 1
+        } else {
+            self.index().saturating_sub(1)
+        };
+        Self::at(next).unwrap_or(self)
+    }
 }
 
 /// Choices that stand for a number read it from their file word.

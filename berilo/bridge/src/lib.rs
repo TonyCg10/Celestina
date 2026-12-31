@@ -10,13 +10,15 @@ use std::{
 
 use berilo_core::site;
 use berilo_engine::{
-    bridge::{BridgeMessage, FormKind, FrameRef},
+    bridge::{BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, ViewerState},
     ViewId,
 };
 use url::Url;
 
 /// A copy is published only this soon after real input (6.3).
 pub const COPY_INPUT: Duration = Duration::from_secs(1);
+/// A focused field counts only this soon after real input (7.5).
+pub const FIELD_INPUT: Duration = Duration::from_secs(1);
 /// `form-values` is taken only this soon after Berilo's `read-form` (7.6).
 pub const FORM_VALUES_WINDOW: Duration = Duration::from_secs(2);
 /// A dirty tab stays awake at most this long.
@@ -79,11 +81,28 @@ pub enum Outcome {
     DisplayStop {
         view: ViewId,
     },
+    /// Berilo may show its own list under the field; nothing goes to the page.
+    Field {
+        kind: FieldKind,
+        sure: bool,
+        rect: FieldRect,
+        frame: FrameRef,
+    },
+    FieldGone {
+        frame: FrameRef,
+    },
+    Viewer {
+        state: ViewerState,
+        frame: FrameRef,
+    },
 }
 
 #[derive(Debug, Default)]
 struct ViewBridge {
     input_at: Option<Instant>,
+    /// Real input to the document on show that opened no list yet; never a
+    /// key that types.
+    field_input: Option<Instant>,
     form: Option<FormKind>,
     dirty_since: Option<Instant>,
     scroll: f64,
@@ -97,8 +116,16 @@ pub struct Bridge {
 }
 
 impl Bridge {
-    /// Real input reached the view (a press or a key).
+    /// Real input reached the view: a press, a paste or a key that does not
+    /// type.
     pub fn input(&mut self, view: ViewId, now: Instant) {
+        self.typed(view, now);
+        self.views.entry(view).or_default().field_input = Some(now);
+    }
+
+    /// A key that types reached the view. It opens no list: a code in one box
+    /// a digit moves the focus at each of them.
+    pub fn typed(&mut self, view: ViewId, now: Instant) {
         self.views.entry(view).or_default().input_at = Some(now);
     }
 
@@ -112,6 +139,7 @@ impl Bridge {
         let state = self.views.entry(view).or_default();
         let had = state.form.take().is_some();
         state.dirty_since = None;
+        state.field_input = None;
         state.read_form.clear();
         if had {
             Outcome::Key { view, form: None }
@@ -163,6 +191,10 @@ impl Bridge {
     ) -> Outcome {
         let state = self.views.entry(view).or_default();
         match message {
+            BridgeMessage::Form {
+                kind: FormKind::Code,
+                ..
+            } => Outcome::Nothing,
             BridgeMessage::Form { kind, .. } => {
                 if state.form == Some(kind) {
                     return Outcome::Nothing;
@@ -243,6 +275,24 @@ impl Bridge {
                 images,
             },
             BridgeMessage::DisplayStop => Outcome::DisplayStop { view },
+            BridgeMessage::Field { kind, sure, rect } => {
+                // One list per input: a page moving the focus opens no more.
+                let fresh = state
+                    .field_input
+                    .take()
+                    .is_some_and(|at| now.saturating_duration_since(at) <= FIELD_INPUT);
+                if !fresh {
+                    return Outcome::Nothing;
+                }
+                Outcome::Field {
+                    kind,
+                    sure,
+                    rect,
+                    frame,
+                }
+            }
+            BridgeMessage::FieldGone => Outcome::FieldGone { frame },
+            BridgeMessage::Viewer(state) => Outcome::Viewer { state, frame },
             // No package stores anything yet; the reply would be the
             // package's own value for this site only (6.2).
             BridgeMessage::PkgStorage { .. } => Outcome::Nothing,
@@ -316,7 +366,124 @@ mod tests {
                 form: Some(FormKind::Login)
             }
         );
+        // A field on real input is for Berilo alone, and a code field does
+        // not even light the key.
+        let now = Instant::now();
+        b.input(V, now);
+        let out = b.message(V, frame("https://a.example/", true), field(), now);
+        assert!(matches!(out, Outcome::Field { .. }));
+        let code = BridgeMessage::Form {
+            kind: FormKind::Code,
+            fields: 1,
+        };
+        let mut b = Bridge::default();
+        assert_eq!(
+            b.message(V, frame("https://a.example/", true), code, now),
+            Outcome::Nothing
+        );
+        assert_eq!(b.committed(V), Outcome::Nothing, "no key was lit");
         Ok(())
+    }
+
+    fn field() -> BridgeMessage {
+        let Some(rect) = FieldRect::clamped(0.1, 0.1, 0.2, 0.1) else {
+            unreachable!("a sane rectangle");
+        };
+        BridgeMessage::Field {
+            kind: FieldKind::Login,
+            sure: true,
+            rect,
+        }
+    }
+
+    fn report(b: &mut Bridge, now: Instant) -> Outcome {
+        b.message(V, frame("https://a.example/", true), field(), now)
+    }
+
+    #[test]
+    fn a_field_without_input_opens_nothing() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        assert_eq!(report(&mut b, now), Outcome::Nothing);
+        b.input(ViewId(2), now);
+        assert_eq!(report(&mut b, now), Outcome::Nothing, "another view's");
+        b.input(V, now);
+        let late = now + FIELD_INPUT + Duration::from_millis(1);
+        assert_eq!(report(&mut b, late), Outcome::Nothing);
+        b.input(V, now);
+        assert!(matches!(
+            report(&mut b, now + FIELD_INPUT),
+            Outcome::Field { .. }
+        ));
+    }
+
+    #[test]
+    fn input_before_the_commit_does_not_count() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        b.input(V, now);
+        b.committed(V);
+        assert_eq!(report(&mut b, now), Outcome::Nothing);
+        b.input(V, now);
+        assert!(matches!(report(&mut b, now), Outcome::Field { .. }));
+    }
+
+    #[test]
+    fn one_input_opens_one_list() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        b.input(V, now);
+        assert!(matches!(report(&mut b, now), Outcome::Field { .. }));
+        for _ in 0..200 {
+            assert_eq!(report(&mut b, now), Outcome::Nothing);
+            let gone = b.message(
+                V,
+                frame("https://a.example/", true),
+                BridgeMessage::FieldGone,
+                now,
+            );
+            assert!(matches!(gone, Outcome::FieldGone { .. }));
+        }
+        b.input(V, now);
+        assert!(matches!(report(&mut b, now), Outcome::Field { .. }));
+    }
+
+    #[test]
+    fn a_key_that_types_opens_no_list() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        b.typed(V, now);
+        assert_eq!(b.input_at(V), Some(now), "real input all the same");
+        assert_eq!(report(&mut b, now), Outcome::Nothing);
+        b.input(V, now);
+        assert!(matches!(report(&mut b, now), Outcome::Field { .. }));
+        b.typed(V, now);
+        assert_eq!(report(&mut b, now), Outcome::Nothing);
+    }
+
+    #[test]
+    fn a_field_gets_no_reply() {
+        // The outcome names the frame and what it said; the guard turns it
+        // into no message, whichever way it was taken.
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        let from = frame("https://a.example/", true);
+        let BridgeMessage::Field { kind, sure, rect } = field() else {
+            unreachable!("a field");
+        };
+        assert_eq!(report(&mut b, now), Outcome::Nothing);
+        b.input(V, now);
+        assert_eq!(
+            report(&mut b, now),
+            Outcome::Field {
+                kind,
+                sure,
+                rect,
+                frame: from
+            }
+        );
+        // Neither changes what other messages are told.
+        assert_eq!(b.input_at(V), Some(now));
     }
 
     #[test]

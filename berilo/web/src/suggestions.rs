@@ -134,7 +134,7 @@ impl Suggestion {
         }
     }
 
-    fn title(&self) -> &str {
+    pub(crate) fn title(&self) -> &str {
         match self {
             Suggestion::Search { text, .. } | Suggestion::Engine { text, .. } => text,
             Suggestion::Tab { title, url, .. }
@@ -149,7 +149,7 @@ impl Suggestion {
         }
     }
 
-    fn subtitle(&self) -> String {
+    pub(crate) fn subtitle(&self) -> String {
         match self {
             Suggestion::Search { engine, load, .. } => {
                 if *load {

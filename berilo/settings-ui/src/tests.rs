@@ -700,6 +700,7 @@ fn the_factory_registers_what_berilo_always_registered() {
         (40, 0xffad, true, false, false),
         (41, c('0'), true, false, false),
         (41, 0xffb0, true, false, false),
+        (43, c('k'), true, false, false),
     ];
     for n in 1..=9u16 {
         want.push((10 + n, 0x30 + u32::from(n), true, false, false));
@@ -789,12 +790,12 @@ fn recording_takes_the_next_combination() {
     assert_eq!(page.record(0xffe3, BARE, &settings), Some(Vec::new()));
     assert!(page.recording().is_some(), "Ctrl alone waits for its key");
     let events = page
-        .record(u32::from(b'k'), HELD_CTRL, &settings)
+        .record(u32::from(b'j'), HELD_CTRL, &settings)
         .unwrap_or_default();
     let next = changed_to(&events).map(|s| s.combo(ShortcutId::Print));
-    assert_eq!(next, Some(Combo::named("ctrl+k")));
+    assert_eq!(next, Some(Combo::named("ctrl+j")));
     assert!(page.recording().is_none());
-    assert_eq!(page.record(u32::from(b'k'), HELD_CTRL, &settings), None);
+    assert_eq!(page.record(u32::from(b'j'), HELD_CTRL, &settings), None);
 }
 
 #[test]

@@ -86,6 +86,7 @@ impl Lifecycle {
         session: Option<DataSession>,
     ) {
         self.close_glance(engine);
+        self.close_pictured(engine, |_| false);
         if let Some(split) = self.split.take() {
             for id in [split.left, split.right] {
                 if let Some(tab) = find_mut(profile, id) {

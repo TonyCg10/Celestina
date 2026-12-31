@@ -10,7 +10,7 @@ use std::{
 };
 
 use berilo_core::{permissions::Permissions, site};
-use berilo_engine::bridge::{BridgeMessage, FormKind, FrameRef};
+use berilo_engine::bridge::{BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, ViewerState};
 use berilo_engine::{
     Answer, CdpCall, DownloadId, DownloadState, EngineEvent, PermissionKind, Request, RequestId,
     ViewId,
@@ -30,6 +30,7 @@ use berilo_settings::{
     DangerousFiles, DarkMode, DownloadFolder, ManyDownloads, MiddleClick, Print, ScreenShare,
     Settings, VaultServer,
 };
+use berilo_vault_io::fill;
 
 mod policy;
 pub use policy::engine_policy;
@@ -152,6 +153,30 @@ pub enum Task {
         package: String,
         code: String,
     },
+    /// A field got the focus after real input: the window may show its own
+    /// list there. Nothing goes to the page for it (7.5).
+    Field {
+        view: ViewId,
+        frame: FrameRef,
+        kind: FieldKind,
+        sure: bool,
+        rect: FieldRect,
+        /// The frame as it was when it reported, not when the task is done:
+        /// a commit in between makes it stale.
+        target: fill::Target,
+    },
+    /// The house image viewer of the frame says it is up, asks its size or
+    /// is gone; only while the viewer is on.
+    Viewer {
+        view: ViewId,
+        frame: FrameRef,
+        state: ViewerState,
+    },
+    /// The field `frame` reported lost the focus or went away.
+    FieldGone {
+        view: ViewId,
+        frame: FrameRef,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -246,7 +271,9 @@ pub struct Guard {
     /// the frame that did.
     keys: HashMap<ViewId, (FormKind, FrameRef)>,
     /// Commits per view: a vault fill needs the count it opened with.
-    commits: HashMap<ViewId, u64>,
+    commits: HashMap<ViewId, Commits>,
+    /// Views whose document showed a password or code field, or got a fill.
+    private: HashSet<ViewId>,
     shares: berilo_share::Shares,
     /// Views whose page records now, with the camera and the microphone.
     capturing: HashMap<ViewId, (bool, bool)>,
@@ -266,6 +293,39 @@ pub struct Guard {
     /// Views whose top frame committed past a certificate error, as the
     /// engine reports it (the pass may come from another tab).
     cert_errors: HashSet<ViewId>,
+}
+
+/// When each document of a view was committed, in one count that only grows.
+#[derive(Debug, Default)]
+struct Commits {
+    count: u64,
+    top: u64,
+    /// The subframes, by CEF's identifier.
+    frames: HashMap<String, u64>,
+}
+
+/// Subframes counted one by one; past it every open target is stale.
+const MAX_FRAMES: usize = 512;
+
+impl Commits {
+    fn top(&mut self) {
+        self.count += 1;
+        self.top = self.count;
+        self.frames.clear();
+    }
+
+    fn frame(&mut self, id: &str) {
+        if self.frames.len() >= MAX_FRAMES && !self.frames.contains_key(id) {
+            self.top();
+        }
+        self.count += 1;
+        self.frames.insert(id.to_owned(), self.count);
+    }
+
+    /// Changes whenever the top document or the frame's own does.
+    fn of(&self, id: &str) -> u64 {
+        self.frames.get(id).copied().unwrap_or(0).max(self.top)
+    }
 }
 
 /// The answer to a frame's clipboard read: the JSON of what it gets, or a
@@ -329,6 +389,7 @@ impl Guard {
             glances: HashSet::new(),
             cert_errors: HashSet::new(),
             commits: HashMap::new(),
+            private: HashSet::new(),
         }
     }
 
@@ -553,7 +614,7 @@ impl Guard {
                 if let Outcome::Key { form: None, .. } = self.bridge.committed(*view) {
                     self.keys.remove(view);
                 }
-                *self.commits.entry(*view).or_default() += 1;
+                self.commits.entry(*view).or_default().top();
                 let outs = self.shares.committed(*view);
                 let mut tasks = self.share_tasks(outs);
                 if self.ready {
@@ -566,7 +627,10 @@ impl Guard {
                 tasks.extend(self.dark_calls(ev));
                 tasks
             }
+            // The engine says it at each document of the top frame, and only
+            // then: an address moved by `pushState` keeps the page private.
             EngineEvent::CertState { view, error } => {
+                self.private.remove(view);
                 if *error {
                     self.cert_errors.insert(*view);
                 } else {
@@ -593,6 +657,7 @@ impl Guard {
                 self.bridge.closed(*view);
                 self.keys.remove(view);
                 self.commits.remove(view);
+                self.private.remove(view);
                 let outs = self.shares.gone(*view);
                 let mut tasks = self.share_tasks(outs);
                 if self.ready {
@@ -609,7 +674,12 @@ impl Guard {
                 self.share_tasks(outs)
             }
             EngineEvent::Loading { .. } => self.dark_calls(ev),
-            EngineEvent::FrameReady { view, frame } => self.config(*view, frame),
+            EngineEvent::FrameReady { view, frame } => {
+                if !frame.main {
+                    self.commits.entry(*view).or_default().frame(&frame.id);
+                }
+                self.config(*view, frame)
+            }
             EngineEvent::Bridge {
                 view,
                 frame,
@@ -645,9 +715,22 @@ impl Guard {
 
     /// Real input (a press or a key) reached `view`.
     pub fn input(&mut self, view: ViewId, now: Instant) {
-        self.prompts.input(view, now);
+        self.typed(view, now);
         self.bridge.input(view, now);
+    }
+
+    /// The same for a key that types: a field it moves the focus to opens no
+    /// list.
+    pub fn typed(&mut self, view: ViewId, now: Instant) {
+        self.prompts.input(view, now);
+        self.bridge.typed(view, now);
         self.downloads.input(view);
+    }
+
+    /// Whether `frame` is the top one of `view` or of the same site.
+    fn own_frame(&self, view: ViewId, frame: &FrameRef) -> bool {
+        let top = || self.urls.get(&view).and_then(|u| site_of_url(u));
+        frame.main || site_of_url(&frame.url).is_some_and(|site| Some(site) == top())
     }
 
     /// Whether a page of `view` may take the screen now (5.3).
@@ -883,6 +966,25 @@ impl Guard {
         message: BridgeMessage,
         now: Instant,
     ) -> Vec<Task> {
+        if matches!(
+            message,
+            BridgeMessage::Form { .. }
+                | BridgeMessage::Field {
+                    kind: FieldKind::Login | FieldKind::Code,
+                    ..
+                }
+        ) {
+            self.private.insert(view);
+        }
+        // A frame that gets no fill must not use up the input that opens the
+        // list of one that does.
+        if matches!(message, BridgeMessage::Field { .. })
+            && !self
+                .field_target(view, &frame, false)
+                .is_some_and(|target| fill::check(&target).is_ok())
+        {
+            return Vec::new();
+        }
         let from = frame.clone();
         match self.bridge.message(view, frame, message, now) {
             Outcome::Key { view, form } => {
@@ -930,8 +1032,7 @@ impl Guard {
                 let may_ask = self.ready
                     && self.visible.contains(&view)
                     && top.as_ref().is_some_and(site::is_authentic)
-                    && (frame.main
-                        || site_of_url(&frame.url) == top.as_ref().and_then(site::site_of));
+                    && self.own_frame(view, &frame);
                 if !may_ask {
                     return vec![clipboard_answer(view, frame.id, None)];
                 }
@@ -959,7 +1060,33 @@ impl Guard {
                 .into_iter()
                 .map(|(view, call)| Task::Cdp(view, call))
                 .collect(),
-            Outcome::FormValues { .. } | Outcome::Nothing => Vec::new(),
+            // For the window's list: never a task towards the page.
+            Outcome::Field {
+                kind,
+                sure,
+                rect,
+                frame,
+            } => self
+                .field_target(view, &frame, false)
+                .map(|target| Task::Field {
+                    view,
+                    frame,
+                    kind,
+                    sure,
+                    rect,
+                    target,
+                })
+                .into_iter()
+                .collect(),
+            Outcome::FieldGone { frame } => vec![Task::FieldGone { view, frame }],
+            // An open viewer takes keys of the whole page: not for an ad.
+            Outcome::Viewer { state, frame }
+                if self.image_zoom
+                    && (state != ViewerState::Open || self.own_frame(view, &frame)) =>
+            {
+                vec![Task::Viewer { view, frame, state }]
+            }
+            Outcome::FormValues { .. } | Outcome::Viewer { .. } | Outcome::Nothing => Vec::new(),
         }
     }
 
@@ -1024,20 +1151,39 @@ impl Guard {
 
     /// The frame a vault fill would go to, as CEF reported it, with what the
     /// fill checks need (threat model 7.5).
-    pub fn fill_target(
+    pub fn fill_target(&self, view: ViewId, devtools: bool) -> Option<fill::Target> {
+        let (_, frame) = self.keys.get(&view)?;
+        self.field_target(view, frame, devtools)
+    }
+
+    /// The same for the frame that reported a focused field. Asked again with
+    /// that frame, its commit count tells whether its document is still there.
+    pub fn field_target(
         &self,
         view: ViewId,
+        frame: &FrameRef,
         devtools: bool,
-    ) -> Option<berilo_vault_io::fill::Target> {
-        let (_, frame) = self.keys.get(&view)?;
-        Some(berilo_vault_io::fill::Target {
+    ) -> Option<fill::Target> {
+        Some(fill::Target {
             frame_id: frame.id.clone(),
             frame_url: frame.url.clone(),
             top_url: self.urls.get(&view)?.clone(),
-            commits: self.commits.get(&view).copied().unwrap_or(0),
+            commits: self.commits.get(&view).map_or(0, |c| c.of(&frame.id)),
             cert_exception: self.on_cert_exception(view),
             devtools,
         })
+    }
+
+    /// Whether no picture of the page may be kept: since the top document's
+    /// commit it had a password or code field, got a fill or is on a
+    /// certificate exception.
+    pub fn private_page(&self, view: ViewId) -> bool {
+        self.private.contains(&view) || self.on_cert_exception(view)
+    }
+
+    /// Berilo sent the page of `view` something from the vault.
+    pub fn filled(&mut self, view: ViewId) {
+        self.private.insert(view);
     }
 
     /// The tab must not sleep: unsaved input in its page.

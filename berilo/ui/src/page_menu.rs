@@ -156,7 +156,7 @@ impl Ui {
             let text = under.selection;
             rows.push(item(&label, "search"), PageAction::Search(text.clone()));
             rows.push(
-                keyed(item(copy::PAGE_SEARCH_GLANCE, "app-window"), "Alt+Enter"),
+                item(copy::PAGE_SEARCH_GLANCE, "app-window"),
                 PageAction::SearchGlance(text),
             );
         }

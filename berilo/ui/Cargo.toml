@@ -1,0 +1,41 @@
+# Berilo's interface views and their state, apart so the browser crate stays under the crate size cap.
+[package]
+name = "berilo-ui"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's interface: sidebar, address bar, menus, sheets and settings page"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-engine = { path = "../engine" }
+berilo-copy = { path = "../copy" }
+berilo-dark = { path = "../dark" }
+berilo-downloads = { path = "../downloads" }
+berilo-guard = { path = "../guard" }
+berilo-page = { path = "../page" }
+berilo-profiles = { path = "../profiles" }
+berilo-prompts = { path = "../prompts" }
+berilo-session-io = { path = "../session-io" }
+berilo-settings = { path = "../settings" }
+berilo-settings-ui = { path = "../settings-ui" }
+berilo-vault-io = { path = "../vault-io" }
+berilo-web = { path = "../web" }
+# The views, controls and dialogs the interface is built from.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false }
+celestina-app-kit = { path = "../../celestina/crates/celestina-app-kit" }
+celestina-app-pieces = { path = "../../celestina/crates/celestina-app/pieces" }
+celestina-ui = { path = "../../celestina/crates/celestina-ui" }
+celestina-paint = { path = "../../celestina/crates/celestina-paint" }
+celestina-tokens = { path = "../../celestina-rs/crates/celestina-tokens" }
+taffy = { version = "0.15", default-features = false, features = ["std", "flexbox", "grid"] }
+url = "2.5.9"
+
+[dev-dependencies]
+# The control surface and layout a view test builds its views with.
+celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

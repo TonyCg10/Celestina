@@ -47,13 +47,14 @@ impl<E: Host> Browser<E> {
     pub(super) fn window_frame(&self, window: Option<WindowId>, cx: &ViewCx<'_>) -> Option<View> {
         let drawn = self.drawn(window)?;
         let active = drawn.active.and_then(|t| drawn.tabs.view_of(t));
-        Some(ui::window::frame(
+        let frame = ui::window::frame(
             drawn.ui,
             drawn.profile,
             self.page_of(active, cx),
             self.glance_over(&drawn, cx),
             cx,
-        ))
+        );
+        Some(frame.children(self.preview_card(window, cx)))
     }
 
     /// The views every window shows now.
@@ -189,7 +190,7 @@ impl<E: Host> Browser<E> {
         self.drawn_profile_guard(id).map(|(profile, _)| profile)
     }
 
-    fn drawn_profile_guard(&self, id: &ProfileId) -> Option<(&Profile, &Guard)> {
+    pub(super) fn drawn_profile_guard(&self, id: &ProfileId) -> Option<(&Profile, &Guard)> {
         if self.profile.id == *id {
             return Some((&self.profile, &self.guard));
         }

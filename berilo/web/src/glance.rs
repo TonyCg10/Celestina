@@ -1,33 +1,34 @@
-//! Glance (vistazo): the card over the page, what opens one (Alt+click on a link, Alt+Enter over
-//! selected text) and what its header says.
+//! Glance (vistazo): the card over the sunk page, what opens one (Alt+click on a link, or elsewhere
+//! with text selected), its buttons and the domain pill.
 
 use std::collections::HashMap;
 
 use berilo_core::{confusables::KnownSites, SpaceId, TabId};
 use berilo_engine::seam::ViewId;
-use celestina_app::{controls, AreaInput, Modifiers, PointerPhase, ViewCx};
+use celestina_app::{controls, AreaInput, Modifiers, PointerPhase, Rect, ViewCx};
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_ui::{view, Key, View, BTN_LEFT};
 use url::Url;
 
-use crate::{filled, hover::Capsule, web_inside};
+use crate::{hover::Capsule, layer, stack, web_inside};
 
-/// The card's margins inside the page area, its corner and the header's top
-/// (approved preview 1A).
-const SIDE: f32 = 70.0;
-const TOP: f32 = 48.0;
-const BOTTOM: f32 = 30.0;
+/// The card's margins inside the page area: each side is [`SIDE_SHARE`] of the
+/// width within its bounds, which leave room for the buttons on the right.
+const SIDE_SHARE: f32 = 0.13;
+const SIDE_MIN: f32 = 64.0;
+const SIDE_MAX: f32 = 190.0;
+const EDGE: f32 = 30.0;
 const RADIUS: f32 = 20.0;
-const HEADER_TOP: f32 = 6.0;
-const HEADER_RADIUS: f32 = 18.0;
-/// How much of black covers the page behind the card.
-const DIM: f32 = 0.5;
+/// The round buttons, the room between them and between them and the card.
+const DISC: f32 = 36.0;
+const DISC_GAP: f32 = 8.0;
+const BESIDE: f32 = 14.0;
+/// The height of the domain pill, centred on the card's bottom edge.
+const PILL: f32 = 36.0;
 
-const XKB_RETURN: u32 = 0xff0d;
 const XKB_TAB: u32 = 0xff09;
 const XKB_LEFT_TAB: u32 = 0xfe20;
 const XKB_F6: u32 = 0xffc3;
-const XKB_KP_ENTER: u32 = 0xff8d;
 
 /// The raw area the glance's page is drawn and clicked in.
 pub fn k_area() -> Key {
@@ -49,14 +50,36 @@ pub fn focus_holders() -> [Key; 3] {
     [k_area(), k_promote(), k_close()]
 }
 
-/// The header button F6 moves to from the glance's page, which keeps Tab.
+/// The button F6 moves to from the glance's page, which keeps Tab.
 pub fn to_header(keysym: u32, focused: Option<Key>) -> Option<Key> {
     (keysym == XKB_F6 && focused == Some(k_area())).then(k_promote)
 }
 
-/// The page area around a card area of `size`, for when no page is under it.
+fn side(width: f32) -> f32 {
+    (width * SIDE_SHARE).clamp(SIDE_MIN, SIDE_MAX)
+}
+
+/// Where the card goes in a page area of `page`, in its px.
+pub fn card_rect((w, h): (f32, f32)) -> Rect {
+    Rect {
+        x: side(w),
+        y: EDGE,
+        w: (w - 2.0 * side(w)).max(0.0),
+        h: (h - 2.0 * EDGE).max(0.0),
+    }
+}
+
+/// The page area around a card of `size`, for when no page is under it.
 pub fn page_around((w, h): (f32, f32)) -> (f32, f32) {
-    (w + 2.0 * SIDE, h + TOP + BOTTOM)
+    // The card widens with the page, so only one width gives it.
+    let width = if w <= SIDE_MIN / SIDE_SHARE - 2.0 * SIDE_MIN {
+        w + 2.0 * SIDE_MIN
+    } else if w >= SIDE_MAX / SIDE_SHARE - 2.0 * SIDE_MAX {
+        w + 2.0 * SIDE_MAX
+    } else {
+        w / (1.0 - 2.0 * SIDE_SHARE)
+    };
+    (width, h + 2.0 * EDGE)
 }
 
 /// Whether a glance may load `url`: the address can be page data, and only
@@ -87,6 +110,8 @@ pub struct Glance {
     selections: HashMap<ViewId, String>,
     /// Alt+click took a press: its release is taken too.
     release: bool,
+    /// The page area the card was last laid out in.
+    page: (f32, f32),
     /// Tab moved the focus since the pointer last moved: a link reported now
     /// is not under the pointer.
     keyed: bool,
@@ -133,6 +158,23 @@ impl Glance {
         self.pointed.remove(&view);
         self.selections.remove(&view);
         self.forget_icon(view);
+    }
+
+    /// The card was laid out at `size`.
+    pub fn laid_out(&mut self, size: (f32, f32)) {
+        self.page = page_around(size);
+    }
+
+    /// `ev` over the glance's area, in the page area's px: what the tooltip is
+    /// placed by.
+    pub fn in_page(&self, ev: &AreaInput) -> AreaInput {
+        let at = card_rect(self.page);
+        let mut ev = ev.clone();
+        if let AreaInput::Pointer { x, y, .. } = &mut ev {
+            *x += at.x;
+            *y += at.y;
+        }
+        ev
     }
 
     pub fn opened(&mut self, front: (Option<TabId>, SpaceId)) {
@@ -191,47 +233,28 @@ impl Glance {
             } => {
                 // A release Berilo never saw does not eat this one's.
                 self.release = false;
-                let link = self.links.get(&view).filter(|url| openable(url));
-                let Some(url) = link.filter(|_| only_alt(held)) else {
+                let link = self.links.get(&view);
+                let gesture = only_alt(held).then(|| match link {
+                    // A link wins over a selection; one that does not open
+                    // stays the page's.
+                    Some(url) => openable(url).then(|| Gesture::Link(url.clone())),
+                    None => self.selections.get(&view).cloned().map(Gesture::Search),
+                });
+                let gesture = gesture.flatten();
+                if gesture.is_none() {
                     self.selections.remove(&view);
-                    return None;
-                };
-                self.release = true;
-                Some(Gesture::Link(url.clone()))
+                }
+                self.release = gesture.is_some();
+                gesture
             }
             AreaInput::Button {
                 button: BTN_LEFT,
                 pressed: false,
                 ..
             } => std::mem::take(&mut self.release).then_some(Gesture::Taken),
-            AreaInput::Key {
-                keysym: XKB_RETURN | XKB_KP_ENTER,
-                mods,
-                pressed: true,
-                repeat,
-                ..
-            } if only_alt(*mods) => {
-                let text = self.selections.get(&view)?;
-                Some(if *repeat {
-                    Gesture::Taken
-                } else {
-                    Gesture::Search(text.clone())
-                })
-            }
             _ => None,
         }
     }
-}
-
-/// `ev` over the glance's area, in the page area's px: what the tooltip is
-/// placed by.
-pub fn in_page(ev: &AreaInput) -> AreaInput {
-    let mut ev = ev.clone();
-    if let AreaInput::Pointer { x, y, .. } = &mut ev {
-        *x += SIDE;
-        *y += TOP;
-    }
-    ev
 }
 
 /// Whose page the card shows, from its committed address.
@@ -310,62 +333,93 @@ fn domain(head: &Head, cx: &ViewCx<'_>) -> View {
     row
 }
 
-fn header(head: Option<&Head>, cx: &ViewCx<'_>) -> View {
-    let button =
-        |key, icon, label| controls::icon_button(key, icon, controls::Label::new(label), true, cx);
-    // It takes the presses over its own gaps, which would else reach the scrim.
-    let mut capsule = view::row(Key::named("glance-header"))
+/// One of the round buttons beside the card.
+fn disc(key: Key, icon: &'static str, words: &'static str, cx: &ViewCx<'_>) -> View {
+    let button = controls::icon_button(key, icon, controls::Label::new(words), true, cx);
+    // It takes the presses over its rim, which would else reach the scrim.
+    let mut disc = view::row(Key::named(words))
         .interactive()
-        .haze(HEADER_RADIUS)
+        .fill(Role::Card)
         .stroke(Role::HairlineCard)
-        .radius(HEADER_RADIUS)
-        .padding_xy(6.0, 2.0) // style: allow preview padding
-        .gap(cx.theme.spacing.xs)
-        .children(head.map(|head| domain(head, cx)))
-        .child(button(
-            k_promote(),
-            "app-window",
-            berilo_copy::GLANCE_OPEN_AS_TAB,
-        ))
-        .child(button(k_close(), "x", berilo_copy::GLANCE_CLOSE));
-    capsule.style.align_items = taffy::AlignItems::CENTER;
-    let mut band = view::row(Key::named("glance-band")).absolute(0.0, HEADER_TOP);
-    band.style.size.width = taffy::Dimension::percent(1.0);
-    band.style.justify_content = taffy::JustifyContent::CENTER;
-    band.child(capsule)
+        .radius(DISC / 2.0)
+        .size(DISC, DISC)
+        .child(button);
+    disc.style.align_items = taffy::AlignItems::CENTER;
+    disc.style.justify_content = taffy::JustifyContent::CENTER;
+    disc.style.flex_shrink = 0.0;
+    disc
 }
 
-/// The glance over the page area: the scrim, the card holding `page` (the
-/// view's picture, its open list and its veil) and the header.
-pub fn view(head: Option<&Head>, page: Vec<View>, cx: &ViewCx<'_>) -> View {
-    // The scrim is the theme's black; its own alpha is scaled out.
-    let opacity = DIM / cx.theme.color(Role::Scrim).3;
-    let scrim = filled(view::row(k_scrim()))
-        .fill(Role::Scrim)
-        .opacity(opacity)
-        .at_once()
+/// Whose page it is, on the card's bottom edge.
+fn pill(head: &Head, cx: &ViewCx<'_>) -> View {
+    let mut pill = view::row(Key::named("glance-header"))
         .interactive()
-        .absolute(0.0, 0.0);
+        .fill(Role::Card)
+        .stroke(Role::HairlineCard)
+        .radius(PILL / 2.0)
+        .height(PILL)
+        .padding_xy(cx.theme.spacing.xs, 0.0)
+        .child(domain(head, cx));
+    pill.style.align_items = taffy::AlignItems::CENTER;
+    let mut band = layer(view::row(Key::named("glance-band"))).height(PILL);
+    band.style.align_self = Some(taffy::AlignSelf::END);
+    band.style.margin.bottom = taffy::LengthPercentageAuto::length(EDGE - PILL / 2.0);
+    band.style.justify_content = taffy::JustifyContent::CENTER;
+    band.child(pill)
+}
+
+/// A column as wide as the card's side margin, laid out as [`card_rect`] says.
+fn margin(key: &'static str) -> View {
+    let mut margin = view::col(Key::named(key));
+    margin.style.size.width = taffy::Dimension::percent(SIDE_SHARE);
+    margin.style.min_size.width = taffy::LengthPercentageAuto::length(SIDE_MIN);
+    margin.style.max_size.width = taffy::LengthPercentageAuto::length(SIDE_MAX);
+    margin.style.flex_shrink = 0.0;
+    margin
+}
+
+/// The glance over the page area: the scrim that takes the presses around the
+/// card, the card holding `page` (the view's picture, its open list and its
+/// veil), its buttons and the domain pill. The page under it is sunk by
+/// [`crate::behind`], not here.
+pub fn view(head: Option<&Head>, page: Vec<View>, cx: &ViewCx<'_>) -> View {
+    let scrim = layer(view::row(k_scrim())).at_once().interactive();
     let area = view::raw_area(k_area())
         .grow()
         .radius(RADIUS)
         .clip()
         .children(page);
     let mut card = view::row(Key::named("glance-card"))
+        .grow()
         .fill(Role::Card)
         .stroke(Role::HairlineCard)
         .radius(RADIUS)
         .clip()
-        .absolute(SIDE, TOP)
         .child(area);
-    let edge = taffy::LengthPercentageAuto::length;
-    card.style.inset.right = edge(SIDE);
-    card.style.inset.bottom = edge(BOTTOM);
-    filled(view::row(Key::named("glance-over")))
-        .absolute(0.0, 0.0)
-        .child(scrim)
+    let edge = taffy::LengthPercentageAuto::length(EDGE);
+    (card.style.margin.top, card.style.margin.bottom) = (edge, edge);
+    card.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    let mut buttons = margin("glance-buttons")
+        .gap(DISC_GAP)
+        .child(disc(k_close(), "x", berilo_copy::GLANCE_CLOSE, cx))
+        .child(disc(
+            k_promote(),
+            "app-window",
+            berilo_copy::GLANCE_OPEN_AS_TAB,
+            cx,
+        ));
+    buttons.style.padding.left = taffy::LengthPercentage::length(BESIDE);
+    buttons.style.padding.top = taffy::LengthPercentage::length(EDGE);
+    buttons.style.align_items = taffy::AlignItems::FLEX_START;
+    let frame = layer(view::row(Key::named("glance-frame")))
+        .child(margin("glance-margin"))
         .child(card)
-        .child(header(head, cx))
+        .child(buttons);
+    stack(Key::named("glance-over"))
+        .grow()
+        .child(scrim)
+        .child(frame)
+        .children(head.map(|head| pill(head, cx)))
 }
 
 #[cfg(test)]
@@ -396,17 +450,6 @@ mod tests {
             pressed,
             x: 1.0,
             y: 1.0,
-        }
-    }
-
-    fn enter(mods: Modifiers, repeat: bool) -> AreaInput {
-        AreaInput::Key {
-            keysym: XKB_RETURN,
-            code: 28,
-            text: None,
-            mods,
-            pressed: true,
-            repeat,
         }
     }
 
@@ -509,29 +552,53 @@ mod tests {
     }
 
     #[test]
-    fn alt_enter_searches_the_selection_and_else_reaches_the_page() {
-        let mut glance = Glance::default();
-        assert_eq!(glance.gesture(VIEW, &enter(ALT, false), ALT), None);
-        glance.selected(VIEW, " \n ".into());
-        assert_eq!(glance.gesture(VIEW, &enter(ALT, false), ALT), None);
-        glance.selected(VIEW, "unas palabras".into());
+    fn alt_click_searches_the_selection_and_else_reaches_the_page() {
         let none = Modifiers::default();
-        assert_eq!(glance.gesture(VIEW, &enter(none, false), none), None);
-        assert_eq!(glance.gesture(ViewId(2), &enter(ALT, false), ALT), None);
+        let mut glance = Glance::default();
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), None);
+        glance.selected(VIEW, " \n ".into());
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), None);
+        glance.selected(VIEW, "unas palabras".into());
+        assert_eq!(glance.gesture(ViewId(2), &button(true), ALT), None);
+        let search = Some(Gesture::Search("unas palabras".into()));
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), search);
         assert_eq!(
-            glance.gesture(VIEW, &enter(ALT, false), ALT),
-            Some(Gesture::Search("unas palabras".into()))
-        );
-        assert_eq!(
-            glance.gesture(VIEW, &enter(ALT, true), ALT),
+            glance.gesture(VIEW, &button(false), ALT),
             Some(Gesture::Taken)
         );
-        glance.forget(VIEW);
-        assert_eq!(glance.gesture(VIEW, &enter(ALT, false), ALT), None);
+        // The page never saw the press: the selection stays.
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), search);
+        // A link wins, and one that does not open is the page's.
+        glance.link(VIEW, Some("https://a.example/x"));
+        assert_eq!(
+            glance.gesture(VIEW, &button(true), ALT),
+            Some(Gesture::Link("https://a.example/x".into()))
+        );
+        glance.link(VIEW, Some("mailto:a@b.example"));
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), None);
         // A press the page gets may have collapsed the selection unsaid.
+        glance.link(VIEW, None);
         glance.selected(VIEW, "otra".into());
         assert_eq!(glance.gesture(VIEW, &button(true), none), None);
-        assert_eq!(glance.gesture(VIEW, &enter(ALT, false), ALT), None);
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), None);
+        glance.selected(VIEW, "otra".into());
+        glance.forget(VIEW);
+        assert_eq!(glance.gesture(VIEW, &button(true), ALT), None);
+    }
+
+    #[test]
+    fn alt_enter_reaches_the_page() {
+        let mut glance = Glance::default();
+        glance.selected(VIEW, "unas palabras".into());
+        let enter = AreaInput::Key {
+            keysym: 0xff0d,
+            code: 28,
+            text: None,
+            mods: ALT,
+            pressed: true,
+            repeat: false,
+        };
+        assert_eq!(glance.gesture(VIEW, &enter, ALT), None);
     }
 
     #[test]
@@ -567,39 +634,84 @@ mod tests {
         assert!(head("about:blank", false).is_none());
     }
 
+    /// What stands left of the page in the test's window.
+    const SIDEBAR: f32 = 280.0;
+
     #[test]
-    fn the_card_takes_the_areas_input_and_the_rest_is_scrim() {
-        const SIZE: (f32, f32) = (900.0, 700.0);
+    fn the_card_is_centred_with_its_buttons_beside_and_the_pill_on_its_edge() {
         let theme = Theme::dark();
-        let tree = Tree::new(true, &theme);
-        let look = SurfaceLook {
+        let look = |size| SurfaceLook {
             theme: &theme,
-            size: SIZE,
+            size,
             text_scale: 1.0,
             reduced_motion: true,
         };
         let now = Instant::now();
-        let page_key = Key::named("page");
-        let shown = ControlSurface::new().build(&look, &tree, now, |cx| {
-            let head = Head::of("https://a.example/", &KnownSites::default(), true, false);
-            let over = super::view(head.as_ref(), Vec::new(), cx);
-            let page = view::raw_area(page_key).grow().clip().child(over);
-            view::row(Key::named("root"))
-                .size(SIZE.0, SIZE.1)
-                .child(page)
-        });
-        let tree = laid_out(shown, SIZE);
-        let card = rect_of(&tree, k_area());
-        assert_eq!((card.x, card.y, card.w, card.h), (70.0, 48.0, 760.0, 622.0));
-        assert_eq!(tree.raw_area_at(400.0, 300.0, now), Some(k_area()));
-        // Around the card the scrim takes the press: neither page gets it.
-        assert_eq!(tree.raw_area_at(20.0, 300.0, now), None);
-        assert_eq!(tree.keys_at(20.0, 300.0, now).first(), Some(&k_scrim()));
-        for button in [k_promote(), k_close()] {
-            let at = rect_of(&tree, button);
-            assert!(at.y >= HEADER_TOP && at.y + at.h <= TOP, "{at:?}");
-            let centre = (at.x + at.w / 2.0, at.y + at.h / 2.0);
-            assert!(tree.keys_at(centre.0, centre.1, now).contains(&button));
+        let near = |a: f32, b: f32| (a - b).abs() <= 1.0;
+        for (size, x) in [
+            ((1440.0, 852.0), 187.2),
+            ((640.0, 420.0), 83.2),
+            ((420.0, 420.0), 64.0),
+            ((2560.0, 1440.0), 190.0),
+        ] {
+            let window = (size.0 + SIDEBAR, size.1);
+            let want = card_rect(size);
+            assert!(near(want.x, x) && near(want.y, 30.0), "{want:?} {size:?}");
+            let tree = Tree::new(true, &theme);
+            let shown = ControlSurface::new().build(&look(window), &tree, now, |cx| {
+                let head = Head::of("https://a.example/", &KnownSites::default(), true, false);
+                let over = super::view(head.as_ref(), Vec::new(), cx);
+                let page = view::raw_area(Key::named("page")).grow().clip();
+                let stacked = stack(Key::named("page-stack"))
+                    .grow()
+                    .child(layer(page))
+                    .child(layer(over));
+                view::row(Key::named("root"))
+                    .size(window.0, window.1)
+                    .child(view::row(Key::named("side")).width(SIDEBAR))
+                    .child(stacked)
+            });
+            let tree = laid_out(shown, window);
+            let mut card = rect_of(&tree, Key::named("glance-card"));
+            card.x -= SIDEBAR;
+            let found = (card.x, card.y, card.w, card.h);
+            assert!(
+                near(card.x, want.x) && near(card.w, want.w) && near(card.h, want.h),
+                "{found:?} {want:?}"
+            );
+            assert!(near(card.x + card.w / 2.0, size.0 / 2.0), "centred");
+            let around = page_around((want.w, want.h));
+            assert!(
+                near(around.0, size.0) && near(around.1, size.1),
+                "{around:?}"
+            );
+            let centre = (SIDEBAR + card.x + card.w / 2.0, card.y + card.h / 2.0);
+            assert_eq!(tree.raw_area_at(centre.0, centre.1, now), Some(k_area()));
+            // Around the card the scrim takes the press: neither page gets it.
+            for at in [
+                (SIDEBAR + 20.0, size.1 / 2.0),
+                (window.0 - 5.0, size.1 / 2.0),
+            ] {
+                assert_eq!(tree.raw_area_at(at.0, at.1, now), None);
+                assert!(tree.keys_at(at.0, at.1, now).contains(&k_scrim()));
+            }
+            let mut close = rect_of(&tree, k_close());
+            let mut promote = rect_of(&tree, k_promote());
+            (close.x, promote.x) = (close.x - SIDEBAR, promote.x - SIDEBAR);
+            assert!(close.y < promote.y && near(close.x, promote.x));
+            for (key, at) in [(k_close(), close), (k_promote(), promote)] {
+                assert!(
+                    at.x >= card.x + card.w + BESIDE && at.x + at.w <= size.0,
+                    "{at:?}"
+                );
+                assert!(at.y >= 0.0 && at.y + at.h <= size.1, "{at:?}");
+                let centre = (SIDEBAR + at.x + at.w / 2.0, at.y + at.h / 2.0);
+                assert!(tree.keys_at(centre.0, centre.1, now).contains(&key));
+            }
+            let mut pill = rect_of(&tree, Key::named("glance-header"));
+            pill.x -= SIDEBAR;
+            assert!(near(pill.y + pill.h / 2.0, card.y + card.h), "{}", pill.y);
+            assert!(near(pill.x + pill.w / 2.0, size.0 / 2.0));
         }
     }
 
@@ -610,7 +722,10 @@ mod tests {
             y,
             phase: PointerPhase::Motion,
         };
-        assert_eq!(in_page(&motion(1.0, 2.0)), motion(71.0, 50.0));
+        let mut glance = Glance::default();
+        let card = card_rect((2560.0, 1440.0));
+        glance.laid_out((card.w, card.h));
+        assert_eq!(glance.in_page(&motion(1.0, 2.0)), motion(191.0, 32.0));
     }
 
     #[test]

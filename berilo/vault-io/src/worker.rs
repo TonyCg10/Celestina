@@ -4,7 +4,7 @@
 use std::{
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use celestina_app::Sender;
@@ -12,8 +12,9 @@ use celestina_app::Sender;
 use super::{
     control::{Done, Job},
     fill::{Seen, SEEN_FILE},
-    items::{self, ItemJob},
-    menu::{Off, Status},
+    focus::{CodeRead, FocusAnswer, FocusAsk, Found, CODES_MAX},
+    items::{self, Field, ItemAnswer, ItemJob},
+    menu::{totp_left, unix_now, Off, Status},
     nonces::Nonces,
     rbw::{Call, Env, Expected, Failure, Paths, Rbw},
     rules::{valid_server, Terms},
@@ -228,6 +229,50 @@ impl Worker {
         items::run(&self.rbw, account, &self.terms, &self.prompt(), job)
     }
 
+    /// The focus list's reads. No nonce is allowed for them, so the pinentry
+    /// refuses whatever would ask the person something.
+    fn focus(&self, ask: &FocusAsk) -> Result<FocusAnswer, Failure> {
+        let account = self.expected.as_ref().ok_or(Failure::NotLoggedIn)?;
+        let ids = match ask {
+            FocusAsk::List => {
+                return super::list(&self.rbw).map(|items| FocusAnswer::List(Found::new(items)))
+            }
+            FocusAsk::Codes(ids) => ids,
+        };
+        self.rbw
+            .run(&Call::Unlocked, "")
+            .map_err(|_| Failure::Locked)?;
+        let silent = |call: &Call| self.rbw.run(call, "");
+        let read = |job| items::run(&self.rbw, Some(account), &self.terms, &silent, &job);
+        let mut codes = Vec::new();
+        for id in ids.iter().take(CODES_MAX) {
+            let has = match read(ItemJob::Meta(id.clone())) {
+                Ok(ItemAnswer::Meta(meta)) => meta.fields.iter().any(|f| *f == Field::Totp.name()),
+                Err(failure @ Failure::Locked) => return Err(failure),
+                _ => false,
+            };
+            if !has {
+                continue;
+            }
+            // Counted from before the read: a code never outlives its 30 s.
+            let until = Instant::now() + Duration::from_secs(totp_left(unix_now()));
+            let code = match read(ItemJob::Get(id.clone(), Field::Totp)) {
+                Ok(ItemAnswer::Value(value)) => value.secret().ok().filter(|code| {
+                    !code.is_empty() && code.as_bytes().iter().all(u8::is_ascii_alphanumeric)
+                }),
+                Err(failure @ Failure::Locked) => return Err(failure),
+                // A master password reprompt, refused: the click asks.
+                _ => None,
+            };
+            codes.push(CodeRead {
+                item: id.clone(),
+                code,
+                until,
+            });
+        }
+        Ok(FocusAnswer::Codes(codes))
+    }
+
     /// The settings page's answer: the saved account and the state now.
     fn account(&mut self, failure: Option<Failure>) -> Done {
         self.expected = read_account(&self.data);
@@ -249,20 +294,38 @@ impl Worker {
             match job {
                 Job::Unlock | Job::Configure { .. } => return Some(self.account(None)),
                 Job::List => return Some(Done::Listed(Err(Failure::Locked))),
-                Job::Password { view, item, target } => {
+                Job::Password {
+                    view,
+                    item,
+                    target,
+                    list,
+                } => {
                     return Some(Done::Password {
                         view,
                         item,
                         target,
+                        list,
                         result: refused,
                     })
                 }
-                Job::Code { view, item, target } => {
+                Job::Code {
+                    view,
+                    item,
+                    target,
+                    list,
+                } => {
                     return Some(Done::Code {
                         view,
                         item,
                         target,
+                        list,
                         result: refused,
+                    })
+                }
+                Job::Focus { token, .. } => {
+                    return Some(Done::Focus {
+                        token,
+                        result: Err(Failure::Locked),
                     })
                 }
                 Job::Copy { .. } => return Some(Done::Copy(refused)),
@@ -288,24 +351,40 @@ impl Worker {
                 )
             }
             Job::List => Done::Listed(super::list(&self.rbw)),
-            Job::Password { view, item, target } => {
+            Job::Password {
+                view,
+                item,
+                target,
+                list,
+            } => {
                 let result = super::password(&self.rbw, &item, &self.prompt());
                 Done::Password {
                     view,
                     item,
                     target,
+                    list,
                     result,
                 }
             }
-            Job::Code { view, item, target } => {
+            Job::Code {
+                view,
+                item,
+                target,
+                list,
+            } => {
                 let result = super::code(&self.rbw, &item, &self.prompt());
                 Done::Code {
                     view,
                     item,
                     target,
+                    list,
                     result,
                 }
             }
+            Job::Focus { token, ask } => Done::Focus {
+                token,
+                result: self.focus(&ask),
+            },
             Job::Copy { item } => Done::Copy(super::password(&self.rbw, &item, &self.prompt())),
             Job::Lock => Done::Locked(super::lock(&self.rbw, self.runtime.as_deref())),
             Job::Connect {
@@ -411,6 +490,7 @@ pub fn stop_agent_detached() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::secret::Secret;
 
     #[test]
     fn today_is_a_date() {
@@ -718,6 +798,11 @@ mod tests {
                         cert_exception: false,
                         devtools: false,
                     },
+                    list: None,
+                },
+                Job::Focus {
+                    token: 1,
+                    ask: FocusAsk::Codes(vec![item.clone()]),
                 },
                 Job::Copy { item },
                 Job::Configure { lock_minutes: 15 },
@@ -774,6 +859,67 @@ mod tests {
             Some(Done::Items(ItemJob::List, Err(Failure::Locked)))
         ));
         assert_eq!(b.calls(), Vec::<String>::new());
+    }
+
+    const BANK: &str = "0b5f7c4e-1a2b-4c3d-8e9f-001122334455";
+
+    fn focus(b: &mut Bench, ask: FocusAsk) -> Result<FocusAnswer, Failure> {
+        match b.worker.run(Job::Focus { token: 7, ask }) {
+            Some(Done::Focus { token: 7, result }) => result,
+            _ => Err(Failure::Other),
+        }
+    }
+
+    /// The pinentry refuses a call without a nonce.
+    #[test]
+    fn the_focus_lists_reads_never_may_prompt() {
+        let mut b = Bench::connected("focus", None);
+        let _ = std::fs::write(b.home.join("totp"), "481293\n");
+        let _ = std::fs::remove_file(b.home.join("nonces"));
+        let ids = vec![BANK.to_owned(); CODES_MAX + 2];
+        let Ok(FocusAnswer::Codes(codes)) = focus(&mut b, FocusAsk::Codes(ids)) else {
+            unreachable!("codes");
+        };
+        assert_eq!(codes.len(), CODES_MAX);
+        assert_eq!(
+            codes[0].code.as_ref().and_then(Secret::as_str),
+            Some("481293")
+        );
+        assert!(focus(&mut b, FocusAsk::List).is_ok());
+        let nonces = std::fs::read_to_string(b.home.join("nonces")).unwrap_or_default();
+        assert!(nonces.lines().count() > CODES_MAX);
+        assert!(nonces.lines().all(|line| line == "[]"), "{nonces}");
+    }
+
+    #[test]
+    fn a_reprompt_or_an_odd_code_is_read_as_no_digits() {
+        let mut b = Bench::connected("focus-reprompt", None);
+        let ask = || FocusAsk::Codes(vec![BANK.to_owned()]);
+        assert!(
+            matches!(focus(&mut b, ask()), Ok(FocusAnswer::Codes(c)) if c.is_empty()),
+            "no one-time code"
+        );
+        for (file, text) in [("totp", "48 12\n"), ("reprompt", "")] {
+            let _ = std::fs::write(b.home.join(file), text);
+            assert!(
+                matches!(focus(&mut b, ask()), Ok(FocusAnswer::Codes(c)) if c.len() == 1 && c[0].code.is_none()),
+                "{file}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_locked_vault_answers_no_focus_list() {
+        let mut b = Bench::connected("focus-locked", None);
+        let _ = std::fs::remove_file(b.home.join("open"));
+        for ask in [FocusAsk::List, FocusAsk::Codes(vec![BANK.to_owned()])] {
+            assert!(matches!(focus(&mut b, ask), Err(Failure::Locked)));
+        }
+        let mut b = Bench::new("focus-none");
+        assert!(matches!(
+            focus(&mut b, FocusAsk::List),
+            Err(Failure::NotLoggedIn)
+        ));
     }
 
     #[test]

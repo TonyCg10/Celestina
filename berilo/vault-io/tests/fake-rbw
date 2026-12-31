@@ -3,6 +3,8 @@
 cfg="$HOME/cfg"
 /usr/bin/mkdir -p "$cfg"
 echo "$*" >> "$HOME/calls"
+echo "[$PINENTRY_USER_DATA]" >> "$HOME/nonces"
+# `totp` holds the one-time code of the item, `reprompt` makes reading it ask the person. `nonces` gets the nonce of every call.
 # `fail` holds what one of the menu's calls says as it fails, `warn` a write that did not sync, `big` an output past any cap.
 case "$1 $2" in
 "item "* | "own "* | "unlock --own")
@@ -30,8 +32,17 @@ item)
         printf '{"id":"%s","type":"Login","name":"Banco","user":"toni","uris":["https://banco.example"],"folder":"Casa","favorite":true,"deleted":"2026-12-01T00:00:00Z"},' "$id"
         echo '{"id":"--help","type":"Note","name":"x","user":null,"uris":[],"folder":null,"favorite":false,"deleted":null}]'
         ;;
-    meta) echo '{"revision":"r1","fields":["name","password"],"custom":[{"name":"pin","hidden":true}],"history":1,"edited":"2026-12-01T00:00:00Z"}' ;;
-    get | history) printf 'two\nlines\n\n' ;;
+    meta)
+        [ -e "$HOME/totp" ] && {
+            echo '{"revision":"r1","fields":["totp"],"custom":[],"history":0,"edited":"2026-12-01T00:00:00Z"}'
+            exit 0
+        }
+        echo '{"revision":"r1","fields":["name","password"],"custom":[{"name":"pin","hidden":true}],"history":1,"edited":"2026-12-01T00:00:00Z"}'
+        ;;
+    get | history)
+        [ -e "$HOME/reprompt" ] && { echo "rbw item get: pinentry cancelled" >&2; exit 1; }
+        [ -e "$HOME/totp" ] && [ "$*" != "${*%totp}" ] && { /usr/bin/cat "$HOME/totp"; exit 0; }
+        printf 'two\nlines\n\n' ;;
     save) printf '{"id":"%s"}\n' "$id" ;;
     folders) echo '["Casa","Trabajo"]' ;;
     esac

@@ -49,6 +49,7 @@ impl<E: Host> Browser<E> {
             self.sync_vault_panel();
             self.ui.web.glance.opened(self.glance_front());
             cx.focus(glance::k_area());
+            self.forget_viewer_behind();
         }
     }
 

@@ -29,7 +29,7 @@ pub use packages::{AddedLine, InstallShown, PackageRow, PackagesShown, PermLine,
 /// What the settings page holds beside the profile.
 #[derive(Debug)]
 pub struct State {
-    pub(crate) open: bool,
+    pub open: bool,
     pub(crate) page: Page,
     /// The section last seen, to notice a move.
     seen: Section,
@@ -38,7 +38,7 @@ pub struct State {
     fills: Vec<(FieldId, String)>,
     /// `None` until the worker has read it (or when it could not).
     pub(crate) default_browser: Option<bool>,
-    pub(crate) engine_weeks: Option<u32>,
+    pub engine_weeks: Option<u32>,
     pub(crate) vault: Option<VaultSettingsShown>,
     pub(crate) confirm_disconnect: bool,
     pub(crate) email_invalid: bool,
@@ -298,7 +298,7 @@ fn search_of(values: &Settings) -> Search {
 fn leaves(effect: &Effect) -> bool {
     matches!(
         effect,
-        Effect::Show(_) | Effect::Navigate(_) | Effect::OpenGlance(_)
+        Effect::Show(_) | Effect::Navigate(_) | Effect::OpenGlance(_) | Effect::OpenTab(_)
     )
 }
 
@@ -481,7 +481,7 @@ impl Ui {
         }
     }
 
-    pub(crate) fn follow_settings(&mut self, cx: &mut TickCx<'_>) {
+    pub fn follow_settings(&mut self, cx: &mut TickCx<'_>) {
         if self.settings.open {
             self.settings.page.follow(cx);
             if self.settings.packages.install.is_some() {
@@ -506,7 +506,7 @@ impl Ui {
 
     /// Esc with the install sheet open asks the parent to cancel it.
     /// The sheets drawn over it close before.
-    pub(crate) fn escape_package(&self) -> Option<Vec<Effect>> {
+    pub fn escape_package(&self) -> Option<Vec<Effect>> {
         if !self.link.is_empty() || self.import.is_some() {
             return None;
         }

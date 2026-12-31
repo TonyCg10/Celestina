@@ -34,6 +34,8 @@ pub const ENGINE_STOPPED: &str =
 // are not in the approved preview and follow its wording.
 
 pub const NEW_TAB: &str = "Nueva pestaña";
+/// The tab preview's badge on a sleeping tab.
+pub const TAB_ASLEEP: &str = "Dormida";
 pub const CLOSE_TAB: &str = "Cerrar pestaña";
 pub const BACK: &str = "Atrás";
 pub const FORWARD: &str = "Adelante";
@@ -451,6 +453,10 @@ pub fn vault_cross_site(frame: &str, top: &str) -> String {
 pub fn vault_first_code(name: &str, host: &str) -> String {
     format!("Vas a enviar el código de «{name}» a {host}")
 }
+/// The first step of a two-step login: only the user name goes.
+pub fn vault_first_user(name: &str, host: &str) -> String {
+    format!("Vas a enviar tu usuario de «{name}» a {host}")
+}
 pub fn vault_first_fill(name: &str, host: &str) -> String {
     format!("Vas a enviar la contraseña de «{name}» a {host}")
 }
@@ -459,6 +465,26 @@ pub fn vault_other_site(name: &str, item_site: &str, host: &str) -> String {
     format!("«{name}» es de {item_site}, no de {host}. Vas a enviar su contraseña a {host}")
 }
 pub const VAULT_SEND: &str = "Enviar";
+// The list under a focused field (BER-22 spec, section 1).
+pub fn focus_head(host: &str) -> String {
+    format!("Berilo · {host}")
+}
+pub const FOCUS_SEARCH: &str = "Buscar en la bóveda…";
+pub const FOCUS_UNLOCK: &str = "Desbloquear la bóveda";
+pub const FOCUS_UNLOCK_OWN: &str = "Con tu contraseña propia";
+pub const FOCUS_EMPTY: &str = "No hay cuentas para este sitio";
+/// `code`: the digits, already grouped; `None` until it is asked for.
+pub fn focus_code(name: &str, code: Option<&str>) -> String {
+    match code {
+        Some(code) => format!("{name} · código {code}"),
+        None => format!("{name} · código"),
+    }
+}
+pub fn focus_left(seconds: u64) -> String {
+    format!("Quedan {seconds} s")
+}
+pub const FOCUS_SHARING: &str = "Oculto mientras compartes pantalla";
+pub const FOCUS_SHARING_HINT: &str = "Ábrelo desde la llave si lo necesitas";
 pub const VAULT_OWN_GONE: &str =
     "Cinco intentos fallidos: la contraseña propia se ha borrado. Podrás crear otra en Ajustes.";
 pub const VAULT_UPDATE_NEEDED: &str = "Actualiza la bóveda para gestionarla";
@@ -799,6 +825,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "middle_click" "Clic central en un enlace" "" ["Abre detrás", "Abre y muestra"];
     "wheel_tabs" "La rueda sobre la lista cambia de pestaña" "" [];
     "swipe_spaces" "Deslizar con dos dedos cambia de espacio" "" [];
+    "tab_preview" "Miniatura al pasar por una pestaña" "" [];
     "engine" "Buscador" "" [];
     "own_engines" "Buscadores y palabras clave" "" ["Editar…"];
     "remote_suggestions" "Sugerencias del buscador mientras escribes" "" [] {1 "Cada letra que escribas llega al buscador."};
@@ -865,6 +892,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "vault_on_sleep" "Bloquear al suspender" "" [] {0 "Al despertar el equipo, la bóveda sigue abierta."};
     "vault_on_session" "Bloquear con la sesión" "" [] {0 "La bóveda sigue abierta tras la pantalla de bloqueo."};
     "vault_confirm" "Confirmar al rellenar" "" ["La primera vez en cada sitio", "Siempre", "Nunca"] {2 "Un sitio que imita a otro no te da ocasión de verlo."};
+    "vault_on_focus" "Mostrar cuentas al enfocar un campo" "" [];
     "vault_match" "Ofrecer cuentas de" "" ["Todo el dominio", "Solo el mismo sitio"];
     "vault_clipboard" "Borrar lo copiado tras" "" ["10 s", "30 s", "2 min", "Nunca"] {3 "La contraseña queda en el portapapeles."};
     "vault_master_on_start" "Pedir la maestra al abrir Berilo" "Más seguro: no queda ninguna clave en el disco." [];
@@ -884,8 +912,10 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "key_home" "Inicio" "" [];
     "key_print" "Imprimir" "" [];
     "key_vault" "Bóveda" "" [];
+    "key_finder" "Buscador" "" [];
     "packages" "Usar paquetes en este perfil" "" [];
     "image_zoom" "Ampliador de imágenes" "De casa · todos los sitios" [];
+    "image_zoom_size" "Tamaño del ampliador" "" ["Pequeño", "Mediano", "Grande"];
     "package_blocked" "Sitios donde no entran" "" ["Editar…"];
     "import_browsers" "Importar otra vez" "Zen y Floorp" ["Importar"];
 };
@@ -1235,6 +1265,7 @@ pub const VAULT_TEXTS: berilo_vault_io::control::Texts = berilo_vault_io::contro
     other_site: vault_other_site,
     first_fill: vault_first_fill,
     first_code: vault_first_code,
+    first_user: vault_first_user,
     own_gone: VAULT_OWN_GONE,
     update_needed: VAULT_UPDATE_NEEDED,
     changed_elsewhere: VAULT_CHANGED_ELSEWHERE,
