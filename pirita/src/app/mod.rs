@@ -2966,10 +2966,20 @@ impl Pirita {
     }
 }
 
-/// Whether a click or activation is a press. The name's field saves on
+/// Whether a click or activation is a press. A field that saves does so on
 /// Enter (`Activate`) only: a click in it just places the caret.
 fn presses(ev: &UiEvent) -> bool {
-    !matches!(ev, UiEvent::Click(key) if *key == program::rename_field_key())
+    let UiEvent::Click(key) = ev else {
+        return true;
+    };
+    ![
+        program::rename_field_key(),
+        program::args_field_key(),
+        entries_dialog::field_key(),
+        cover_dialog::field_key(),
+        environments::name_key(),
+    ]
+    .contains(key)
 }
 
 /// [`Pirita::heading`]'s leading view, title, search field, trailing view and

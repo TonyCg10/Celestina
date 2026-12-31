@@ -756,3 +756,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** each row shows the icon at one size over its blurred cover and reads well; the new name shows in the list; a click inside the field does not close it
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-66 — Clicking in a dialog's field keeps the dialog
+
+- **Status:** pending
+- **Related implementation:** `PIR-21`
+- **Requires:** `PIR-21` landed and deployed, Pirita reopened
+- **Procedure:** open the arguments, new environment and cover search dialogs; click inside each field, then press Enter
+- **Pass condition:** the click only places the caret; Enter submits
+- **Result:** not run by hand
+- **Evidence:** —

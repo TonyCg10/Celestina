@@ -25,8 +25,10 @@ use pirita_core::{
 use super::{
     add::{self, Candidate, Choice, Dest},
     bottle::{self, BottleData},
+    cover_dialog,
     covers::Covers,
     deps::{self, DepsModal},
+    entries_dialog, environments,
     library::{self, Filter, GridData, Scope},
     nav::{self, Page, SideItem},
     program::{
@@ -4404,11 +4406,18 @@ fn renaming_saves_a_name_and_ignores_an_empty_one() {
 }
 
 #[test]
-fn a_click_in_the_name_field_saves_nothing() {
+fn a_click_in_a_field_that_saves_on_enter_saves_nothing() {
     use celestina_app::UiEvent;
-    let field = program::rename_field_key();
-    assert!(!super::presses(&UiEvent::Click(field)));
-    assert!(super::presses(&UiEvent::Activate(field)));
+    for field in [
+        program::rename_field_key(),
+        program::args_field_key(),
+        entries_dialog::field_key(),
+        cover_dialog::field_key(),
+        environments::name_key(),
+    ] {
+        assert!(!super::presses(&UiEvent::Click(field)), "{field:?}");
+        assert!(super::presses(&UiEvent::Activate(field)), "{field:?}");
+    }
     assert!(super::presses(&UiEvent::Click(program::rename_save_key())));
 }
 
