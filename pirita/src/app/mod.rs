@@ -41,7 +41,9 @@ const OPENING_READS: usize = 1200;
 #[cfg(test)]
 mod tests;
 
-use pirita_core::{apply_bottle_edit, apply_edit, BottleEdit, Edit, ScriptMoment, Table};
+use pirita_core::{
+    apply_bottle_edit, apply_edit, program_name, BottleEdit, Edit, ScriptMoment, Table,
+};
 use std::{
     collections::BTreeSet,
     ffi::OsString,
@@ -90,6 +92,9 @@ pub const SHORTCUT_SEARCH: u16 = 2;
 pub const SHORTCUT_BACK: u16 = 3;
 /// The Menu key, console mode's "Opciones".
 pub const SHORTCUT_MENU: u16 = 4;
+/// F2 on a program's page.
+pub const SHORTCUT_RENAME: u16 = 5;
+const KEY_F2: u32 = 0xffbf;
 const KEY_N: u32 = 'n' as u32;
 const KEY_F: u32 = 'f' as u32;
 const KEY_LEFT: u32 = 0xff51;
@@ -122,6 +127,7 @@ pub fn shortcuts() -> Vec<Shortcut> {
         key(SHORTCUT_SEARCH, KEY_F, true, false),
         key(SHORTCUT_BACK, KEY_LEFT, false, true),
         key(SHORTCUT_MENU, pirita_console::nav::KEY_MENU, false, false),
+        key(SHORTCUT_RENAME, KEY_F2, false, false),
     ]
 }
 
@@ -342,6 +348,8 @@ pub struct Pirita {
     deps: Option<DepsModal>,
     /// The program whose arguments the dialog edits.
     args: Option<ProgramId>,
+    /// The program whose name is being edited on its page.
+    renaming: Option<ProgramId>,
     /// The folders dialog's working copy.
     folders: Option<folders::Dialog>,
     install: Option<InstallProgress>,
@@ -508,6 +516,7 @@ impl Pirita {
             bottle_warning: None,
             deps: None,
             args: None,
+            renaming: None,
             folders: None,
             install: None,
             install_cancel: None,
@@ -775,6 +784,65 @@ impl Pirita {
         true
     }
 
+    /// The name of the page's program becomes a field holding it, focused.
+    fn rename_start(&mut self, cx: &mut AppCx<'_>) {
+        // Already renaming, the field only takes the focus: what was typed stays.
+        if let Some(name) = self.rename_begin() {
+            cx.set_field_text(program::RENAME_FIELD, &name);
+        }
+        if self.renaming.is_some() {
+            cx.focus(program::rename_field_key());
+        }
+    }
+
+    /// Starts renaming the page's program; the name the field starts with,
+    /// or `None` when there is nothing new to start.
+    fn rename_begin(&mut self) -> Option<String> {
+        let found = self
+            .current_program()
+            .and_then(|id| self.library.program(&id))?;
+        let (id, name) = (found.program.id.clone(), found.program.name.clone());
+        if self.renaming.as_ref() == Some(&id) {
+            return None;
+        }
+        self.renaming = Some(id);
+        Some(name)
+    }
+
+    fn rename_save(&mut self, cx: &mut AppCx<'_>) {
+        let typed = cx
+            .field_text(program::RENAME_FIELD)
+            .unwrap_or_default()
+            .to_owned();
+        if self.rename_submit(&typed) {
+            cx.focus(program::rename_key());
+        }
+    }
+
+    /// Saves `typed` as the name; whether renaming ended. An empty one keeps
+    /// the field, and so does a folder being worked on, with what was typed.
+    fn rename_submit(&mut self, typed: &str) -> bool {
+        let (Some(id), Some(name)) = (self.renaming.clone(), program_name(typed)) else {
+            return false;
+        };
+        let unchanged = self
+            .library
+            .program(&id)
+            .is_some_and(|p| p.program.name == name);
+        let done = unchanged || self.edit_program(&id, Edit::Rename(name));
+        if done {
+            self.renaming = None;
+        }
+        done
+    }
+
+    /// Back to the name, with the focus on its pencil.
+    fn rename_end(&mut self, cx: &mut AppCx<'_>) {
+        if self.renaming.take().is_some() {
+            cx.focus(program::rename_key());
+        }
+    }
+
     /// The page's "Jugar sin el script", for this start only.
     fn play_without_script(&mut self, id: &ProgramId) {
         if self.activity.live_of(id) != Some(state::Live::Starting) {
@@ -831,6 +899,7 @@ impl Pirita {
         self.advanced_open = false;
         self.warning = None;
         self.bottle_warning = None;
+        self.renaming = None;
         self.probe_pad();
     }
 
@@ -844,6 +913,7 @@ impl Pirita {
                 self.scroll = ScrollState::new();
                 self.warning = None;
                 self.bottle_warning = None;
+                self.renaming = None;
                 self.probe_pad();
                 true
             }
@@ -1896,6 +1966,12 @@ impl Pirita {
         {
         } else if key == back_key() {
             self.back(cx);
+        } else if key == program::rename_key() {
+            self.rename_start(cx);
+        } else if key == program::rename_save_key() || key == program::rename_field_key() {
+            self.rename_save(cx);
+        } else if key == program::rename_cancel_key() {
+            self.rename_end(cx);
         } else if key == program::play_key() || key == program::retry_key() {
             if let Some(id) = self.current_program() {
                 self.play_unless_opening(&id);
@@ -2332,6 +2408,7 @@ impl Pirita {
                 if let Page::Program(id) = &self.page {
                     if self.library.program(id).is_none() {
                         self.page = Page::Library;
+                        self.renaming = None;
                     }
                 }
                 self.check_first_start();
@@ -2759,6 +2836,7 @@ impl Pirita {
                             .filter(|(id, _)| *id == found.program.id)
                             .map(|(_, warning)| warning),
                         others: found.entry.file.programs.len().saturating_sub(1),
+                        renaming: self.renaming.as_ref() == Some(&found.program.id),
                         covers: &self.covers,
                         content_width,
                         pad_ready: self.pad_ready,
@@ -2814,7 +2892,11 @@ impl Pirita {
             return;
         }
         match ev {
-            UiEvent::Click(key) | UiEvent::Activate(key) => self.pressed(key, cx),
+            UiEvent::Click(key) | UiEvent::Activate(key) => {
+                if presses(&ev) {
+                    self.pressed(key, cx);
+                }
+            }
             UiEvent::FieldChanged(id) => {
                 let text = cx.field_text(id).unwrap_or_default().to_owned();
                 if id == SEARCH_FIELD {
@@ -2850,6 +2932,10 @@ impl Pirita {
                     cx.open_menu_at_pointer(key, items);
                 }
             }
+            UiEvent::Escape if self.renaming.is_some() => {
+                self.rename_end(cx);
+                cx.redraw();
+            }
             UiEvent::Escape if self.search_open => {
                 if self.hide_search() {
                     cx.set_field_text(SEARCH_FIELD, "");
@@ -2878,6 +2964,12 @@ impl Pirita {
             _ => {}
         }
     }
+}
+
+/// Whether a click or activation is a press. The name's field saves on
+/// Enter (`Activate`) only: a click in it just places the caret.
+fn presses(ev: &UiEvent) -> bool {
+    !matches!(ev, UiEvent::Click(key) if *key == program::rename_field_key())
 }
 
 /// [`Pirita::heading`]'s leading view, title, search field, trailing view and
@@ -3011,6 +3103,10 @@ impl App for Pirita {
             }
             SHORTCUT_SEARCH if library::is_grid(&self.page) => self.open_search(cx),
             SHORTCUT_BACK if self.back(cx) => cx.redraw(),
+            SHORTCUT_RENAME => {
+                self.rename_start(cx);
+                cx.redraw();
+            }
             _ => {}
         }
     }

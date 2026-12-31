@@ -746,3 +746,13 @@ author runs Wine, a game or Pirita against the session.
 - **Pass condition:** nothing covers Pirita; on the game's window the strip shows again
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-PIR-65 — Program rows and renaming
+
+- **Status:** pending
+- **Related implementation:** `PIR-20`
+- **Requires:** `PIR-20` landed and deployed, Pirita reopened
+- **Procedure:** open an environment with programs with and without cover; open one program, rename it with the pencil and with F2, cancel once with Esc
+- **Pass condition:** each row shows the icon at one size over its blurred cover and reads well; the new name shows in the list; a click inside the field does not close it
+- **Result:** not run by hand
+- **Evidence:** —

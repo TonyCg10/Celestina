@@ -154,6 +154,7 @@ pub const NEW_BOTTLE: &str = "Nuevo entorno";
 pub const NAME: &str = "Nombre";
 pub const CREATE: &str = "Crear";
 pub const RENAME: &str = "Renombrar";
+pub const RENAME_PROGRAM: &str = "Cambiar nombre (F2)";
 pub const CREATING_PREFIX: &str = "Creando el prefijo…";
 pub const NO_RUNNER: &str = "No hay ningún runner instalado";
 pub const DELETE_BOTTLE_FOOTER: &str =

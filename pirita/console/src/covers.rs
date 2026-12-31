@@ -40,8 +40,14 @@ pub fn icon_side(logical: (f32, f32)) -> f32 {
 /// [`icon_side`], but at most twice the logical size of a source picture of
 /// `source_px` on a screen of `scale`: a small icon is not stretched far.
 pub fn icon_draw_side(logical: (f32, f32), source_px: (u32, u32), scale: f32) -> f32 {
+    at_most_twice_native(icon_side(logical), source_px, scale)
+}
+
+/// `side`, but at most twice the logical size of a source picture of
+/// `source_px` on a screen of `scale`.
+pub fn at_most_twice_native(side: f32, source_px: (u32, u32), scale: f32) -> f32 {
     let native = source_px.0.min(source_px.1) as f32 / scale.max(1.0);
-    icon_side(logical).min(2.0 * native)
+    side.min(2.0 * native)
 }
 
 /// How long after it arrives a cover counts as new: the fade (200 ms) and
@@ -263,7 +269,12 @@ impl Covers {
             });
         }
         let side = icon_side(logical);
-        let size = (side, side);
+        self.icon_of(program, (side, side), scale).map(Art::Icon)
+    }
+
+    /// `program`'s own icon, whatever its cover: the executable's, else the
+    /// imported one.
+    pub fn icon_of(&self, program: &Program, size: (f32, f32), scale: f32) -> Option<ImageHandle> {
         // Each file has its own key: an icon and a cover of one size are two
         // pictures.
         if celestina_fileart::handles(&program.exe) {
@@ -271,12 +282,11 @@ impl Covers {
             let shown = self.load(&id, &program.exe, size, scale, true);
             // Only an executable that gave nothing leaves it to the import's.
             if shown.is_some() || !self.failed(&id, &program.exe, size, scale) {
-                return shown.map(Art::Icon);
+                return shown;
             }
         }
         let id = ProgramId(format!("{}#icon", program.id.0));
         self.load(&id, program.icon.as_deref()?, size, scale, true)
-            .map(Art::Icon)
     }
 
     /// Whether the decode [`Covers::load`] asked for came to nothing.

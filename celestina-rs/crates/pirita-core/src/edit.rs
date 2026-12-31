@@ -11,6 +11,9 @@ use crate::{
 /// The size a virtual desktop takes when neither the program nor its bottle has one.
 pub const DEFAULT_VIRTUAL_DESKTOP: (u16, u16) = (1280, 720);
 
+/// The longest name a person can give a program, in characters.
+pub const PROGRAM_NAME_MAX: usize = 120;
+
 /// The two `NAME=value` tables of a settings block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Table {
@@ -48,6 +51,9 @@ pub enum Edit {
     Gamescope(bool),
     Exe(PathBuf),
     Args(String),
+    /// The name a person reads: trimmed and cut to [`PROGRAM_NAME_MAX`]; an
+    /// empty one changes nothing. The id and folders stay.
+    Rename(String),
     /// DXVK off (`None`) or a version, as the program's own value.
     Dxvk(Option<Version>),
     Vkd3d(Option<Version>),
@@ -65,6 +71,13 @@ pub enum Edit {
     Folders(Vec<Folder>),
     /// The cover picture (or none) and who set it.
     Cover(Option<PathBuf>, CoverOrigin),
+}
+
+/// `typed` as a program's name, or `None` when nothing is left of it.
+pub fn program_name(typed: &str) -> Option<String> {
+    let cut: String = typed.trim().chars().take(PROGRAM_NAME_MAX).collect();
+    let cut = cut.trim_end();
+    (!cut.is_empty()).then(|| cut.to_owned())
 }
 
 /// Applies `edit` to program `id` of `file`; whether the program was there.
@@ -95,6 +108,11 @@ pub fn apply_edit(file: &mut BottleFile, id: &ProgramId, edit: Edit) -> bool {
             program.broken = false;
         }
         Edit::Args(args) => program.args = args,
+        Edit::Rename(name) => {
+            if let Some(name) = program_name(&name) {
+                program.name = name;
+            }
+        }
         Edit::Dxvk(version) => own.dxvk = Setting::Own(version),
         Edit::Vkd3d(version) => own.vkd3d = Setting::Own(version),
         Edit::VirtualDesktop(on) => {
@@ -220,7 +238,12 @@ fn set_base(base: &mut BaseSettings, edit: Edit) {
         Edit::ClearEnv => base.env.clear(),
         Edit::ClearDllOverrides => base.dll_overrides.clear(),
         Edit::Folders(folders) => base.folders = folders,
-        Edit::Reset(_) | Edit::Exe(_) | Edit::Args(_) | Edit::BackToIsolated | Edit::Cover(..) => {}
+        Edit::Reset(_)
+        | Edit::Exe(_)
+        | Edit::Args(_)
+        | Edit::Rename(_)
+        | Edit::BackToIsolated
+        | Edit::Cover(..) => {}
     }
 }
 

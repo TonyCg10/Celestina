@@ -50,6 +50,7 @@ impl Pirita {
         let shown = self.tray.visibility.entered_console();
         self.apply_move(shown, cx);
         self.focused = true;
+        self.renaming = None;
         if self.console.is_none() {
             self.console = Some(Console::new(self.clock));
         }

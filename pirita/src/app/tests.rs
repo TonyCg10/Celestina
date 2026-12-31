@@ -330,6 +330,7 @@ fn program_rows_show_inheritance() -> Result<(), Box<dyn std::error::Error>> {
                 advanced_open: true,
                 warning: None,
                 others: 0,
+                renaming: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
@@ -1223,6 +1224,7 @@ fn the_program_and_bottle_headers_offer_more_actions() {
                 advanced_open: false,
                 warning: None,
                 others: 0,
+                renaming: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
@@ -1416,6 +1418,8 @@ fn every_text_field_has_its_own_id() {
         super::library::SEARCH_FIELD,
         super::deps::QUERY_FIELD,
         program::ARGS_FIELD,
+        program::RENAME_FIELD,
+        super::environments::NAME_FIELD,
         super::cover_dialog::COVER_FIELD,
         super::origin::NAME_FIELD,
         super::origin::REPO_FIELD,
@@ -1657,6 +1661,7 @@ fn program_page_with(
                 advanced_open: false,
                 warning: None,
                 others: 0,
+                renaming: false,
                 covers: &Covers::default(),
                 content_width: 900.0,
                 pad_ready: None,
@@ -3273,7 +3278,7 @@ fn a_hidden_search_stops_filtering() {
 }
 
 #[test]
-fn game_rows_show_a_48_by_72_cover() {
+fn program_rows_show_a_48_px_icon() {
     let file = bottle_file("Juegos", vec![program("p1", "Uno", Home::Loose)]);
     let juegos = entry(Path::new("/b/juegos"), file);
     let programs = [ProgramRef {
@@ -3299,9 +3304,9 @@ fn game_rows_show_a_48_by_72_cover() {
     });
     let tree = celestina_app::controls::testing::laid_out(view, (1200.0, 1400.0));
     let cover = rect_of(&tree, celestina_ui::Key::indexed("pirita-bottle-thumb", 0));
-    assert_eq!((cover.w, cover.h), (48.0, 72.0));
+    assert_eq!((cover.w, cover.h), (48.0, 48.0));
     let row = rect_of(&tree, bottle::program_row_key(0));
-    assert_eq!(row.h, 84.0);
+    assert_eq!(row.h, 64.0);
     let play = rect_of(&tree, bottle::program_play_key(0));
     // The tool button is the bar's height: 36 in a window.
     let side = Theme::dark().control.capsule_height;
@@ -3428,7 +3433,7 @@ fn a_long_program_title_leaves_the_cover_and_the_play_button_whole() {
     let size = (720.0, 600.0);
     let tree = fit_tree(&window, size, 32.0);
     let cover = rect_of(&tree, celestina_ui::Key::indexed("pirita-bottle-thumb", 0));
-    assert_eq!((cover.w, cover.h), bottle::THUMB);
+    assert_eq!((cover.w, cover.h), (bottle::ICON_SIDE, bottle::ICON_SIDE));
     let play = rect_of(&tree, bottle::program_play_key(0));
     assert_eq!((play.w, play.h), (side, side));
 }
@@ -4242,4 +4247,241 @@ fn a_file_picked_on_a_bottle_page_goes_there_without_asking() {
     let native = Choice::here(PathBuf::from("/x/a.sh"), FileKind::Script, bottle, false);
     assert_eq!(native.dest, Dest::Loose);
     assert!(native.native.is_some());
+}
+
+// ---- Program rows and renaming ----
+
+fn decoding_covers() -> Covers {
+    Covers::with_loader(celestina_app::pictures::Loader::with_decode(
+        1,
+        |_, size| {
+            Some(celestina_app::pictures::Decoded {
+                rgba: vec![255; (size.0 * size.1 * 4) as usize],
+                size,
+            })
+        },
+    ))
+}
+
+/// Takes pictures until the loader has nothing left to decode.
+fn settle_covers(covers: &Covers) -> Result<(), Box<dyn std::error::Error>> {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        covers.images_with(
+            |_, size| {
+                Some(celestina_app::controls::ImageHandle {
+                    id: celestina_paint::PixmapId(7),
+                    size,
+                })
+            },
+            |_| {},
+        );
+        if !covers.decoding() {
+            return Ok(());
+        }
+        if std::time::Instant::now() > until {
+            return Err("the covers never decoded".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// A bottle page with one program that has a cover, one that has none, after
+/// the loader decoded what the first frame asked for.
+fn art_row_window(covers: &Covers) -> Result<View, Box<dyn std::error::Error>> {
+    let mut with_cover = program("p1", "Uno", Home::Loose);
+    with_cover.cover = Some(PathBuf::from("/c/uno.png"));
+    let file = bottle_file(
+        "Juegos",
+        vec![with_cover, program("p2", "Dos", Home::Loose)],
+    );
+    let juegos = entry(Path::new("/b/juegos"), file);
+    let programs: Vec<ProgramRef<'_>> = juegos
+        .file
+        .programs
+        .iter()
+        .map(|program| ProgramRef {
+            entry: &juegos,
+            program,
+        })
+        .collect();
+    let draw = || {
+        surface_view((1200.0, 1400.0), |cx| {
+            bottle::page(
+                cx,
+                &BottleData {
+                    entry: &juegos,
+                    programs: &programs,
+                    install: None,
+                    tools_ready: true,
+                    installing: false,
+                    covers,
+                    content_width: 900.0,
+                    pad_ready: None,
+                    warning: None,
+                    open_tool: None,
+                },
+            )
+        })
+    };
+    let _ = draw();
+    settle_covers(covers)?;
+    Ok(draw())
+}
+
+#[test]
+fn a_row_shows_the_icon_and_the_cover_behind_it() -> Result<(), Box<dyn std::error::Error>> {
+    let covers = decoding_covers();
+    let tree =
+        celestina_app::controls::testing::laid_out(art_row_window(&covers)?, (1200.0, 1400.0));
+    let row = rect_of(&tree, bottle::program_row_key(0));
+    assert_eq!(row.h, bottle::ROW_HEIGHT);
+    // The thumbnail is the icon's square, not a cover.
+    let icon = rect_of(&tree, celestina_ui::Key::indexed("pirita-bottle-thumb", 0));
+    assert_eq!((icon.w, icon.h), (bottle::ICON_SIDE, bottle::ICON_SIDE));
+    // The cover reaches past the whole row, which clips it.
+    let art = rect_of(&tree, bottle::program_art_key(0));
+    assert!(art.x < row.x && art.y < row.y, "{art:?} {row:?}");
+    assert!(art.x + art.w > row.x + row.w && art.y + art.h > row.y + row.h);
+    assert!(tree
+        .node_by_key(bottle::program_row_key(0))
+        .is_some_and(|n| tree.clips(n)));
+    assert!(tree.node_by_key(bottle::program_art_key(1)).is_none());
+    // The row's backdrop is the row and its bleed, no more; the veil is the row.
+    let bleed = bottle::ART_BLEED;
+    let whole = (
+        row.x - bleed,
+        row.y - bleed,
+        row.w + 2.0 * bleed,
+        row.h + 2.0 * bleed,
+    );
+    assert_eq!((art.x, art.y, art.w, art.h), whole);
+    let veil = rect_of(&tree, celestina_ui::Key::indexed("pirita-bottle-veil", 0));
+    assert_eq!(
+        (veil.x, veil.y, veil.w, veil.h),
+        (row.x, row.y, row.w, row.h)
+    );
+    // The cover's middle is the row's.
+    let picture = rect_of(&tree, bottle::program_art_picture_key(0));
+    assert_eq!(picture.w, art.w);
+    assert!(picture.h > art.h, "{picture:?}");
+    let off = (picture.y + picture.h / 2.0) - (row.y + row.h / 2.0);
+    assert!(off.abs() <= 1.0, "{picture:?} {row:?}");
+    Ok(())
+}
+
+fn renaming_window() -> super::Pirita {
+    let mut window = fit_window(Page::Program(id("p1")), fit_library());
+    window.dirs = None;
+    window
+}
+
+fn name_of(window: &super::Pirita) -> String {
+    window
+        .library
+        .program(&id("p1"))
+        .map(|p| p.program.name.clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn renaming_saves_a_name_and_ignores_an_empty_one() {
+    let mut window = renaming_window();
+    assert_eq!(window.rename_begin().as_deref(), Some("Uno"));
+    for empty in ["", "   "] {
+        assert!(!window.rename_submit(empty));
+        assert!(window.renaming.is_some());
+        assert_eq!(name_of(&window), "Uno");
+    }
+    assert!(window.rename_submit("  Nekopara Works  "));
+    assert!(window.renaming.is_none());
+    assert_eq!(name_of(&window), "Nekopara Works");
+    // Cancelling drops what was typed: nothing is saved without a submit.
+    assert!(window.rename_begin().is_some());
+    window.renaming = None;
+    assert!(!window.rename_submit("Otro"));
+    assert_eq!(name_of(&window), "Nekopara Works");
+}
+
+#[test]
+fn a_click_in_the_name_field_saves_nothing() {
+    use celestina_app::UiEvent;
+    let field = program::rename_field_key();
+    assert!(!super::presses(&UiEvent::Click(field)));
+    assert!(super::presses(&UiEvent::Activate(field)));
+    assert!(super::presses(&UiEvent::Click(program::rename_save_key())));
+}
+
+#[test]
+fn renaming_again_keeps_what_was_typed() {
+    let mut window = renaming_window();
+    assert!(window.rename_begin().is_some());
+    assert_eq!(window.rename_begin(), None);
+    assert!(window.renaming.is_some());
+}
+
+#[test]
+fn f2_renames() {
+    assert!(super::shortcuts()
+        .iter()
+        .any(|s| s.id == super::SHORTCUT_RENAME && s.keysym == 0xffbf && !s.ctrl && !s.alt));
+}
+
+#[test]
+fn the_name_is_a_field_only_while_renaming() {
+    let mut window = renaming_window();
+    let size = (1200.0, 800.0);
+    let tree = fit_tree(&window, size, 32.0);
+    assert!(tree.node_by_key(program::rename_key()).is_some());
+    assert!(tree.node_by_key(program::rename_field_key()).is_none());
+    window.rename_begin();
+    let tree = fit_tree(&window, size, 32.0);
+    for key in [
+        program::rename_field_key(),
+        program::rename_save_key(),
+        program::rename_cancel_key(),
+    ] {
+        assert!(tree.node_by_key(key).is_some(), "{key:?}");
+    }
+    let cover = rect_of(&tree, celestina_ui::Key::named("pirita-program-cover"));
+    assert_eq!((cover.w, cover.h), program::COVER_SIZE);
+}
+
+#[test]
+fn the_program_page_fits_with_a_long_name() {
+    use celestina_app::controls::testing::fit::check_fit;
+    let long = "Un titulo larguisimo ".repeat(5);
+    for renaming in [false, true] {
+        let mut window = fit_page_window(Page::Program(id("p1")));
+        for entry in &mut window.library.entries {
+            for program in &mut entry.file.programs {
+                program.name = long.clone();
+            }
+        }
+        if renaming {
+            window.rename_begin();
+        }
+        let build = |theme: &Theme, size| fit_view(&window, theme, size);
+        assert_eq!(check_fit(&build, min_size()), vec![], "renaming {renaming}");
+    }
+}
+
+#[test]
+fn a_bottle_with_covers_behind_its_rows_fits() -> Result<(), Box<dyn std::error::Error>> {
+    use celestina_app::controls::testing::fit::check_fit;
+    let mut window = fit_page_window(Page::Bottle(BottleSlug::from_name("Juegos")));
+    for entry in &mut window.library.entries {
+        for program in &mut entry.file.programs {
+            program.cover = Some(PathBuf::from("/c/cover.png"));
+        }
+    }
+    window.covers = decoding_covers();
+    let size = (1200.0, 800.0);
+    let _ = fit_view(&window, &Theme::dark(), size);
+    settle_covers(&window.covers)?;
+    let tree = fit_tree(&window, size, 32.0);
+    assert!(tree.node_by_key(bottle::program_art_key(0)).is_some());
+    let build = |theme: &Theme, size| fit_view(&window, theme, size);
+    assert_eq!(check_fit(&build, min_size()), vec![]);
+    Ok(())
 }

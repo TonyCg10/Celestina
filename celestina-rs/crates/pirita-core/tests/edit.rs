@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use pirita_core::{
     apply_bottle_edit, apply_edit, Bottle, BottleEdit, BottleFile, ControllerMode, Edit, Field,
-    Home, Program, ProgramId, RunnerId, Setting, Sync, Table, Version,
+    Home, Program, ProgramId, RunnerId, Setting, Sync, Table, Version, PROGRAM_NAME_MAX,
 };
 
 fn program(id: &str, name: &str, home: Home) -> Program {
@@ -88,4 +88,27 @@ fn removing_leaves_the_others() {
         file.programs[0].settings.env["A"], "2",
         "the program keeps its own"
     );
+}
+
+#[test]
+fn a_program_is_renamed_and_an_empty_name_is_ignored() {
+    let id = ProgramId("a".to_owned());
+    let mut file = bottle_file("Juegos", vec![program("a", "Uno", Home::Loose)]);
+    let name = |file: &BottleFile| file.programs[0].name.clone();
+    assert!(apply_edit(
+        &mut file,
+        &id,
+        Edit::Rename("  Dos  ".to_owned())
+    ));
+    assert_eq!(name(&file), "Dos");
+    for empty in ["", " \t "] {
+        apply_edit(&mut file, &id, Edit::Rename(empty.to_owned()));
+        assert_eq!(name(&file), "Dos");
+    }
+    apply_edit(
+        &mut file,
+        &id,
+        Edit::Rename("x".repeat(PROGRAM_NAME_MAX + 9)),
+    );
+    assert_eq!(name(&file).chars().count(), PROGRAM_NAME_MAX);
 }

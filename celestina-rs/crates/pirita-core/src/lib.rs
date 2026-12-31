@@ -19,7 +19,10 @@ pub use activity::{
     Activity, ActivitySource, Failure, Live, NoActivity, PlayTotals, ScriptFault, ScriptMoment,
 };
 pub use bottle::{Bottle, Dependency, DependencySource};
-pub use edit::{apply_bottle_edit, apply_edit, BottleEdit, Edit, Table, DEFAULT_VIRTUAL_DESKTOP};
+pub use edit::{
+    apply_bottle_edit, apply_edit, program_name, BottleEdit, Edit, Table, DEFAULT_VIRTUAL_DESKTOP,
+    PROGRAM_NAME_MAX,
+};
 pub use ids::{BottleSlug, InvalidSlug, ProgramId};
 pub use program::{CoverOrigin, Home, InvalidHome, Program};
 pub use runner::RunnerId;

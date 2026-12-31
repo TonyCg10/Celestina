@@ -3,12 +3,12 @@
 
 use std::time::Duration;
 
-use celestina_app::ViewCx;
+use celestina_app::{controls::ImageHandle, ViewCx};
 use celestina_paint::{Role, ShapePath, TextStyle, Weight};
 use celestina_ui::{view, DrawPart, DrawShape, Ink, Key, View};
-use taffy::{AlignItems, JustifyContent};
+use taffy::{AlignItems, JustifyContent, LengthPercentageAuto};
 
-use crate::covers::{icon_draw_side, icon_side, Art};
+use crate::covers::{at_most_twice_native, icon_draw_side, icon_side, Art};
 
 /// A text of `size` in `weight` and `role`.
 pub fn text(key: Key, words: &str, size: f32, weight: Weight, role: Role) -> View {
@@ -88,6 +88,51 @@ pub fn centred(mut node: View) -> View {
 pub fn middle(mut node: View) -> View {
     node.style.align_items = AlignItems::CENTER;
     node
+}
+
+/// `art` blurred by `sigma`, reaching `bleed` past every edge of the box
+/// that holds it so the blur has no rim. The holder must be positioned
+/// (`Position::Relative`, the default of a box) since the insets are
+/// measured from it; a clipping holder cuts the overflow.
+pub fn backdrop(key: Key, bleed: f32, sigma: f32, art: View) -> View {
+    let mut node = view::col(key)
+        .absolute(-bleed, -bleed)
+        .blur_now(sigma)
+        .child(art.grow());
+    node.style.inset.right = LengthPercentageAuto::length(-bleed);
+    node.style.inset.bottom = LengthPercentageAuto::length(-bleed);
+    node
+}
+
+/// A program's own icon in a `side` square, never stretched past twice its
+/// size; the gamepad glyph on a plate when it has none.
+pub fn program_icon(
+    key: Key,
+    side: f32,
+    corner: f32,
+    scale: f32,
+    picture: Option<ImageHandle>,
+) -> View {
+    let node = centred(view::col(key).size(side, side).radius(corner));
+    match picture {
+        Some(handle) => {
+            let drawn = at_most_twice_native(side, handle.size, scale);
+            node.child(
+                view::picture(
+                    Key::named("program-icon-picture"),
+                    handle.id,
+                    handle.size,
+                    0.0,
+                )
+                .size(drawn, drawn)
+                .at_once(),
+            )
+        }
+        None => node.fill(Role::Card).glass_plate().child(
+            view::icon(Key::named("program-icon-glyph"), "gamepad-2", side / 2.0)
+                .tint(Role::TextFaint),
+        ),
+    }
 }
 
 /// A cover of `width` × `height` with corners of `corner`: `picture` when the

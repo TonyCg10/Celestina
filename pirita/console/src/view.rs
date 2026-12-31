@@ -309,13 +309,9 @@ fn background_layer(
         )
         .size(w, h),
     };
-    view::col(key)
-        .size(w, h)
+    ui::backdrop(key, BG_BLEED, BG_BLUR, art)
         .fill(Role::Canvas)
-        .absolute(-BG_BLEED, -BG_BLEED)
-        .blur_now(BG_BLUR)
         .opacity_now(opacity)
-        .child(art)
 }
 
 /// What darkens the frozen frame under the console.

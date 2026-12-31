@@ -20,6 +20,7 @@ use pirita_core::{
 };
 use pirita_io::library::ProgramRef;
 use std::path::PathBuf;
+use taffy::LengthPercentageAuto;
 
 use super::{covers::Covers, state::Activity, ui};
 use crate::copy;
@@ -826,6 +827,8 @@ pub fn runner_choice(
 
 /// What the page needs to draw itself.
 pub struct PageData<'a> {
+    /// The name is a field with its save and cancel buttons.
+    pub renaming: bool,
     pub program: ProgramRef<'a>,
     pub activity: &'a Activity,
     pub now: u64,
@@ -948,7 +951,72 @@ pub fn warn_loose_key() -> Key {
 }
 
 /// The cover's size on the page. Token candidate.
-pub const COVER_SIZE: (f32, f32) = (96.0, 144.0);
+pub const COVER_SIZE: (f32, f32) = (160.0, 240.0);
+
+pub const RENAME_FIELD: FieldId = FieldId(0x5049_5206);
+/// The widest the name's field grows. Token candidate.
+const NAME_FIELD_WIDTH: f32 = 360.0;
+
+/// The pencil beside the name.
+pub fn rename_key() -> Key {
+    Key::named("pirita-program-rename")
+}
+
+pub fn rename_field_key() -> Key {
+    Key::named("pirita-program-rename-field")
+}
+
+pub fn rename_save_key() -> Key {
+    Key::named("pirita-program-rename-save")
+}
+
+pub fn rename_cancel_key() -> Key {
+    Key::named("pirita-program-rename-cancel")
+}
+
+/// The program's name with its pencil, or, while renaming, the field with
+/// its save and cancel buttons.
+fn name_line(cx: &ViewCx<'_>, name: &str, renaming: bool) -> View {
+    let mut line = view::row(Key::named("pirita-program-name-line")).gap(cx.theme.spacing.sm);
+    line = if renaming {
+        let mut field = text_field(rename_field_key(), RENAME_FIELD, copy::NAME, None, true, cx)
+            .grow()
+            .min_width(0.0);
+        field.style.max_size.width = LengthPercentageAuto::length(NAME_FIELD_WIDTH);
+        line.child(field)
+            .child(
+                icon_button(rename_save_key(), "check", Label::new(copy::SAVE), true, cx)
+                    .shrink(0.0),
+            )
+            .child(
+                icon_button(rename_cancel_key(), "x", Label::new(copy::CANCEL), true, cx)
+                    .shrink(0.0),
+            )
+    } else {
+        line.child(
+            ui::text(
+                Key::named("pirita-program-name"),
+                name,
+                cx.theme.type_scale.header_collapsed,
+                Weight::Semibold,
+                Role::TextHi,
+            )
+            .elide()
+            .min_width(0.0),
+        )
+        .child(
+            icon_button(
+                rename_key(),
+                "pencil",
+                Label::new(copy::RENAME_PROGRAM),
+                true,
+                cx,
+            )
+            .shrink(0.0),
+        )
+    };
+    ui::middle(line)
+}
 
 pub(super) fn setting_row(cx: &ViewCx<'_>, row_data: &SettingRow, warns: bool) -> View {
     let index = row_data.id.index();
@@ -1140,13 +1208,7 @@ fn header(cx: &ViewCx<'_>, data: &PageData<'_>) -> View {
     let info = view::col(Key::named("pirita-program-info"))
         .grow()
         .gap(cx.theme.spacing.xs)
-        .child(ui::text(
-            Key::named("pirita-program-name"),
-            &program.name,
-            scale.header_collapsed,
-            Weight::Semibold,
-            Role::TextHi,
-        ))
+        .child(name_line(cx, &program.name, data.renaming))
         .child(ui::text(
             Key::named("pirita-program-line"),
             &line,

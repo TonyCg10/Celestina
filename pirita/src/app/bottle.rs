@@ -9,17 +9,18 @@ use std::{
 
 use celestina_app::{
     controls::{
-        button, card, check_capsule_mark, first_section, icon_button, section, tall_row,
+        button, card, check_capsule_mark, first_section, icon_button, row, section, tall_row,
         tool_button, ButtonKind, Label,
     },
     ViewCx,
 };
 use celestina_paint::Role;
 use celestina_tokens::generated::icon;
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, ShadeAxis, View};
 use pirita_core::{BaseSettings, Home, Program, ProgramId, ProgramSettings};
 use pirita_io::library::{Entry, ProgramRef};
 use pirita_io::prefix_tool::Tool;
+use taffy::{Dimension, JustifyContent, LengthPercentageAuto, Position};
 
 use super::{
     covers::Covers,
@@ -29,8 +30,15 @@ use super::{
 };
 use crate::copy;
 
-/// A program's thumbnail in a row. Token candidate.
-pub const THUMB: (f32, f32) = (48.0, 72.0);
+/// A program's row: its icon, its height, and the blurred cover behind it (its
+/// blur, how far it reaches past the row and the size it is decoded at).
+/// Token candidates.
+pub const ICON_SIDE: f32 = 48.0;
+pub const ROW_HEIGHT: f32 = 64.0;
+const ROW_PADDING: f32 = (ROW_HEIGHT - ICON_SIDE) / 2.0;
+const ART_BLUR: f32 = 22.0;
+pub const ART_BLEED: f32 = 32.0;
+const ART_DECODE: (f32, f32) = (48.0, 72.0);
 /// The progress bar's width. Token candidate.
 const BAR_WIDTH: f32 = 160.0;
 const BAR_HEIGHT: f32 = 4.0;
@@ -177,38 +185,125 @@ pub fn installed_titles(entry: &Entry) -> Vec<String> {
         .collect()
 }
 
+/// A program's row: its own icon, and its cover, when it has one, blurred
+/// behind the whole row.
 fn program_row(cx: &ViewCx<'_>, index: usize, program: &ProgramRef<'_>, covers: &Covers) -> View {
-    tall_row(
-        program_row_key(index),
-        vec![
-            ui::cover(
-                Key::indexed("pirita-bottle-thumb", index as u64),
-                THUMB,
-                cx.theme.metrics.radius.md,
-                cx.scale,
-                covers.of(program.program, THUMB, cx.scale),
-            )
-            .shrink(0.0),
-            ui::title_over_detail(
-                "pirita-bottle-prog",
-                index as u64,
-                &program.program.name,
-                &bottle_summary(program.program),
-                cx,
-            ),
-            tool_button(
-                program_play_key(index),
-                "media-play-fill",
-                Label::new(copy::PLAY),
-                true,
-                true,
-                cx,
-            )
-            .shrink(0.0),
-        ],
-        RowState::Control,
-        cx,
+    let key = program_row_key(index);
+    let play = program_play_key(index);
+    let mut children = row_art(cx, key, play, index, program.program, covers);
+    children.extend([
+        ui::program_icon(
+            Key::indexed("pirita-bottle-thumb", index as u64),
+            ICON_SIDE,
+            cx.theme.metrics.radius.md,
+            cx.scale,
+            covers.icon_of(program.program, (ICON_SIDE, ICON_SIDE), cx.scale),
+        )
+        .shrink(0.0),
+        ui::title_over_detail(
+            "pirita-bottle-prog",
+            index as u64,
+            &program.program.name,
+            &bottle_summary(program.program),
+            cx,
+        ),
+        tool_button(
+            play,
+            "media-play-fill",
+            Label::new(copy::PLAY),
+            true,
+            true,
+            cx,
+        )
+        .shrink(0.0),
+    ]);
+    let mut node = row(key, children, RowState::Control, cx)
+        .padding_xy(cx.theme.spacing.sm, ROW_PADDING)
+        .clip();
+    node.style.min_size.height = LengthPercentageAuto::length(ROW_HEIGHT);
+    // The backdrop's and the veils' insets are measured from the row.
+    node.style.position = Position::Relative;
+    node
+}
+
+pub fn program_art_key(index: usize) -> Key {
+    Key::indexed("pirita-bottle-art", index as u64)
+}
+
+pub fn program_art_picture_key(index: usize) -> Key {
+    Key::indexed("pirita-bottle-art-picture", index as u64)
+}
+
+/// `picture` as wide as its holder and as tall as its shape asks, centred on
+/// the holder's middle: the painter alone would show the cover's top.
+fn centred_cover(index: usize, size: (u32, u32), mut picture: View) -> View {
+    picture.style.size.width = Dimension::percent(1.0);
+    picture.style.aspect_ratio = (size.1 > 0).then(|| size.0 as f32 / size.1 as f32);
+    picture.style.flex_shrink = 0.0;
+    let mut holder = view::col(Key::indexed("pirita-bottle-art-holder", index as u64));
+    holder.style.justify_content = JustifyContent::CENTER;
+    holder.style.min_size.height = LengthPercentageAuto::length(0.0);
+    holder.child(picture)
+}
+
+/// What lies behind a row with a cover: the picture blurred, the veil that
+/// keeps the words readable and, while the row is under the pointer or the
+/// focus, a wash, since the picture hides the row's own highlight. Empty
+/// without a cover, and until it is decoded.
+fn row_art(
+    cx: &ViewCx<'_>,
+    row: Key,
+    play: Key,
+    index: usize,
+    program: &Program,
+    covers: &Covers,
+) -> Vec<View> {
+    let Some(picture) = program
+        .cover
+        .as_deref()
+        .and_then(|path| covers.show(&program.id, path, ART_DECODE, cx.scale))
+    else {
+        return Vec::new();
+    };
+    let art = view::picture(
+        program_art_picture_key(index),
+        picture.id,
+        picture.size,
+        0.0,
     )
+    .at_once();
+    let art = centred_cover(index, picture.size, art);
+    let shade = |key: &str, stops: Vec<(f32, Role, f32)>| {
+        let mut node = view::shade(
+            Key::indexed(key, index as u64),
+            ShadeAxis::Right,
+            stops,
+            0.0,
+        )
+        .absolute(0.0, 0.0);
+        node.style.inset.right = LengthPercentageAuto::length(0.0);
+        node.style.inset.bottom = LengthPercentageAuto::length(0.0);
+        node
+    };
+    let mut layers = vec![
+        ui::backdrop(program_art_key(index), ART_BLEED, ART_BLUR, art),
+        shade(
+            "pirita-bottle-veil",
+            vec![
+                (0.0, Role::Canvas, 0.82),
+                (0.55, Role::Canvas, 0.58),
+                (1.0, Role::Canvas, 0.34),
+            ],
+        ),
+    ];
+    let (lit, button) = (cx.lit(row), cx.lit(play));
+    if lit.hovered || lit.focused || button.hovered || button.focused {
+        layers.push(shade(
+            "pirita-bottle-wash",
+            vec![(0.0, Role::TextHi, 0.07), (1.0, Role::TextHi, 0.07)],
+        ));
+    }
+    layers
 }
 
 /// A row of the isolation block: glyph, title over detail, then `end`.
