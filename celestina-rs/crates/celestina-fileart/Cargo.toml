@@ -33,6 +33,8 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 thiserror = "2"
 
 [dev-dependencies]
+# Builds a member packed in a method the thumbnails must not decode.
+zip = { version = "2", default-features = false, features = ["deflate", "bzip2"] }
 # Builds the xz squashfs fixtures.
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz", "encoder"] }
 

@@ -16,7 +16,13 @@ siderita-ops = { path = "../siderita-ops" }
 # and never linked.
 # `aes-crypto` reads the AES members a modern encrypted zip carries; the
 # legacy ZipCrypto cipher needs no feature. Neither is ever written here.
-zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto"] }
+# The rest are the other methods a zip from elsewhere is packed with, read
+# only (author approval 2026-12-31): `zstd` and `bzip2` build their C
+# sources into the binary. No `lzma`: zip 2.4.2 reads that method wrongly.
+# No `xz`: it lets a member claim gigabytes of memory for its dictionary.
+zip = { version = "2", default-features = false, features = ["deflate", "aes-crypto", "bzip2", "deflate64", "zstd"] }
+# Named only for `static`: without it the system's library is linked.
+bzip2-sys = { version = "0.1", features = ["static"] }
 tar = { version = "0.4", default-features = false }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 

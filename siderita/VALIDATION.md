@@ -757,3 +757,13 @@ and is not a Siderita defect.
 - **Pass condition:** programs show their icon and documents their first page or cover, with a type tag on documents in the grid; a file with nothing inside keeps its glyph
 - **Result:** pending
 - **Evidence:** [PIR-18](../docs/evidence/2026-12-29-pir-18.md); never seen on screen
+
+## VAL-SID-ZIP-1 — An encrypted zstd zip extracts with a pasted password
+
+- **Status:** pending
+- **Related implementation:** `SID-ZIP-1`
+- **Requires:** `SID-ZIP-1` landed and deployed, Siderita reopened; an encrypted zip packed with zstd
+- **Procedure:** extract it, paste the password with Ctrl+V and press Enter
+- **Pass condition:** the password appears as dots and the files are extracted
+- **Result:** pending
+- **Evidence:** [SID-ZIP-1](../docs/evidence/2026-12-31-sid-zip-1.md); never seen on screen

@@ -39,7 +39,7 @@ impl PasswordDialog {
         PasswordDialog {
             archive,
             wrong: false,
-            input: SecretInput::new(field_key()),
+            input: SecretInput::pasting(field_key()),
         }
     }
 

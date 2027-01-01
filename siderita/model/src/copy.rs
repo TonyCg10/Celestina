@@ -708,6 +708,9 @@ pub fn archive_error(error: &siderita_archive::ArchiveError) -> String {
         }
         ArchiveError::NotWritable { format } => format!("Siderita no crea archivos {format}"),
         ArchiveError::Malformed { .. } => "está dañado o incompleto".to_owned(),
+        ArchiveError::UnsupportedMethod { .. } => {
+            "usa un método de compresión o cifrado que Siderita no admite".to_owned()
+        }
         ArchiveError::UnsafeMember { name } => format!(
             "contiene una entrada que se escribiría fuera del destino «{name}»; no se ha extraído nada"
         ),

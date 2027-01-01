@@ -726,7 +726,7 @@ fn write_zip(
 /// The zip reader answers "this needs a password" and "that password is wrong"
 /// as two distinct errors; both mean the same thing to a person — we have to
 /// ask — so they become this domain's two password variants and everything else
-/// stays a malformed container.
+/// stays a malformed container, save a method the reader does not have.
 fn encrypted_or_malformed(
     archive: &Path,
     options: &ExtractOptions<'_>,
@@ -744,6 +744,11 @@ fn encrypted_or_malformed(
     }
     if needs_one {
         return ArchiveError::PasswordRequired {
+            path: archive.to_path_buf(),
+        };
+    }
+    if matches!(error, zip::result::ZipError::UnsupportedArchive(_)) {
+        return ArchiveError::UnsupportedMethod {
             path: archive.to_path_buf(),
         };
     }

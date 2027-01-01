@@ -1,0 +1,51 @@
+# SID-ZIP-1 exact change inventory
+
+Base revision	b5ca31dd545909a02fc71a0d2f9ccb17a50e1e5e
+Pathspec	celestina-rs/Cargo.lock
+Pathspec	celestina-rs/crates/celestina-fileart/Cargo.toml
+Pathspec	celestina-rs/crates/celestina-fileart/src/tests/containers.rs
+Pathspec	celestina-rs/crates/celestina-fileart/src/zipped.rs
+Pathspec	celestina-rs/crates/siderita-archive/Cargo.toml
+Pathspec	celestina-rs/crates/siderita-archive/src/error.rs
+Pathspec	celestina-rs/crates/siderita-archive/src/extract.rs
+Pathspec	celestina-rs/crates/siderita-archive/tests/archives.rs
+Pathspec	celestina-rs/crates/siderita-archive/tests/fixtures/bzip2.zip
+Pathspec	celestina-rs/crates/siderita-archive/tests/fixtures/deflate64.zip
+Pathspec	celestina-rs/crates/siderita-archive/tests/fixtures/lzma.zip
+Pathspec	celestina-rs/crates/siderita-archive/tests/fixtures/xz.zip
+Pathspec	celestina-rs/crates/siderita-archive/tests/fixtures/zstd.zip
+Pathspec	docs/evidence/2026-12-31-sid-zip-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-ZIP-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	pirita/Cargo.lock
+Pathspec	siderita/Cargo.lock
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/copy.rs
+Pathspec	siderita/parts/src/dialogs/password.rs
+Pathspec	siderita/parts/src/dialogs/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+69	0	7b5a3072e927a96f2b0b7e38a5c459ca79675d290c6742a551effbe70bfb3c61	celestina-rs/Cargo.lock
+2	0	47c0f9f5e5d3b85d4aabb9f069aaaaa83a2000ecb1568566f3bb168c0a8e4977	celestina-rs/crates/celestina-fileart/Cargo.toml
+14	0	9e61b4bb62f312c19242611778b338ef07649279b5f243b2c7c3da6e717ada4a	celestina-rs/crates/celestina-fileart/src/tests/containers.rs
+10	2	0a5599ff318593e2d152c0b7cb84e29d3d55d1414b8fe21a1a8774601308916b	celestina-rs/crates/celestina-fileart/src/zipped.rs
+7	1	f2bc46a9f4da994d3d9b4611cc5de1a301fe76eb8cb022e0d7b175c3174730f9	celestina-rs/crates/siderita-archive/Cargo.toml
+8	0	40bb4efcea9af9f328465b000dc72e05917eca12c7211c6e3078026091120c0b	celestina-rs/crates/siderita-archive/src/error.rs
+6	1	1ac4e11d944980dab58de56c1a7d0471f8b07bef918ead7f4ee5f809b396c7f4	celestina-rs/crates/siderita-archive/src/extract.rs
+37	0	73414d62d9171807a86f7b6bdd2757e4b1cd4a9e72cf4233a6298fea54cb0a5e	celestina-rs/crates/siderita-archive/tests/archives.rs
+-	-	f8ec5ab3ee68c30d096b3b939a3a22f4051a12802330c894c68eb67e5598c1ef	celestina-rs/crates/siderita-archive/tests/fixtures/bzip2.zip
+-	-	ced6fa4997d5b5e608e7ecfb0e964d8669cb94229eed03dbdcfcea47f16b8e8d	celestina-rs/crates/siderita-archive/tests/fixtures/deflate64.zip
+-	-	0c57ce1fd0c1a7f534b368122d127a18a862b6317b5f4abb972942568103793c	celestina-rs/crates/siderita-archive/tests/fixtures/lzma.zip
+-	-	9fc433bdcd0a63cc655e0c0999df65137eae2fc4e30fb6c057a8e6287f0dc50a	celestina-rs/crates/siderita-archive/tests/fixtures/xz.zip
+-	-	7d41d837ee911f503e4144a06183af0063bfcbbc382a30a0292c323a30338b27	celestina-rs/crates/siderita-archive/tests/fixtures/zstd.zip
+47	0	d4cadf89f4b7bfa8b58a52126ee18a2d00830095a89d9826765497074bf98fca	docs/evidence/2026-12-31-sid-zip-1.md
+51	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-ZIP-1.numstat.tsv
+1	0	f0e0573a5b957d8ca0710079a2d0b09eec7fc59428bec3f90aa28f442398686d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+69	0	6d72db20e404c217cdac7771668c05d5a8fcc3bffe3521afc2410ee8e7030630	pirita/Cargo.lock
+69	0	e811eb3766fecaf90931df4607ee54ed54737656bc1f2fa38aa9d72591cdc842	siderita/Cargo.lock
+10	0	e804e5d3ba866e715a5bd997ecb1d92758e6412c99cd5bd6262f6449b7689964	siderita/VALIDATION.md
+3	0	5cd32e2c23dfb6c2c661513a87cef2a4f95ada69025de1fea787237c18fcb851	siderita/model/src/copy.rs
+1	1	737b6a32fee912e47b10d36c03312f07c2049c39ccf78137f6f08d7c146c90b1	siderita/parts/src/dialogs/password.rs
+8	0	ee4252b3ff32116d035fca4f1e26f32aebbae672839cf82ae4b8e3c9f2ef827c	siderita/parts/src/dialogs/tests.rs

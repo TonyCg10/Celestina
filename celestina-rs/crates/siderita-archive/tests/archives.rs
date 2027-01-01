@@ -1040,3 +1040,40 @@ fn a_single_link_to_itself_is_not_lifted() {
         fs::canonicalize(&extracted.root).expect("root")
     );
 }
+
+/// The bytes inside every `tests/fixtures/*.zip`, all ZipCrypto, password `clave`.
+fn fixture_text() -> String {
+    "one repeated line to compress\n".repeat(40)
+}
+
+fn extract_fixture(name: &str, dir: &TestDir) -> Result<PathBuf, ArchiveError> {
+    let archive = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    let options = ExtractOptions::new(&Utc, "extracted").with_password("clave");
+    extract(&archive, dir.path(), &options, &live(), &mut ignore).map(|done| done.root)
+}
+
+#[test]
+fn an_encrypted_zip_extracts_whatever_common_method_packed_it() {
+    for method in ["zstd", "bzip2", "deflate64"] {
+        let dir = TestDir::new(method);
+        let root = extract_fixture(&format!("{method}.zip"), &dir)
+            .unwrap_or_else(|error| panic!("{method}: {error}"));
+        let text = fs::read_to_string(root.join("data.txt")).expect("member written");
+        assert_eq!(text, fixture_text(), "{method}");
+    }
+}
+
+#[test]
+fn a_method_the_reader_lacks_is_not_reported_as_damage() {
+    for method in ["lzma", "xz"] {
+        let dir = TestDir::new(method);
+        let error = extract_fixture(&format!("{method}.zip"), &dir).expect_err("not read");
+        assert!(
+            matches!(error, ArchiveError::UnsupportedMethod { .. }),
+            "{method}: {error:?}"
+        );
+        assert_eq!(fs::read_dir(dir.path()).expect("listed").count(), 0);
+    }
+}

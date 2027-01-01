@@ -20,6 +20,9 @@ pub enum ArchiveError {
     NotWritable { format: &'static str },
     /// The container is damaged or truncated.
     Malformed { path: PathBuf, reason: String },
+    /// A sound container with a member packed or encrypted in a way this
+    /// domain cannot read.
+    UnsupportedMethod { path: PathBuf },
     /// A member's stored name escapes the extraction root: an absolute path,
     /// `..`, a link whose target resolves outside (directly or through other
     /// links), a hard link to a file outside, or a member that would be written
@@ -90,6 +93,11 @@ impl fmt::Display for ArchiveError {
             Self::Malformed { path, reason } => write!(
                 formatter,
                 "'{}' is damaged or truncated: {reason}",
+                path.display()
+            ),
+            Self::UnsupportedMethod { path } => write!(
+                formatter,
+                "'{}' uses a compression or encryption method Siderita cannot read",
                 path.display()
             ),
             Self::UnsafeMember { name } => write!(

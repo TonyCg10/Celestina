@@ -55,6 +55,20 @@ fn documents_show_their_thumbnail() -> Test {
     Ok(())
 }
 
+/// Another crate of the same binary may enable more decoders in `zip`; a
+/// thumbnail, made just by opening a folder, never runs them.
+#[test]
+fn a_member_packed_any_other_way_is_not_decoded() -> Test {
+    let scratch = Scratch::new()?;
+    let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+    let options = SimpleFileOptions::default().compression_method(CompressionMethod::Bzip2);
+    zip.start_file("Thumbnails/thumbnail.png", options)?;
+    zip.write_all(&png(32, 32, RED)?)?;
+    let odt = scratch.write("a.odt", &zip.finish()?.into_inner())?;
+    assert_eq!(scratch.centre(&odt)?, None);
+    Ok(())
+}
+
 #[test]
 fn an_epub_shows_the_cover_its_package_names() -> Test {
     let scratch = Scratch::new()?;

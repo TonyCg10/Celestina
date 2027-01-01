@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use celestina_core::atomic_file;
 use resvg::usvg::roxmltree;
-use zip::ZipArchive;
+use zip::{CompressionMethod, ZipArchive};
 
 use crate::{picture, Art, ArtError, MAX_PICTURE_BYTES};
 
@@ -83,10 +83,18 @@ pub(crate) fn art(path: &Path, side: u32, container: Container) -> Result<Option
     Ok(names.iter().find_map(|name| shown(&mut zip, name, side)))
 }
 
-/// A member's bytes; `None` when missing, encrypted, damaged or over `cap`.
+/// A member's bytes; `None` when missing, encrypted, damaged, over `cap` or
+/// neither stored nor deflated: a crate built beside this one may give `zip`
+/// more decoders, and opening a folder must not reach them.
 fn member(archive: &mut Archive, name: &str, cap: u64) -> Option<Vec<u8>> {
     archive.left.set(MAX_MEMBER_READ);
     let entry = archive.zip.by_name(name).ok()?;
+    if !matches!(
+        entry.compression(),
+        CompressionMethod::Stored | CompressionMethod::Deflated
+    ) {
+        return None;
+    }
     let mut bytes = Vec::new();
     entry.take(cap + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= cap).then_some(bytes)

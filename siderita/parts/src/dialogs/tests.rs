@@ -158,6 +158,14 @@ fn compress_switches_zip_and_targz() {
 }
 
 #[test]
+fn a_password_can_be_pasted() {
+    let mut dialog = PasswordDialog::new(PathBuf::from("/d/x.zip"));
+    assert!(dialog.input_mut().takes_paste());
+    dialog.wrong();
+    assert!(dialog.input_mut().takes_paste());
+}
+
+#[test]
 fn wrong_password_keeps_the_dialog() {
     let mut dialog = PasswordDialog::new(PathBuf::from("/d/x.zip"));
     assert!(!dialog.can_extract());
