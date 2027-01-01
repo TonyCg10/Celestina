@@ -760,10 +760,10 @@ and is not a Siderita defect.
 
 ## VAL-SID-ZIP-1 — An encrypted zstd zip extracts with a pasted password
 
-- **Status:** pending
+- **Status:** passed
 - **Related implementation:** `SID-ZIP-1`
 - **Requires:** `SID-ZIP-1` landed and deployed, Siderita reopened; an encrypted zip packed with zstd
 - **Procedure:** extract it, paste the password with Ctrl+V and press Enter
 - **Pass condition:** the password appears as dots and the files are extracted
-- **Result:** pending
-- **Evidence:** [SID-ZIP-1](../docs/evidence/2026-12-31-sid-zip-1.md); never seen on screen
+- **Result:** run by the author on 2026-12-31: the reported archive extracts, its password pasted with Ctrl+V
+- **Evidence:** [SID-ZIP-1](../docs/evidence/2026-12-31-sid-zip-1.md); seen by the author
