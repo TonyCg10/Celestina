@@ -1096,3 +1096,12 @@ None yet.
 - **Pass condition:** the vault menu opens each time.
 - **Result:** not run
 - **Evidence:** [BER-21](../docs/evidence/2026-12-28-ber-21.md)
+
+## VAL-BER-26-1 — A sign-in that offers an account no longer closes Berilo
+- **Status:** pending
+- **Related implementation:** BER-26
+- **Requires:** BER-26 landed and Berilo restarted
+- **Procedure:** repeat the sign-in that closed the browser; then use a "Sign in with Google" button on another site.
+- **Pass condition:** Berilo stays open, and the button still signs in through its window or redirect.
+- **Result:** not run
+- **Evidence:** [BER-26](../docs/evidence/2026-12-31-ber-26.md)

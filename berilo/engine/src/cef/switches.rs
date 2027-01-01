@@ -22,7 +22,9 @@ pub const PRODUCTION: &[(&str, Option<&str>)] = &[
     // The second half of the list is what `idle_makes_no_network_request`
     // caught on CEF 158 (2026-12-20): network time, Google's AI Mode
     // eligibility and the translate ranker model, all fetched on an idle
-    // `about:blank`.
+    // `about:blank`. `FedCm` and digital credentials are off because their
+    // dialogs need a Chrome window: asked for by a page, they ended the
+    // browser process.
     (
         "disable-features",
         Some(
@@ -30,7 +32,8 @@ pub const PRODUCTION: &[(&str, Option<&str>)] = &[
              SegmentationPlatform,HistoryEmbeddings,Prerender2,PushMessaging,\
              NetworkTimeServiceQuerying,PreconnectToSearch,LoadingPredictorPrefetch,\
              LoadingPredictorUseOptimizationGuide,AimEnabled,AimServerEligibilityEnabled,\
-             AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement",
+             AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement,\
+             FedCm,WebIdentityDigitalCredentials,WebIdentityDigitalCredentialsCreation",
         ),
     ),
 ];

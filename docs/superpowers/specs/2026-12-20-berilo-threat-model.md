@@ -325,6 +325,9 @@ request: a camera already on stays on until its page lets it go; a notification 
   subresource is cancelled.
 - WebAuthn: the page script makes `navigator.credentials.create` and `get` with `publicKey` reject with
   `NotAllowedError`, and the two availability probes answer false. A bypass only makes the request hang.
+- FedCM and digital credentials (`navigator.credentials` with `identity` or `digital`): their features are
+  off, so no identity provider or wallet is asked. Their dialogs need a Chrome window and ended the
+  browser process (BER-26).
 
 ### 5.6 Downloads and external protocols
 

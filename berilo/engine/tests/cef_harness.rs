@@ -27,6 +27,8 @@ use berilo_engine::{
     PermissionKind, Request, RequestId, ResourceVerdict, ViewId, ViewSize,
 };
 
+#[path = "cef_harness_cases/fedcm.rs"]
+mod fedcm;
 #[path = "cef_harness_cases/fields.rs"]
 mod fields;
 #[path = "cef_harness_cases/icons.rs"]
@@ -2601,6 +2603,11 @@ fn main() -> ExitCode {
             singleton_relaunch_opens_nothing,
         ),
         ("webauthn_fails_fast", webauthn_fails_fast),
+        ("fedcm_asks_no_provider", fedcm::fedcm_asks_no_provider),
+        (
+            "digital_credentials_open_no_dialog",
+            fedcm::digital_credentials_open_no_dialog,
+        ),
         ("unanswered_permission_blocks", unanswered_permission_blocks),
         (
             "geolocation_denied_without_prompt",

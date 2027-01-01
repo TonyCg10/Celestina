@@ -1,0 +1,25 @@
+# BER-26 exact change inventory
+
+Base revision	ab02cb19ebefa27f4ce2906ba90a78d4e43376c1
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/engine/src/cef/switches.rs
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/fedcm.rs
+Pathspec	docs/evidence/2026-12-31-ber-26.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-26.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+9	0	2a87994730b3b935ed8e03e883b0bb401548bc88a9f0974ef440514ad17a25e3	berilo/VALIDATION.md
+5	2	40c2adde051d3dd5a11ba9f12ec9dbaf633114823c8e3fdaa1944a67be0fdd6a	berilo/engine/src/cef/switches.rs
+7	0	00a218fb91a4f994257310eea5879f19d424da8cd5a14c60f0cca4986ad92f0d	berilo/engine/tests/cef_harness.rs
+97	0	9c66c462792875dcc17f1bda30aff9954c0de6a5d820e51ecb3946e6a2c4ce47	berilo/engine/tests/cef_harness_cases/fedcm.rs
+43	0	1158cbaee0507541fa48938faa1ec5824066dacf9b46b519f708f9c4d545492f	docs/evidence/2026-12-31-ber-26.md
+25	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-26.numstat.tsv
+1	0	b54524e5490761854f55da525f29f6deb7996db5a741635042f85f8c4b57afc5	docs/plans/active/2026-11-25-cel-tracks-docs.md
+3	0	3dd3c76d15329963f12fef1a2dc240df8ad31d56b0fc2b621dbd38e5a8cdb15b	docs/standards/traps.md
+3	0	af2e2c4073a653c60154b7bc6a2cd315c9ca54e4611bbaf49e712b55a9d9394b	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

@@ -159,3 +159,6 @@ Keeping it small:
   a property a page script made non-configurable there ends the renderer
   (V8 `FromJust`). Lock a global only in a document that is not
   `about:blank`.
+- A Chromium prompt that draws in Chrome's own window (FedCM's account chooser,
+  digital credentials) ends the browser process in a windowless view. Turn
+  its feature off, or prove it in the harness, before a page can reach it.
