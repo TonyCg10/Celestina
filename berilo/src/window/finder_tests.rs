@@ -265,6 +265,11 @@ fn escape_and_outside_close() {
     assert!(!open(&b));
     assert!(b.browser.engine.inputs.is_empty());
 
+    // The pointer beside the card lights nothing up: it is no button.
+    ctrl_k(&mut b);
+    assert_eq!(b.main.lift_under(k_scrim(), beside), (None, None));
+    event(&mut b, UiEvent::Escape);
+
     // Inside the card nothing closes; on the sidebar it does.
     ctrl_k(&mut b);
     let head = middle_of(&b, Key::named("finder-lead"));

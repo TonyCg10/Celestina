@@ -25,8 +25,8 @@ use celestina_app::{
     View, WindowId,
 };
 use celestina_app_contract::{Asks, Effects};
-use celestina_paint::Theme;
-use celestina_ui::Tree;
+use celestina_paint::{Role, Theme};
+use celestina_ui::{Interaction, Key, Tree};
 use celestina_wayland::{egl::GlHandle, Placement, PopupId, PopupShell};
 use zeroize::Zeroizing;
 
@@ -204,6 +204,21 @@ impl Win {
         let view = self.frame(browser);
         self.tree = laid_out(view.clone(), SIZE);
         self.view = Some(view);
+    }
+
+    /// What `key`'s box is filled and washed with, the pointer resting on it.
+    pub(super) fn lift_under(
+        &mut self,
+        key: Key,
+        (x, y): (f32, f32),
+    ) -> (Option<Role>, Option<Role>) {
+        let motion = celestina_wayland::InputEvent::PointerMotion { x, y };
+        Interaction::new().pointer(&mut self.tree, &motion, Instant::now());
+        assert!(self.tree.keys_at(x, y, Instant::now()).contains(&key));
+        let Some(node) = self.tree.node_by_key(key) else {
+            unreachable!("{key:?} is not drawn");
+        };
+        self.tree.box_roles(node)
     }
 
     pub(super) fn field(&self, id: celestina_ui::FieldId) -> &str {

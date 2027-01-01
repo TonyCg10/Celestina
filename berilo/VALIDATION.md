@@ -994,6 +994,16 @@ landing and its deploy, then the new pinentry, which the deploy does not put in
 - **Result:** not run
 - **Evidence:** none yet
 
+## VAL-BER-25-1 — Nothing lights up under the pointer
+
+- **Status:** pending
+- **Related implementation:** BER-25
+- **Requires:** BER-25 landed and Berilo restarted
+- **Procedure:** press Ctrl+K and move the pointer all around the card; open a link in a glance (Alt and click) and do the same beside it.
+- **Pass condition:** the page behind keeps its darkness wherever the pointer is, and a click there still closes the card.
+- **Result:** not run
+- **Evidence:** none yet
+
 ## VAL-BER-24-1 — Every page of the vault menu scrolls
 
 - **Status:** pending

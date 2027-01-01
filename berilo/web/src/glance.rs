@@ -383,7 +383,7 @@ fn margin(key: &'static str) -> View {
 /// veil), its buttons and the domain pill. The page under it is sunk by
 /// [`crate::behind`], not here.
 pub fn view(head: Option<&Head>, page: Vec<View>, cx: &ViewCx<'_>) -> View {
-    let scrim = layer(view::row(k_scrim())).at_once().interactive();
+    let scrim = crate::kit::scrim(k_scrim());
     let area = view::raw_area(k_area())
         .grow()
         .radius(RADIUS)

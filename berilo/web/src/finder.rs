@@ -7,7 +7,7 @@ use celestina_paint::{Role, Weight};
 use celestina_ui::{view, Key, View};
 
 use crate::{
-    kit::{centred, display_host, floating_card, glyph, line},
+    kit::{centred, display_host, floating_card, glyph, line, scrim},
     layer, stack,
     suggestions::{k_suggestion, Suggestion},
 };
@@ -76,7 +76,7 @@ pub fn view(
     column.style.padding.top = taffy::LengthPercentage::length(top);
     stack(Key::named("finder-over"))
         .grow()
-        .child(layer(view::row(k_scrim())).at_once().interactive())
+        .child(scrim(k_scrim()))
         .child(layer(column))
 }
 

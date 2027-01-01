@@ -10,7 +10,7 @@ use celestina_app::{
 };
 use celestina_app_pieces::{self as pieces, Actions};
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, View};
+use celestina_ui::{view, Plate, View};
 
 use super::{
     centred, floating_card, glyph,
@@ -605,7 +605,8 @@ fn interstitial(
         .radius(cx.theme.metrics.radius.plate)
         .size(page.w, page.h)
         .absolute(page.x, page.y)
-        .interactive();
+        .interactive()
+        .plate(Plate::Field);
     root.style.align_items = taffy::AlignItems::CENTER;
     root.style.justify_content = taffy::JustifyContent::CENTER;
     root.child(column)

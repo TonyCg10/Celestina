@@ -2,7 +2,7 @@
 
 use celestina_app::ViewCx;
 use celestina_paint::{Role, TextStyle, Weight};
-use celestina_ui::{view, ButtonMask, Key, PointerSpec, View};
+use celestina_ui::{view, ButtonMask, Key, Plate, PointerSpec, View};
 
 /// A trailing button of the address bar (D13).
 pub const BUTTON: f32 = 28.0;
@@ -29,6 +29,16 @@ pub fn spread(node: View) -> View {
     node.style.size.width = taffy::Dimension::percent(1.0);
     node.style.size.height = taffy::Dimension::percent(1.0);
     node
+}
+
+/// What takes the presses around a card over the page: a click on it closes
+/// the card. A field's plate, since a button's would light the whole page up
+/// under the pointer.
+pub fn scrim(key: Key) -> View {
+    crate::layer(view::row(key))
+        .at_once()
+        .interactive()
+        .plate(Plate::Field)
 }
 
 /// A flex box whose children sit on its middle line.

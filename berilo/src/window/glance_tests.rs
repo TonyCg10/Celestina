@@ -5,11 +5,17 @@ use std::time::Instant;
 use berilo_core::{Profile, ProfileId, Space, SpaceId, Tab, TabId};
 use berilo_engine::{EngineEvent, InputEvent};
 use celestina_app::{App, AreaInput, Key, Modifiers, PointerPhase};
+use celestina_paint::Role;
 use celestina_ui::Interaction;
 use celestina_wayland::InputEvent as Window;
 
 use super::{bench::*, page_key};
-use crate::web::glance::{card_rect, k_area, k_close, k_promote, k_scrim};
+use crate::{
+    guard::{Sheet, SheetId, SheetKind},
+    prompts::{PromptId, PromptKind},
+    ui::safety::k_sheet,
+    web::glance::{card_rect, k_area, k_close, k_promote, k_scrim},
+};
 
 const ALT: Modifiers = Modifiers {
     ctrl: false,
@@ -121,7 +127,10 @@ fn alt_click_opens_the_glance_and_its_buttons_answer_the_pointer() {
 
     alt_click_on_a_selection(&mut b);
     let page = rect(&b, page_key());
-    click(&mut b, (page.x + 10.0, page.y + page.h / 2.0));
+    let beside = (page.x + 10.0, page.y + page.h / 2.0);
+    let lit = b.main.lift_under(k_scrim(), beside);
+    assert_eq!(lit, (None, None), "the scrim is no button");
+    click(&mut b, beside);
     assert!(b.browser.tabs.glance().is_none(), "{:?}", k_scrim());
 
     alt_click_on_a_selection(&mut b);
@@ -148,4 +157,23 @@ fn over_the_home_page_the_card_and_its_buttons_are_there_too() {
     assert!(card.w > 0.0 && card.h > 0.0, "{card:?}");
     press(&mut b, k_close());
     assert!(b.browser.tabs.glance().is_none());
+}
+
+/// A warning over the whole page is no button: it stays as it is under the
+/// pointer.
+#[test]
+fn a_page_warning_does_not_light_up() {
+    let mut b = Bench::new();
+    let url = "https://x.test/".into();
+    b.browser.ui.set_sheet(Some(Sheet {
+        id: SheetId::Prompt(PromptId(1)),
+        site: "x.test".into(),
+        kind: SheetKind::Prompt(PromptKind::PhishingBlocked { url }),
+        armed: true,
+    }));
+    b.main.draw(&b.browser);
+    let page = rect(&b, k_sheet());
+    let corner = (page.x + 10.0, page.y + page.h - 10.0);
+    let lit = b.main.lift_under(k_sheet(), corner);
+    assert_eq!(lit, (Some(Role::Canvas), None));
 }
