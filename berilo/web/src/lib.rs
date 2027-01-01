@@ -1,7 +1,7 @@
 //! What a page expects and Berilo draws or decides: full screen, the hovered
 //! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page, the page sunk
 //! behind what floats over it (and the stack that lays one over the other), the glance
-//! card and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
+//! card, the video keys' capsule and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
 //! their view helpers. State and views, without a window.
 
 #![forbid(unsafe_code)]
@@ -15,6 +15,7 @@ pub mod finder;
 pub mod focus_list;
 pub mod frame;
 pub mod fullscreen;
+pub mod gallery;
 pub mod glance;
 pub mod hover;
 pub mod kit;
@@ -27,6 +28,7 @@ pub mod tab_preview;
 pub mod vault_menu;
 pub mod vault_page;
 pub mod veil;
+pub mod video;
 
 /// The web address that stands behind `url`: itself, or the origin a `blob:`
 /// address was made by. `None` for any other scheme.
@@ -77,6 +79,8 @@ pub fn layer(mut node: celestina_ui::View) -> celestina_ui::View {
 #[derive(Default)]
 pub struct Web {
     pub fullscreen: fullscreen::Fullscreen,
+    pub video: video::Osd,
+    pub gallery: gallery::Gallery,
     pub hover: hover::Hover,
     pub loading: loading::Loading,
     pub drag: drag::Drag,

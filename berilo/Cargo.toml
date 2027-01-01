@@ -28,7 +28,9 @@ members = [
     "web",
     "ui",
     "vault-harness",
+    "engine-harness",
     "zoom",
+    "gallery",
 ]
 resolver = "2"
 
@@ -68,6 +70,7 @@ name = "berilo"
 path = "src/main.rs"
 
 [dependencies]
+berilo-gallery = { path = "gallery" }
 # The shared command line words (`celestina_app::args`): `--exit-after`,
 # `--metrics`.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }

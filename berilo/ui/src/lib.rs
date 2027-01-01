@@ -177,6 +177,8 @@ pub fn k_dialog_profile() -> Key {
 /// touch the engine, the clock or the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    /// A press on the gallery card that the window acts on.
+    Gallery(crate::web::gallery::Click),
     /// Show this tab, or an empty page.
     Show(Option<TabId>),
     /// Close the tab for good, then show `next`.
@@ -450,6 +452,7 @@ impl Ui {
 
     fn over_undimmed(&self) -> bool {
         self.settings.packages.install.is_some()
+            || self.web.gallery.open.is_some()
             || self.sheet().is_some()
             || self.panel().is_some()
             || self.dialog.is_some()
@@ -906,6 +909,9 @@ impl Ui {
         if !std::mem::take(&mut self.link).is_empty() {
             return true;
         }
+        if self.web.gallery.close() {
+            return true;
+        }
         if self.import.take().is_some() {
             return true;
         }
@@ -928,6 +934,10 @@ impl Ui {
     pub fn click(&mut self, key: Key, profile: &mut Profile) -> Vec<Effect> {
         if let Some(effects) = self.link_click(key) {
             return effects;
+        }
+        let (took, click) = self.web.gallery.click(key);
+        if took {
+            return click.map(Effect::Gallery).into_iter().collect();
         }
         if let Some(effects) = self.import_click(key) {
             return effects;
@@ -1291,6 +1301,7 @@ impl Ui {
             },
             // The list's rows report the wheel as pointer events; what else
             // lies over the list (close, "new tab") reports a scroll.
+            UiEvent::Scroll(key, _, dy) if self.web.gallery.wheel(*key, *dy) => Vec::new(),
             UiEvent::Scroll(key, dx, dy)
                 if dx.abs() <= dy.abs() && self.over_list(*key, profile) =>
             {

@@ -11,8 +11,8 @@ use std::{
 use berilo_core::site;
 use berilo_engine::{
     bridge::{
-        BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState, ZoomFind,
-        ZoomKind, MAX_CREDENTIAL,
+        BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, VideoMessage, ViewerAct,
+        ViewerSource, ViewerState, ZoomFind, ZoomKind, MAX_CREDENTIAL,
     },
     ViewId,
 };
@@ -22,6 +22,11 @@ use url::Url;
 pub const COPY_INPUT: Duration = Duration::from_secs(1);
 /// A focused field counts only this soon after real input (7.5).
 pub const FIELD_INPUT: Duration = Duration::from_secs(1);
+/// A press on the viewer's buttons counts only this soon after real input
+/// (6.5).
+pub const ACT_INPUT: Duration = Duration::from_secs(1);
+/// A video key's capsule counts only this soon after real input (6.1).
+pub const VIDEO_INPUT: Duration = Duration::from_secs(1);
 /// A new account counts only this soon after real input (6.1).
 pub const SIGNUP_INPUT: Duration = Duration::from_secs(2);
 /// A frame reports one new account in this time.
@@ -114,6 +119,26 @@ pub enum Outcome {
     Viewer {
         state: ViewerState,
         frame: FrameRef,
+    },
+    ViewerSource {
+        source: ViewerSource,
+        frame: FrameRef,
+    },
+    /// A button of the viewer, just after real input.
+    ViewerAct {
+        act: ViewerAct,
+        frame: FrameRef,
+    },
+    /// The video keys ask the person's keys, or did something after real
+    /// input.
+    Video {
+        message: VideoMessage,
+        frame: FrameRef,
+    },
+    /// The top document lists its images.
+    GalleryList {
+        frame: FrameRef,
+        list: String,
     },
     /// The image zoom looks for a sharper picture, after real motion.
     ZoomFind {
@@ -377,6 +402,30 @@ impl Bridge {
             }
             BridgeMessage::FieldGone => Outcome::FieldGone { frame },
             BridgeMessage::Viewer(state) => Outcome::Viewer { state, frame },
+            BridgeMessage::ViewerSource(source) => Outcome::ViewerSource { source, frame },
+            BridgeMessage::ViewerAct(act) => {
+                let pressed = state
+                    .input_at
+                    .is_some_and(|at| now.saturating_duration_since(at) <= ACT_INPUT);
+                if pressed {
+                    // One act per input, as a page's copy: it spends it.
+                    state.input_at = None;
+                    Outcome::ViewerAct { act, frame }
+                } else {
+                    Outcome::Nothing
+                }
+            }
+            BridgeMessage::GalleryList(list) if frame.main => Outcome::GalleryList { frame, list },
+            BridgeMessage::GalleryList(_) => Outcome::Nothing,
+            BridgeMessage::Video(message) => {
+                let pressed = state
+                    .input_at
+                    .is_some_and(|at| now.saturating_duration_since(at) <= VIDEO_INPUT);
+                if matches!(message, VideoMessage::Cue { .. }) && !pressed {
+                    return Outcome::Nothing;
+                }
+                Outcome::Video { message, frame }
+            }
             BridgeMessage::ZoomFind(search) => {
                 let since = |at: Instant| now.saturating_duration_since(at);
                 let moved = state.motion.is_some_and(|at| since(at) <= SEARCH_MOTION);
@@ -466,6 +515,34 @@ pub fn config(css: &str, procedural: &[String], notify: Option<bool>) -> String 
 /// The answer to `notify-ask`.
 pub fn notify_answer(granted: bool) -> String {
     serde_json::json!(if granted { "granted" } else { "denied" }).to_string()
+}
+
+/// `video-settings`: whether the video keys are on, each action's key (empty
+/// for none, in the order back, forward, slower, faster, normal) and the
+/// seconds of a skip.
+pub fn video_settings(on: bool, keys: [Option<char>; 5], back: u8, forward: u8) -> String {
+    let [k_back, k_forward, slower, faster, normal] =
+        keys.map(|k| k.map(String::from).unwrap_or_default());
+    serde_json::json!({
+        "on": on, "back": k_back, "forward": k_forward, "slower": slower, "faster": faster,
+        "normal": normal, "back_seconds": back, "forward_seconds": forward,
+    })
+    .to_string()
+}
+
+/// `viewer-words`: the product words the viewer shows, by name.
+pub fn viewer_words(words: &[(&str, &str)]) -> String {
+    let words: serde_json::Map<String, serde_json::Value> = words
+        .iter()
+        .map(|(name, word)| ((*name).to_owned(), (*word).into()))
+        .collect();
+    serde_json::Value::Object(words).to_string()
+}
+
+/// `viewer-do` (`pin`, `close`) and `viewer-done` (what came of a copy or a
+/// save): one word of a closed set.
+pub fn viewer_word(word: &'static str) -> String {
+    serde_json::json!(word).to_string()
 }
 
 /// `zoom-settings`: whether the image zoom looks for originals, and whether
@@ -850,6 +927,22 @@ mod tests {
         assert!(
             !shown.contains("ana") && !shown.contains("clave"),
             "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_viewer_button_spends_its_input() {
+        let mut b = Bridge::default();
+        let now = Instant::now();
+        let act = || BridgeMessage::ViewerAct(ViewerAct::Copy);
+        b.input(V, now);
+        assert!(matches!(
+            b.message(V, frame("https://a.example/", true), act(), now),
+            Outcome::ViewerAct { .. }
+        ));
+        assert_eq!(
+            b.message(V, frame("https://a.example/", true), act(), now),
+            Outcome::Nothing
         );
     }
 

@@ -49,6 +49,8 @@
 - BER-29: the image viewer opens at no more than a picture's own size and then looks for a sharper
   original (page names, linked page, Image Max URL in a view with no network), with two switches and a
   memory per site (threat model 6.5). Not seen on screen, not run against a real site.
+- Video keys (speed, skip), pin/copy/save and video and GIF in the image zoom, and a page's
+  images downloaded together (BER-30; `berilo-gallery`, threat model 6.6). Not seen on screen.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

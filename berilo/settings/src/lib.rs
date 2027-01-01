@@ -5,6 +5,7 @@ pub mod file;
 pub mod registry;
 pub mod shortcuts;
 pub mod text;
+pub mod video;
 
 #[cfg(test)]
 mod tests;
@@ -19,6 +20,7 @@ pub use registry::{
 };
 pub use shortcuts::{Combo, Refused, ShortcutId};
 pub use text::TextRule;
+pub use video::VideoKey;
 
 use berilo_core::omnibox::{DEFAULT_ENGINE, ENGINES};
 
@@ -207,6 +209,12 @@ settings! {
     /// For that, it may read the page an image links to, which its site sees
     /// as a visit. Without effect while `image_zoom_originals` is off.
     image_zoom_linked_page: bool = true,
+    /// Single keys on a page's video: skip and speed.
+    video_keys: bool = true,
+    /// Each [`VideoKey`]'s character, in its order; `None` has none.
+    video_binds: [Option<char>; 5] = VideoKey::ALL.map(|k| Some(k.factory())),
+    video_back_seconds: SkipSeconds = SkipSeconds::default(),
+    video_forward_seconds: SkipSeconds = SkipSeconds::default(),
     /// Hosts no package runs on, beside the vault's own.
     package_blocked: Vec<String> = Vec::new(),
 }
@@ -246,6 +254,26 @@ impl Settings {
         } else {
             self.shortcuts.insert(id, combo);
         }
+        Ok(())
+    }
+
+    /// The character of a video key, or none.
+    pub fn video_key(&self, key: VideoKey) -> Option<char> {
+        self.video_binds[key as usize]
+    }
+
+    /// Gives a video key a character, or none; one character does one thing.
+    pub fn set_video_key(&mut self, key: VideoKey, to: Option<char>) -> Result<(), Refused> {
+        if let Some(c) = to {
+            if !VideoKey::usable(c) {
+                return Err(Refused::Unusable);
+            }
+            let holds = |o: &VideoKey| *o != key && self.video_key(*o) == Some(c);
+            if let Some(other) = VideoKey::ALL.into_iter().find(holds) {
+                return Err(Refused::TakenVideo(other));
+            }
+        }
+        self.video_binds[key as usize] = to;
         Ok(())
     }
 

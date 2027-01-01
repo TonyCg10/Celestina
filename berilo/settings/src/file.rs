@@ -151,6 +151,7 @@ fn order_words<C: Choice>(order: &[C]) -> Toml {
     )
 }
 const SHORTCUTS_KEY: &str = "shortcuts";
+const VIDEO_BINDS: &str = "video_binds";
 const ZOOM_PERCENT: &str = "image_zoom_percent";
 /// The three fixed sizes that came before [`ZOOM_PERCENT`].
 const OLD_ZOOM_SIZE: &str = "image_zoom_size";
@@ -193,7 +194,8 @@ fn choice_words(id: &str) -> Option<Vec<&'static str>> {
         many_downloads: ManyDownloads, dangerous_files: DangerousFiles, history: History,
         on_exit: OnExit, vault_lock: VaultLock, vault_confirm: VaultConfirm,
         vault_match: VaultMatch, vault_clipboard: VaultClipboard, vault_sync: VaultSync,
-        vault_server: VaultServer,
+        vault_server: VaultServer, video_back_seconds: SkipSeconds,
+        video_forward_seconds: SkipSeconds,
     )
 }
 
@@ -299,6 +301,9 @@ pub fn parse(text: &str) -> Loaded {
         let shortcuts = raw.as_table();
         keep(SHORTCUTS_KEY, read_shortcuts(settings, shortcuts));
     }
+    if let Some(raw) = table.get(VIDEO_BINDS) {
+        keep(VIDEO_BINDS, read_video_binds(settings, raw.as_table()));
+    }
     for (key, raw) in &table {
         let base = key.strip_suffix("_text").unwrap_or(key);
         let row = setting(key).filter(|s| s.set.is_some());
@@ -320,6 +325,7 @@ pub fn parse(text: &str) -> Loaded {
             || [
                 ENGINES_KEY,
                 SHORTCUTS_KEY,
+                VIDEO_BINDS,
                 OLD_DOWNLOADS,
                 OLD_ZOOM_SIZE,
                 ZOOM_PERCENT,
@@ -368,6 +374,43 @@ fn read_shortcuts(settings: &mut Settings, table: Option<&Table>) -> bool {
         .map(|(id, _)| *id)
     {
         settings.shortcuts.remove(&id);
+        good = false;
+    }
+    good
+}
+
+/// As [`read_shortcuts`], for the video keys: read together, then a character
+/// two of them hold sends the changed one back to its factory key.
+fn read_video_binds(settings: &mut Settings, table: Option<&Table>) -> bool {
+    let Some(table) = table else { return false };
+    let mut good = true;
+    for (id, raw) in table {
+        let key = VideoKey::ALL.into_iter().find(|k| k.id() == id);
+        let to = raw.as_str().and_then(|word| {
+            if word == NO_KEYS {
+                return Some(None);
+            }
+            let mut chars = word.chars();
+            let c = chars.next().filter(|c| VideoKey::usable(*c))?;
+            chars.next().is_none().then_some(Some(c))
+        });
+        match (key, to) {
+            (Some(key), Some(to)) => settings.video_binds[key as usize] = to,
+            _ => good = false,
+        }
+    }
+    let clash = |s: &Settings| {
+        VideoKey::ALL.into_iter().find(|key| {
+            s.video_key(*key).is_some_and(|c| {
+                c != key.factory()
+                    && VideoKey::ALL
+                        .into_iter()
+                        .any(|o| o != *key && s.video_key(o) == Some(c))
+            })
+        })
+    };
+    while let Some(key) = clash(settings) {
+        settings.video_binds[key as usize] = Some(key.factory());
         good = false;
     }
     good
@@ -449,6 +492,19 @@ pub fn to_text(settings: &Settings) -> std::io::Result<String> {
     }
     if !keys.is_empty() {
         table.insert(SHORTCUTS_KEY.to_owned(), Toml::Table(keys));
+    }
+    let binds: Table = VideoKey::ALL
+        .into_iter()
+        .filter(|k| settings.video_key(*k) != Some(k.factory()))
+        .map(|k| {
+            let word = settings
+                .video_key(k)
+                .map_or_else(|| NO_KEYS.to_owned(), String::from);
+            (k.id().to_owned(), Toml::String(word))
+        })
+        .collect();
+    if !binds.is_empty() {
+        table.insert(VIDEO_BINDS.to_owned(), Toml::Table(binds));
     }
     toml::to_string(&Toml::Table(table)).map_err(std::io::Error::other)
 }

@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
+berilo-gallery = { path = "../gallery" }
 berilo-copy = { path = "../copy" }
 berilo-settings = { path = "../settings" }
 berilo-settings-ui = { path = "../settings-ui" }
@@ -34,5 +35,7 @@ url = "2.5.9"
 zeroize = "1"
 
 [dev-dependencies]
+# The page list a gallery test builds.
+serde_json = "1"
 # The control surface and layout a view test builds its views with.
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

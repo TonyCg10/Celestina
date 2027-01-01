@@ -11,7 +11,8 @@ use std::{
 
 use berilo_core::{permissions::Permissions, site};
 use berilo_engine::bridge::{
-    BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState, ZoomFind, ZoomKind,
+    BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, VideoMessage, ViewerAct,
+    ViewerSource, ViewerState, ZoomFind, ZoomKind,
 };
 use berilo_engine::{
     Answer, CdpCall, ChooserMode, DownloadId, DownloadState, EngineEvent, PermissionKind, Request,
@@ -23,6 +24,7 @@ use berilo_blocker::{cosmetic, Blocker};
 use berilo_bridge::{self as bridge, Bridge, Outcome};
 use berilo_dark::{Dark, Mode, SiteDark, Sites};
 use berilo_downloads::{self as downloads, Downloads, Finished, Gate, Many, Row};
+use berilo_gallery::{Claim, Queue, Target};
 use berilo_page::zoom::{self, Step, Zooms};
 use berilo_prompts::{
     certs, protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, Rules, SiteRow,
@@ -84,6 +86,8 @@ pub struct ReserveJob {
     pub total: Option<u64>,
     /// From a listed host; see [`Row::dangerous`].
     pub dangerous: bool,
+    /// The gallery's folder, under the downloads one.
+    pub folder: Option<Target>,
     /// See [`Row::gesture`].
     pub gesture: bool,
 }
@@ -119,6 +123,13 @@ pub enum Task {
     Zooms(Zooms),
     SaveZoom(Zooms),
     Reserve(ReserveJob),
+    /// Removes a file reserved for a download that is no longer wanted.
+    Discard(PathBuf),
+    /// The top document of `view` listed its images.
+    GalleryList {
+        view: ViewId,
+        list: String,
+    },
     Finish {
         path: PathBuf,
         mime: String,
@@ -179,6 +190,25 @@ pub enum Task {
         view: ViewId,
         frame: FrameRef,
         state: ViewerState,
+    },
+    /// What the frame's open viewer shows.
+    ViewerSource {
+        view: ViewId,
+        frame: FrameRef,
+        source: ViewerSource,
+    },
+    /// A button of the frame's viewer, just after real input.
+    ViewerAct {
+        view: ViewId,
+        frame: FrameRef,
+        act: ViewerAct,
+    },
+    /// The video keys of the frame ask for the person's keys, or did
+    /// something to a video of a visible page.
+    Video {
+        view: ViewId,
+        frame: FrameRef,
+        message: VideoMessage,
     },
     /// The image zoom of the frame looks for a sharper picture, after the
     /// pointer moved over the view. Every address in it is the page's word.
@@ -280,11 +310,17 @@ enum Held {
 pub struct Guard {
     prompts: Prompts,
     pub downloads: Downloads,
+    /// The gallery download a press started, and the view it came from.
+    pub gallery: Option<(ViewId, Target, Queue)>,
+    /// Stopped galleries that a later press replaced, while an address they
+    /// asked may still be answered: that answer is theirs to drop.
+    stale: Vec<(ViewId, Queue)>,
     dark: Dark,
     dark_mode: Mode,
     /// A middle click on a link shows the tab it opens.
     show_middle_click: bool,
     image_zoom: bool,
+    video_keys: bool,
     zooms: Zooms,
     /// The zoom of a site without its own, percent.
     zoom_default: u32,
@@ -391,10 +427,13 @@ impl Guard {
         Self {
             prompts: Prompts::new(Permissions::default(), now),
             downloads: Downloads::default(),
+            gallery: None,
+            stale: Vec::new(),
             dark: Dark::new(true, HashSet::new()),
             dark_mode: Mode::Auto,
             show_middle_click: false,
             image_zoom: true,
+            video_keys: true,
             zooms: Zooms::default(),
             zoom_default: 100,
             save_zoom: false,
@@ -515,6 +554,8 @@ impl Guard {
         self.show_middle_click = values.middle_click == MiddleClick::Show;
         self.image_zoom = values.image_zoom;
         self.packages.set_image_zoom(values.image_zoom);
+        self.video_keys = values.video_keys;
+        self.packages.set_video_keys(values.video_keys);
         self.dark_mode = match values.dark {
             DarkMode::Auto => Mode::Auto,
             DarkMode::Always => Mode::Always,
@@ -686,7 +727,21 @@ impl Guard {
                 }
                 Vec::new()
             }
+            EngineEvent::DownloadRefused { view, url } => {
+                let replaced = self
+                    .stale
+                    .iter_mut()
+                    .any(|(of, queue)| of == view && queue.refused(url));
+                if let Some((_, _, queue)) =
+                    self.gallery.as_mut().filter(|g| !replaced && g.0 == *view)
+                {
+                    queue.refused(url);
+                }
+                Vec::new()
+            }
             EngineEvent::Closed { view } => {
+                self.gallery.take_if(|g| g.0 == *view);
+                self.stale.retain(|(of, _)| of != view);
                 self.capturing.remove(view);
                 self.cert_errors.remove(view);
                 self.urls.remove(view);
@@ -731,6 +786,9 @@ impl Guard {
                 state,
                 ..
             } => {
+                if *state != DownloadState::Running {
+                    self.gallery_ended(*id, matches!(state, DownloadState::Done(_)));
+                }
                 let ended = self.downloads.update(*id, *received, *total, state.clone());
                 ended
                     .map(|(path, mime)| Task::Finish { path, mime })
@@ -991,6 +1049,7 @@ impl Guard {
     pub fn set_packages(&mut self, packages: berilo_packages::Packages) {
         self.packages = packages;
         self.packages.set_image_zoom(self.image_zoom);
+        self.packages.set_video_keys(self.video_keys);
         self.packages
             .set_rules(self.packages_on, &self.package_blocked);
     }
@@ -1159,6 +1218,36 @@ impl Guard {
             {
                 vec![Task::Viewer { view, frame, state }]
             }
+            Outcome::ViewerSource { source, frame }
+                if self.image_zoom
+                    && self.visible.contains(&view)
+                    && self.own_frame(view, &frame) =>
+            {
+                vec![Task::ViewerSource {
+                    view,
+                    frame,
+                    source,
+                }]
+            }
+            Outcome::ViewerAct { act, frame }
+                if self.image_zoom
+                    && self.visible.contains(&view)
+                    && self.own_frame(view, &frame) =>
+            {
+                vec![Task::ViewerAct { view, frame, act }]
+            }
+            // A script left in a page still hears that the keys are off.
+            Outcome::Video { message, frame }
+                if message == VideoMessage::Ask
+                    || (self.video_keys && self.visible.contains(&view)) =>
+            {
+                vec![Task::Video {
+                    view,
+                    frame,
+                    message,
+                }]
+            }
+            Outcome::GalleryList { list, .. } => vec![Task::GalleryList { view, list }],
             Outcome::ZoomFind { frame, search } => vec![Task::ZoomFind {
                 view,
                 frame,
@@ -1179,7 +1268,11 @@ impl Guard {
                 password,
             }],
             Outcome::SignupGone { view, frame } => vec![Task::SignupGone { view, frame }],
-            Outcome::Viewer { .. } | Outcome::Nothing => Vec::new(),
+            Outcome::Viewer { .. }
+            | Outcome::ViewerSource { .. }
+            | Outcome::ViewerAct { .. }
+            | Outcome::Video { .. }
+            | Outcome::Nothing => Vec::new(),
         }
     }
 
@@ -1309,8 +1402,43 @@ impl Guard {
                 // A listed host anywhere on the chain stops it before a byte
                 // is written, unless the person chose a warning.
                 let dangerous = self.listed(&url) || self.listed(&original_url);
-                if dangerous && !self.warn_dangerous {
+                self.stale.retain(|(_, queue)| queue.awaits(now));
+                let replaced = self.stale.iter_mut().any(|(of, queue)| {
+                    *of == view
+                        && queue.claim(download.0, &url, &original_url, &suggested_name, &mime)
+                            == Claim::Drop
+                });
+                if replaced {
                     return vec![Task::Answer(id, Answer::Deny)];
+                }
+                let (folder, claim) = match self.gallery.as_mut().filter(|g| g.0 == view) {
+                    Some((_, folder, queue)) => (
+                        Some(folder.clone()),
+                        queue.claim(download.0, &url, &original_url, &suggested_name, &mime),
+                    ),
+                    None => (None, Claim::Other),
+                };
+                if dangerous && !self.warn_dangerous {
+                    self.gallery_ended(download, false);
+                    return vec![Task::Answer(id, Answer::Deny)];
+                }
+                // The gallery's one press covers all of it: no second question.
+                match claim {
+                    Claim::Take(name) => {
+                        return vec![Task::Reserve(ReserveJob {
+                            view,
+                            request: id,
+                            download,
+                            name,
+                            mime,
+                            total,
+                            dangerous,
+                            gesture: false,
+                            folder,
+                        })];
+                    }
+                    Claim::Drop => return vec![Task::Answer(id, Answer::Deny)],
+                    Claim::Other => {}
                 }
                 let gate = self.downloads.gate(view);
                 let job = ReserveJob {
@@ -1322,6 +1450,7 @@ impl Guard {
                     total,
                     dangerous,
                     gesture: gate == Gate::Go { gesture: true },
+                    folder: None,
                 };
                 match gate {
                     Gate::Go { .. } => vec![Task::Reserve(job)],
@@ -1349,8 +1478,14 @@ impl Guard {
     /// A file was reserved for `job` (`None`: it could not be).
     pub fn reserved(&mut self, job: ReserveJob, path: Option<PathBuf>) -> Vec<Task> {
         let Some(path) = path else {
+            self.gallery_ended(job.download, false);
             return vec![Task::Answer(job.request, Answer::Deny)];
         };
+        // The gallery was stopped while its file was being reserved.
+        let wanted = |g: &(ViewId, Target, Queue)| g.0 == job.view && g.2.holds(job.download.0);
+        if job.folder.is_some() && !self.gallery.as_ref().is_some_and(wanted) {
+            return vec![Task::Answer(job.request, Answer::Deny), Task::Discard(path)];
+        }
         self.downloads.start(Row {
             id: job.download,
             view: job.view,
@@ -1369,6 +1504,39 @@ impl Guard {
             gesture: job.gesture,
         });
         vec![Task::Answer(job.request, Answer::SaveTo(path))]
+    }
+
+    /// A press starts `next` in place of a gallery that is over or stopped.
+    pub fn start_gallery(&mut self, next: (ViewId, Target, Queue), now: Instant) {
+        if let Some((view, _, queue)) = self.gallery.replace(next) {
+            if queue.awaits(now) {
+                self.stale.push((view, queue));
+            }
+        }
+    }
+
+    /// The gallery addresses to download now, and from which view. A listed
+    /// host counts as failed unless the person chose a warning.
+    pub fn gallery_due(&mut self, now: Instant) -> Option<(ViewId, Vec<String>)> {
+        let (view, _, queue) = self.gallery.as_mut()?;
+        let view = *view;
+        let mut due = queue.due(now);
+        if !self.warn_dangerous {
+            let listed: Vec<String> = due.iter().filter(|u| self.listed(u)).cloned().collect();
+            if let Some((_, _, queue)) = self.gallery.as_mut() {
+                for url in &listed {
+                    queue.refused(url);
+                }
+            }
+            due.retain(|u| !listed.contains(u));
+        }
+        Some((view, due))
+    }
+
+    fn gallery_ended(&mut self, download: DownloadId, whole: bool) {
+        if let Some((_, _, queue)) = self.gallery.as_mut() {
+            queue.ended(download.0, whole);
+        }
     }
 
     pub fn classified(&mut self, path: &Path, finished: Finished) -> Vec<Task> {

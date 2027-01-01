@@ -1038,38 +1038,78 @@ wrap_context_menu_handler! {
     }
 }
 
+/// The longest side of a gallery's thumbnail, px.
+const THUMBNAIL_MAX: u32 = 256;
+
+wrap_download_image_callback! {
+    pub struct ThumbnailReady {
+        browser: i32,
+        id: u32,
+    }
+
+    impl DownloadImageCallback {
+        fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: c_int, image: Option<&mut Image>) {
+            let picture = image.and_then(|image| bitmap_pixels(image));
+            let id = self.id;
+            state::emit(self.browser, |view| EngineEvent::Thumbnail { view, id, picture });
+        }
+    }
+}
+
+/// Fetches the image at `url` for a thumbnail, as CEF asks a favicon: no
+/// cookie is sent or kept.
+pub(super) fn thumbnail(browser: &Browser, url: &str, id: u32) {
+    let Some(host) = browser.host() else { return };
+    let mut callback = ThumbnailReady::new(browser.identifier(), id);
+    host.download_image(Some(&url.into()), 1, THUMBNAIL_MAX, 0, Some(&mut callback));
+}
+
 /// The longest side a copied image keeps, px; CEF scales a larger one down.
 const COPY_IMAGE_MAX: u32 = 4096;
 
 wrap_download_image_callback! {
     pub struct ImageReady {
         browser: i32,
+        id: u32,
     }
 
     impl DownloadImageCallback {
         fn on_download_image_finished(&self, _image_url: Option<&CefString>, _http_status_code: c_int, image: Option<&mut Image>) {
-            let Some(image) = image else { return };
-            let (mut width, mut height) = (0, 0);
-            let Some(bytes) = image.as_png(1.0, 1, Some(&mut width), Some(&mut height)) else {
-                return;
-            };
-            let len = bytes.size();
-            if len > crate::bridge::MAX_PNG {
-                return;
-            }
-            let mut png = vec![0; len];
-            let copied = bytes.data(Some(&mut png), 0);
-            png.truncate(copied);
-            state::emit(self.browser, |view| EngineEvent::ImagePng { view, png });
+            // Empty: no picture, which whoever waits is told.
+            let png = image.and_then(|image| png_of(image)).unwrap_or_default();
+            let id = self.id;
+            state::emit(self.browser, |view| EngineEvent::ImagePng { view, id, png });
         }
     }
 }
 
-/// Fetches the image at `url` for the clipboard.
-pub(super) fn copy_image(browser: &Browser, url: &str) {
+fn png_of(image: &Image) -> Option<Vec<u8>> {
+    let (mut width, mut height) = (0, 0);
+    let bytes = image.as_png(1.0, 1, Some(&mut width), Some(&mut height))?;
+    let len = bytes.size();
+    if len > crate::bridge::MAX_PNG {
+        return None;
+    }
+    let mut png = vec![0; len];
+    let copied = bytes.data(Some(&mut png), 0);
+    png.truncate(copied);
+    Some(png)
+}
+
+/// Fetches the image at `url` for the clipboard. Without `cookies` it is asked
+/// as CEF asks a favicon, and past the cache: no cookie is sent or kept, and no
+/// signed-in answer kept from before is handed over.
+pub(super) fn copy_image(browser: &Browser, url: &str, id: u32, cookies: bool) {
     let Some(host) = browser.host() else { return };
-    let mut callback = ImageReady::new(browser.identifier());
-    host.download_image(Some(&url.into()), 0, COPY_IMAGE_MAX, 0, Some(&mut callback));
+    let mut callback = ImageReady::new(browser.identifier(), id);
+    let bare = i32::from(!cookies);
+    host.download_image(
+        Some(&url.into()),
+        bare,
+        COPY_IMAGE_MAX,
+        bare,
+        Some(&mut callback),
+    );
 }
 
 wrap_client! {

@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
+berilo-gallery = { path = "../gallery" }
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 berilo-blocker = { path = "../blocker" }

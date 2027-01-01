@@ -1,5 +1,10 @@
 // Berilo's image zoom (house package): an image held under the pointer for
-// 300 ms opens large beside it, without a click, never past its own pixels.
+// 300 ms opens large beside it, without a click, never past its own pixels. A
+// video shown small opens too, muted and looping, and takes the video keys
+// (`berilo-video-target`); a GIF or a video is copied as its address.
+// Pinned (`F`), it stays and shows its buttons; `C` copies and `G` saves: the
+// keys are Berilo's (`berilo-viewer-do`, `berilo-viewer-done`), which is told
+// what is on show (`berilo-viewer-source`) and gives the words.
 // Then a sharper original is looked for: the page's own names for it, the
 // linked page, and what Berilo answers to `berilo-zoom-find`. Berilo keeps the
 // size: the viewer says when it is up (`berilo-viewer`), again every BEAT
@@ -13,6 +18,7 @@
   const ASK_EVERY = 500;
   const IMAGE = /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i;
   const PLAIN = ["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"];
+  const TYPES_ROLE = /^(textbox|searchbox|combobox|spinbutton)$/;
   const MIN_SIDE = 32;
   const URL_BYTES = 4096;
   const PAGE_BYTES = 2 * 1024 * 1024;
@@ -41,6 +47,15 @@
   // The picture now up and its search; a late answer finds another here.
   let current = null;
   const pages = new Map();
+  // Berilo's product words; until they come a label stays empty.
+  let words = {};
+  let pinned = false;
+  // The page's element the viewer is of, and a video's own address.
+  let source = null;
+  let address = "";
+  // What came of a copy or a save, in place of the badge for a while.
+  let note = "";
+  let noteTimer = 0;
 
   const say = (state) => document.dispatchEvent(new CustomEvent("berilo-viewer", { detail: state }));
   const send = (name, data) => document.dispatchEvent(new CustomEvent(name, { detail: JSON.stringify(data) }));
@@ -60,22 +75,39 @@
     if (!el) return false;
     return document.designMode === "on" || el.isContentEditable
       || ["TEXTAREA", "SELECT", "IFRAME", "FRAME"].includes(el.tagName)
-      || (el.tagName === "INPUT" && !PLAIN.includes(el.type));
+      || (el.tagName === "INPUT" && !PLAIN.includes(el.type))
+      || TYPES_ROLE.test((el.getAttribute && el.getAttribute("role")) || "")
+      // A custom element that keeps its focus to itself (a closed shadow root)
+      // may hold a field.
+      || (el.localName.includes("-") && !el.shadowRoot && !el.querySelector("video"));
   };
+  const moving = () => shown.firstChild.tagName === "VIDEO";
+  const onShow = () => moving() ? address : shown.firstChild.currentSrc || shown.firstChild.src || "";
+  const media = () => moving() ? "video" : /\.gif([?#]|$)/i.test(onShow()) ? "gif" : "image";
+  const pieces = () => onShow().startsWith("blob:");
+  // The address, or its scheme alone when Berilo cannot take it.
+  const tell = () => {
+    if (!open || !shown) return;
+    const url = onShow();
+    send("berilo-viewer-source", { url: web(url) || url.slice(0, url.indexOf(":") + 1), media: media() });
+  };
+
   const sync = () => {
     const now = !!shown && !typing();
-    if (shown) shown.lastChild.style.visibility = now ? "visible" : "hidden";
+    // The badge and the buttons: Berilo hears of neither while one types.
+    if (shown) for (const el of [shown.children[1], shown.lastChild]) el.style.visibility = now ? "visible" : "hidden";
     if (now === open) return;
     open = now;
     clearInterval(beat);
     if (now) beat = setInterval(still, BEAT);
     say(now ? "open" : "closed");
+    tell();
   };
 
   // The page may have thrown the picture away with the rest of its body.
   const still = () => {
     if (shown && !shown.isConnected) hide(); else sync();
-    if (open) say("open");
+    if (open) { say("open"); tell(); }
   };
 
   // `url` made absolute, when it is an http(s) address Berilo will take.
@@ -232,6 +264,48 @@
     img.src = url;
   });
 
+  // Its own pixels, once they are known.
+  const natural = (el) => [el.naturalWidth || el.videoWidth || 0, el.naturalHeight || el.videoHeight || 0];
+  const fit = (w, h) => Math.min(innerWidth * size / 100 / w, innerHeight * size / 100 / h, 1);
+
+  // A video opens only when the viewer would show it clearly larger than the
+  // page does: the page's main player is left alone.
+  const lookVideo = (video) => {
+    const src = video.currentSrc || video.src;
+    const r = video.getBoundingClientRect();
+    const w = video.videoWidth, h = video.videoHeight;
+    const small = w && h && r.width >= MIN_SIDE && r.height >= MIN_SIDE && w * fit(w, h) > r.width * 1.2;
+    return { src: small && /^(https?|blob):/i.test(src) ? src : "" };
+  };
+
+  const player = (src, of) => {
+    const video = document.createElement("video");
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.autoplay = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // A video in pieces plays only in its own element: the viewer mirrors it.
+    if (src.startsWith("blob:")) {
+      try { video.srcObject = of.captureStream(); } catch { return null; }
+    } else {
+      video.src = src;
+    }
+    video.addEventListener("loadedmetadata", () => resize(), { once: true });
+    video.addEventListener("error", () => { if (shown && shown.firstChild === video) hide(); }, { once: true });
+    for (const type of ["ratechange", "play", "pause"]) video.addEventListener(type, () => label());
+    return video;
+  };
+
+  const drop = (el) => {
+    if (el.tagName !== "VIDEO") return;
+    el.pause();
+    if (el.srcObject) for (const track of el.srcObject.getTracks()) track.stop();
+    el.srcObject = null;
+    el.removeAttribute("src");
+    el.load();
+  };
+
   const dress = (img) => Object.assign(img.style, {
     display: "block", borderRadius: "12px",
     boxShadow: "0 12px 40px rgba(0,0,0,.45)", background: "#101115",
@@ -253,9 +327,11 @@
       const named = kind === "link" || kind === "srcset";
       if (!named && !(Math.abs(w * session.height / (h * session.width) - 1) <= 0.02)) continue;
       session.done = true;
+      session.original = [w, h];
       dress(img);
       shown.replaceChild(img, shown.firstChild);
       resize();
+      tell();
       if (session.sent) send("berilo-zoom-used", { token: session.token, kind });
       return;
     }
@@ -298,12 +374,19 @@
     clearTimeout(wait);
     if (current !== session) return;
     session.sent = true;
+    session.searching = true;
+    label();
     const own = (kind) => session.named.filter((c) => c.kind === kind).map((c) => c.url);
     send("berilo-zoom-find", {
       token: session.token, shown: src, width: session.width, height: session.height,
       link: own("link")[0] || "", named: own("srcset"), page,
     });
-    setTimeout(() => { if (!session.answered) queue(session, session.named); }, FOUND_WAIT);
+    setTimeout(() => {
+      if (session.answered) return;
+      session.searching = false;
+      label();
+      queue(session, session.named);
+    }, FOUND_WAIT);
   };
 
   const place = () => {
@@ -311,15 +394,31 @@
     const pad = 16;
     const w = shown.offsetWidth, h = shown.offsetHeight;
     let x = pointer.x + pad, y = pointer.y + pad;
-    if (x + w > innerWidth) x = Math.max(pad, pointer.x - w - pad);
-    if (y + h > innerHeight) y = Math.max(pad, innerHeight - h - pad);
+    // Pinned, it stays where it is and only comes back inside the window.
+    if (pinned) {
+      x = Math.max(pad, Math.min(parseFloat(shown.style.left) || pad, innerWidth - w - pad));
+      y = Math.max(pad, Math.min(parseFloat(shown.style.top) || pad, innerHeight - h - pad));
+    } else {
+      if (x + w > innerWidth) x = Math.max(pad, pointer.x - w - pad);
+      if (y + h > innerHeight) y = Math.max(pad, innerHeight - h - pad);
+    }
     shown.style.left = x + "px";
     shown.style.top = y + "px";
   };
 
   const hide = () => {
     clearTimeout(timer);
-    if (shown) { shown.remove(); shown = null; }
+    if (shown) {
+      drop(shown.firstChild);
+      document.dispatchEvent(new CustomEvent("berilo-video-untarget"));
+      shown.remove();
+      shown = null;
+    }
+    address = "";
+    pinned = false;
+    source = null;
+    note = "";
+    clearTimeout(noteTimer);
     // While the keys were the page's, Berilo never heard of this viewer; it
     // still has to hear that nobody waits for the search.
     if (current && current.sent && !current.answered && !open) say("closed");
@@ -330,24 +429,118 @@
   const resize = () => {
     if (!shown) return;
     const img = shown.firstChild;
-    const nw = img.naturalWidth, nh = img.naturalHeight;
+    const [nw, nh] = natural(img);
     // Never past its own pixels; until it loads, only capped.
-    const k = nw && nh ? Math.min(innerWidth * size / 100 / nw, innerHeight * size / 100 / nh, 1) : 0;
+    const k = nw && nh ? fit(nw, nh) : 0;
     Object.assign(img.style, k
       ? { width: Math.round(nw * k) + "px", height: Math.round(nh * k) + "px", maxWidth: "", maxHeight: "" }
       : { maxWidth: size + "vw", maxHeight: size + "vh" });
-    shown.lastChild.textContent = (k === 1 ? "tama\u00f1o real" : size + " %") + " \u00b7 + / \u2212";
+    label();
     place();
   };
 
-  const show = (src) => {
+  const word = (name) => (typeof words[name] === "string" ? words[name] : "");
+  const text = () => {
+    if (note) return note;
+    const img = shown.firstChild;
+    if (moving()) {
+      return pieces() ? word("parts") : String(img.playbackRate).replace(".", ",") + "\u00d7 \u00b7 " + word("muted");
+    }
+    if (pinned) return word("pinned");
+    if (media() === "gif") {
+      return "GIF \u00b7 G " + word("key_save") + " \u00b7 C " + word("key_copy_address");
+    }
+    const [nw] = natural(img);
+    const sizing = nw && img.offsetWidth >= nw && word("natural") ? word("natural") : size + " %";
+    if (current && current.searching && !current.done) return word("searching") + " \u00b7 " + sizing;
+    if (current && current.original) {
+      return word("original") + " " + current.original.join(" \u00d7 ")
+        + " \u00b7 C " + word("key_copy") + " \u00b7 G " + word("key_save");
+    }
+    return sizing + " \u00b7 + / \u2212";
+  };
+  const label = () => {
+    if (!shown) return;
+    shown.lastChild.textContent = text();
+    const [pause, copy, save, unpin] = shown.children[1].children;
+    const kind = media();
+    pause.style.display = kind === "video" ? "" : "none";
+    pause.textContent = word(shown.firstChild.paused ? "play" : "pause");
+    copy.textContent = word(kind === "image" ? "copy" : "copy_address");
+    save.textContent = word(kind === "image" ? "save_original" : "save");
+    // The badge says why.
+    save.disabled = kind === "video" && pieces();
+    save.style.opacity = save.disabled ? ".5" : "1";
+    save.style.cursor = save.disabled ? "default" : "pointer";
+    unpin.textContent = word("unpin");
+  };
+
+  const pointed = () => {
+    if (!source || !source.isConnected) return false;
+    const r = source.getBoundingClientRect();
+    return pointer.x >= r.left && pointer.x < r.right && pointer.y >= r.top && pointer.y < r.bottom;
+  };
+  const pin = (on) => {
+    if (!shown || on === pinned) return;
+    pinned = on;
+    shown.children[1].style.display = on ? "flex" : "none";
+    label();
+    if (!on && !pointed()) hide(); else place();
+  };
+
+  // The pinned viewer's buttons. A press keeps the focus where it was, and
+  // the page hears none of it.
+  const buttons = () => {
+    const bar = document.createElement("div");
+    Object.assign(bar.style, {
+      display: "none", gap: "8px", justifyContent: "center", width: "max-content",
+      margin: "8px auto 0", pointerEvents: "auto",
+    });
+    for (const act of ["pause", "copy", "save", "unpin"]) {
+      const b = document.createElement("button");
+      b.type = "button";
+      Object.assign(b.style, {
+        padding: "8px 14px", border: "0", borderRadius: "999px", cursor: "pointer",
+        font: "600 13px/1.2 sans-serif", color: "#fff", background: "rgba(16,17,21,.85)",
+      });
+      b.addEventListener("click", (e) => {
+        if (!e.isTrusted) return;
+        if (act === "unpin") return pin(false);
+        if (act === "pause") {
+          const video = shown && shown.firstChild;
+          if (video) video.paused ? video.play().catch(() => {}) : video.pause();
+          return;
+        }
+        document.dispatchEvent(new CustomEvent("berilo-viewer-act", { detail: act }));
+      });
+      bar.append(b);
+    }
+    for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      bar.addEventListener(type, (e) => {
+        e.stopPropagation();
+        if (type === "mousedown") e.preventDefault();
+      });
+    }
+    return bar;
+  };
+
+  const show = (src, of) => {
     hide();
-    const img = document.createElement("img");
-    img.src = src;
-    img.alt = "";
-    img.referrerPolicy = "same-origin";
+    const video = of instanceof HTMLVideoElement;
+    const img = video ? player(src, of) : document.createElement("img");
+    if (!img) return;
+    source = of;
+    if (video) {
+      address = src;
+    } else {
+      img.src = src;
+      img.alt = "";
+      img.referrerPolicy = "same-origin";
+      img.addEventListener("load", () => resize(), { once: true });
+    }
     dress(img);
     const badge = document.createElement("div");
+    badge.setAttribute("role", "status");
     Object.assign(badge.style, {
       width: "max-content", margin: "8px auto 0", padding: "6px 12px", borderRadius: "999px",
       font: "600 13px/1.2 sans-serif", color: "#fff", background: "rgba(16,17,21,.85)",
@@ -356,40 +549,48 @@
     Object.assign(box.style, {
       position: "fixed", zIndex: "2147483647", pointerEvents: "none", width: "max-content",
     });
-    box.append(img, badge);
+    box.append(img, buttons(), badge);
     document.documentElement.appendChild(box);
     shown = box;
-    img.addEventListener("load", resize, { once: true });
     resize();
+    // The video keys act on it while it is shown; on the page's own video when
+    // the viewer only mirrors it, which has no time or speed to change.
+    const keyed = src.startsWith("blob:") ? of : img;
+    if (video) keyed.dispatchEvent(new CustomEvent("berilo-video-target", { bubbles: true, composed: true }));
     sync();
   };
 
   document.addEventListener("pointerover", (e) => {
-    const img = e.target instanceof HTMLImageElement ? e.target : null;
-    if (!img) return;
+    const video = e.target instanceof HTMLVideoElement;
+    const img = video || e.target instanceof HTMLImageElement ? e.target : null;
+    // A pinned viewer stays until it is closed.
+    if (!img || pinned) return;
+    const see = video ? lookVideo : look;
     clearTimeout(timer);
     // Size and settings are asked now, so the answers are here when the viewer opens.
     const now = performance.now();
-    if (now - lastAsk >= ASK_EVERY && look(img).src) {
+    if (now - lastAsk >= ASK_EVERY && see(img).src) {
       lastAsk = now;
       say("ask");
     }
     // A pointer the page made up shows a picture but searches nothing.
     const real = e.isTrusted;
     timer = setTimeout(() => {
-      const seen = look(img);
+      const seen = see(img);
       if (!seen.src) return;
-      show(seen.src);
+      show(seen.src, img);
+      if (!shown) return;
       token = (token + 1) >>> 0;
       current = {
         token, width: 0, height: 0, named: [], tried: new Set(),
         sent: false, answered: false, done: false, work: Promise.resolve(),
       };
-      if (real) search(current, img, seen);
+      // No original is looked for behind a video.
+      if (real && !video) search(current, img, seen);
     }, DELAY);
   }, true);
   document.addEventListener("pointerout", (e) => {
-    if (e.target instanceof HTMLImageElement) hide();
+    if (!pinned && (e.target instanceof HTMLImageElement || e.target instanceof HTMLVideoElement)) hide();
   }, true);
   document.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; place(); }, { passive: true, capture: true });
   document.addEventListener("berilo-viewer-size", (e) => {
@@ -409,15 +610,32 @@
     if (!session || !session.sent || session.answered || found.token !== session.token
       || !Array.isArray(found.urls)) return;
     session.answered = true;
+    session.searching = false;
+    label();
     const candidates = found.urls.slice(0, 8)
       .map((c) => ({ url: web(c && c.url, document.baseURI), kind: c && c.kind }))
       .filter((c) => c.url && KINDS.includes(c.kind));
     // Berilo answers https only; what the page itself names is tried after.
     queue(session, candidates.concat(session.named));
   });
+  document.addEventListener("berilo-viewer-words", (e) => { words = read(e); label(); });
+  document.addEventListener("berilo-viewer-do", (e) => {
+    if (e.detail === "pin") pin(!pinned);
+    if (e.detail === "close") hide();
+  });
+  document.addEventListener("berilo-viewer-done", (e) => {
+    const failed = word("failed") + " \u00b7 G " + word("retry");
+    const said = { copied: word("copied"), saved: word("saved"), blob: word("parts"), failed }[e.detail];
+    if (!shown || typeof said !== "string") return;
+    note = said;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { note = ""; label(); }, e.detail === "copied" || e.detail === "saved" ? 1500 : 4000);
+    label();
+  });
   document.addEventListener("focusin", sync, true);
   document.addEventListener("focusout", () => setTimeout(sync, 0), true);
   addEventListener("pagehide", hide);
-  addEventListener("scroll", hide, { passive: true, capture: true });
+  addEventListener("resize", () => resize());
+  addEventListener("scroll", () => { if (!pinned) hide(); }, { passive: true, capture: true });
   addEventListener("keydown", (e) => { if (e.key === "Escape") hide(); }, true);
 })();

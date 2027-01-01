@@ -244,6 +244,7 @@ impl<E: Host> Browser<E> {
                 self.reconcile_glance(cx);
                 self.reconcile_fullscreen(cx);
                 self.reconcile_hover(cx);
+                self.reconcile_video(cx);
                 self.reconcile_drag(cx);
                 if self.ui.web.fullscreen.view().is_some() {
                     self.redraw_here(cx);

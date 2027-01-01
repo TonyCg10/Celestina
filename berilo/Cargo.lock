@@ -311,6 +311,7 @@ dependencies = [
  "berilo-data",
  "berilo-downloads",
  "berilo-engine",
+ "berilo-gallery",
  "berilo-guard",
  "berilo-packages",
  "berilo-page",
@@ -449,6 +450,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-engine-harness"
+version = "0.1.0"
+dependencies = [
+ "berilo-engine",
+ "berilo-packages",
+ "berilo-zoom",
+ "rustix",
+]
+
+[[package]]
+name = "berilo-gallery"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "berilo-zoom",
+ "serde_json",
+ "url",
+]
+
+[[package]]
 name = "berilo-guard"
 version = "0.1.0"
 dependencies = [
@@ -458,6 +479,7 @@ dependencies = [
  "berilo-dark",
  "berilo-downloads",
  "berilo-engine",
+ "berilo-gallery",
  "berilo-packages",
  "berilo-page",
  "berilo-prompts",
@@ -606,6 +628,7 @@ dependencies = [
  "berilo-dark",
  "berilo-downloads",
  "berilo-engine",
+ "berilo-gallery",
  "berilo-guard",
  "berilo-page",
  "berilo-profiles",
@@ -661,6 +684,7 @@ dependencies = [
  "berilo-copy",
  "berilo-core",
  "berilo-engine",
+ "berilo-gallery",
  "berilo-settings",
  "berilo-settings-ui",
  "berilo-vault-io",
@@ -671,6 +695,7 @@ dependencies = [
  "celestina-paint",
  "celestina-tokens",
  "celestina-ui",
+ "serde_json",
  "taffy",
  "url",
  "zeroize",

@@ -1,0 +1,7 @@
+id = "video"
+name = "Teclas de v\u00eddeo"
+version = "1.0"
+author = "Berilo"
+sites = ["<all_urls>"]
+scripts = ["video.js"]
+run-at = "document-start"

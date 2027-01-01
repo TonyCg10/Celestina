@@ -8,7 +8,7 @@ set -eu
 project_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 "$project_root/scripts/cef-sistema.sh"
 cd "$project_root"
-cargo test --locked -p berilo-engine --features harness --test cef_harness
+cargo test --locked -p berilo-engine-harness --features cef-harness --test cef_harness
 # The vault cases need the suite's rbw (berilo/rbw/build.sh, installed under
 # /usr/lib/berilo) and vaultwarden; without them the run says so and fails.
 rbw_dir=${BERILO_TEST_RBW_DIR:-/usr/lib/berilo}

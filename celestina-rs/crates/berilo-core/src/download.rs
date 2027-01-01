@@ -46,6 +46,16 @@ pub fn safe_name(suggested: &str) -> String {
     }
 }
 
+/// [`safe_name`] of `stem` with `ext` after it: the stem is the part cut to fit,
+/// so the extension survives whole. `ext` is a short one of the caller's own.
+pub fn safe_name_as(stem: &str, ext: &str) -> String {
+    let mut name = safe_name(stem);
+    while name.len() + 1 + ext.len() > MAX_NAME_BYTES {
+        name.pop();
+    }
+    format!("{}.{ext}", name.trim_end_matches(['.', ' ']))
+}
+
 fn is_bidi_control(c: char) -> bool {
     matches!(
         c,
@@ -161,6 +171,11 @@ mod tests {
         assert_eq!(safe_name("..."), FALLBACK_NAME);
         let long = "\u{e1}".repeat(150);
         assert!(safe_name(&long).len() <= MAX_NAME_BYTES);
+        let cut = safe_name_as(&long, "png");
+        assert!(
+            cut.len() <= MAX_NAME_BYTES && cut.ends_with(".png"),
+            "{cut}"
+        );
     }
 
     #[test]

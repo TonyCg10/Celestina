@@ -74,6 +74,7 @@ mod finder_tests;
 mod focus_list;
 #[cfg(test)]
 mod focus_list_tests;
+mod gallery;
 mod glance;
 #[cfg(test)]
 mod glance_tests;
@@ -98,6 +99,9 @@ mod tab_preview_tests;
 mod vault;
 #[cfg(test)]
 mod vault_tests;
+mod video;
+#[cfg(test)]
+mod video_tests;
 mod viewer;
 #[cfg(test)]
 mod viewer_tests;
@@ -379,6 +383,15 @@ pub struct Browser<E: Host> {
     taken: focus_list::Taken,
     /// The frame whose image viewer is up, and the size keys held on it.
     viewer: Option<viewer::Viewer>,
+    /// The copy or save the viewer waits to hear about.
+    viewer_job: Option<viewer::Job>,
+    /// The picture asked for the clipboard, by the menu or the zoom.
+    copy_wait: Option<viewer::CopyWait>,
+    copy_serial: u32,
+    redraw_due: bool,
+    /// When the timer for an unanswered gallery download fires, if one is on
+    /// its way.
+    gallery_wake: Option<Instant>,
     /// The zoom searches the resolver still owes an answer.
     zoom_asked: Vec<viewer::Asked>,
     /// The zoom searches whose guesses are being looked at.
@@ -487,6 +500,11 @@ impl<E: Host> Browser<E> {
             menu_field: None,
             taken: focus_list::Taken::default(),
             viewer: None,
+            viewer_job: None,
+            copy_wait: None,
+            copy_serial: 0,
+            redraw_due: false,
+            gallery_wake: None,
             zoom_asked: Vec::new(),
             zoom_compared: Vec::new(),
             zoom_ticking: false,
@@ -790,6 +808,7 @@ impl<E: Host> Browser<E> {
                         }
                     }
                     Effect::Print => self.print_page(),
+                    Effect::Gallery(click) => self.gallery_click(click, cx),
                     Effect::Zoom(step) => self.zoom_page(step),
                     Effect::ImportScan => self.scan_import(),
                     Effect::ImportRun(browsers) => self.run_import(browsers),
@@ -1047,7 +1066,12 @@ impl<E: Host> Browser<E> {
             self.focus_list_heard(&event);
             self.offer_heard(&event);
             self.viewer_page_left(&event);
+            self.viewer_saw(&event);
+            self.gallery_heard(&event);
             match event {
+                EngineEvent::Thumbnail { view, id, picture } => {
+                    redraw |= self.gallery_thumbnail(view, id, picture);
+                }
                 EngineEvent::Frame { view, .. } => redraw |= visible.contains(&view),
                 EngineEvent::Popup { view, rect } => {
                     match rect {
@@ -1174,8 +1198,12 @@ impl<E: Host> Browser<E> {
                 EngineEvent::ContextMenu { view, menu } => self.open_page_menu(view, menu, cx),
                 EngineEvent::Resolved { id, urls } => self.zoom_resolved(id, urls),
                 EngineEvent::Sampled { id, look } => self.zoom_sampled(id, &look),
-                EngineEvent::ImagePng { png, .. } => {
-                    self.pending_copy = Some((String::new(), String::new(), png));
+                // Empty: nothing was fetched.
+                EngineEvent::ImagePng { view, id, png } if !png.is_empty() => {
+                    if self.copy_due(view, id) {
+                        self.copy_wait = None;
+                        self.pending_copy = Some((String::new(), String::new(), png));
+                    }
                 }
                 EngineEvent::Cdp { call, result, .. } => self.print_result(call, result),
                 EngineEvent::Icon { id, picture } => {
@@ -1210,6 +1238,11 @@ impl<E: Host> Browser<E> {
             }
         }
         self.reconcile_fullscreen(cx);
+        self.reconcile_video(cx);
+        // A page's cue or list that was taken.
+        redraw |= std::mem::take(&mut self.redraw_due);
+        // After the tasks: a page's list is one of them.
+        redraw |= self.gallery_pump();
         if redraw {
             self.redraw_here(cx);
         }
@@ -1241,7 +1274,12 @@ impl<E: Host> Browser<E> {
         let mut effects = Vec::new();
         for task in tasks {
             match task {
-                Task::Answer(id, answer) => self.engine.answer(id, answer),
+                Task::Answer(id, answer) => {
+                    if answer == berilo_engine::Answer::Deny {
+                        self.viewer_refused(id);
+                    }
+                    self.engine.answer(id, answer);
+                }
                 Task::ChooseFile { id, mode, accept } => self.page_wants_file(id, mode, accept),
                 Task::Share(out) => self.share_out(out),
                 Task::OpenTab {
@@ -1296,6 +1334,7 @@ impl<E: Host> Browser<E> {
                     self.save_file(zoom::FILE, move |path| zooms.save(path));
                 }
                 Task::Reserve(job) => self.reserve(job),
+                Task::Discard(path) => self.write_file(move || std::fs::remove_file(path)),
                 Task::Finish { path, mime } => self.finish(path, mime),
                 Task::RunScript {
                     view,
@@ -1328,7 +1367,11 @@ impl<E: Host> Browser<E> {
                     self.engine
                         .bridge_send(view, frame.as_deref(), kind, &payload);
                 }
-                Task::Copy { text, html, png } => self.pending_copy = Some((text, html, png)),
+                Task::Copy { text, html, png } => {
+                    // A newer copy wins over a picture still on its way.
+                    self.copy_wait = None;
+                    self.pending_copy = Some((text, html, png));
+                }
                 Task::ReadClipboard {
                     view,
                     frame,
@@ -1355,6 +1398,23 @@ impl<E: Host> Browser<E> {
                 }
                 Task::FieldGone { view, frame } => self.focus_field_gone(view, &frame),
                 Task::Viewer { view, frame, state } => self.viewer_heard(view, frame, state),
+                Task::GalleryList { view, list } => self.gallery_listed(view, &list),
+                Task::ViewerSource {
+                    view,
+                    frame,
+                    source,
+                } => self.viewer_shows(view, &frame, source),
+                Task::ViewerAct { view, frame, act } => {
+                    if let Some(address) = self.viewer_pressed(view, &frame, act) {
+                        self.copy_wait = None;
+                        self.pending_copy = Some((address, String::new(), Vec::new()));
+                    }
+                }
+                Task::Video {
+                    view,
+                    frame,
+                    message,
+                } => self.video_heard(view, &frame, message),
                 Task::ZoomFind {
                     view,
                     frame,
@@ -1921,7 +1981,8 @@ impl<E: Host> Browser<E> {
                 let dir = Self::downloads_dir(&data, &folder);
                 let fell_back = matches!(dir, Ok((_, true)));
                 let path = dir
-                    .and_then(|(dir, _)| downloads::reserve(&dir, &job.name))
+                    .and_then(|(dir, _)| gallery::folder_of(&data, &dir, job.folder.as_ref()))
+                    .and_then(|dir| downloads::reserve(&dir, &job.name))
                     .ok();
                 (job, path, fell_back)
             },
@@ -2314,6 +2375,7 @@ impl<E: Host> Browser<E> {
         area = area.child(crate::web::behind::view(layers, at, cx));
         match drawn {
             Some(drawn) => area
+                .children(drawn.ui.web.video.view(active, Instant::now(), cx))
                 .children(drawn.ui.web.hover.views(active, cx.theme))
                 .children(drawn.ui.web.drag.view_over(active))
                 .children(self.offer_card(cx.window, cx))
@@ -2390,6 +2452,10 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, cx: &mut AppCx<'_>) {
         self.enter(cx.window());
+        if self.gallery_folder_chosen(tag, &paths) {
+            cx.redraw();
+            return;
+        }
         if self.page_file_chosen(tag, &paths) {
             return;
         }
@@ -2604,6 +2670,7 @@ impl<E: Host + 'static> App for Browser<E> {
                     .upload_hosts(profile, |rgba, size| cx.upload(rgba, size)),
             );
             gone.extend(ui.web.drag.upload(|rgba, size| cx.upload(rgba, size)));
+            gone.extend(ui.web.gallery.upload(|rgba, size| cx.upload(rgba, size)));
             gone.extend(
                 ui.web
                     .vault
@@ -2756,6 +2823,9 @@ impl<E: Host + 'static> Browser<E> {
             }
             Message::Wake => {
                 self.wake_pending = false;
+                if self.gallery_pump() {
+                    cx.redraw();
+                }
                 self.ask_suggestions();
                 let now = Instant::now();
                 self.vault_idle.take_if(|at| now >= *at);
@@ -2911,6 +2981,8 @@ impl<E: Host + 'static> Browser<E> {
             return;
         }
         let effects = self.ui.event(&ev, &mut self.profile);
+        // A filter or a choice may show images with no thumbnail yet.
+        self.gallery_pump();
         self.apply(effects, cx);
     }
 
@@ -2954,6 +3026,8 @@ impl<E: Host + 'static> Browser<E> {
         self.focus_list_tick(cx);
         self.offer_tick(cx);
         self.vault_tick(cx);
+        // The grid's scroll brings tiles that have none yet.
+        self.gallery_thumbnails();
         if self.ui.follow_list(&self.profile, cx) {
             cx.redraw();
         }
@@ -2972,6 +3046,7 @@ impl<E: Host + 'static> Browser<E> {
         if let Some(rect) = cx.rect_of(page_key()) {
             self.ui.page_width = rect.w;
             self.ui.web.hover.set_area((rect.w, rect.h));
+            self.ui.web.video.set_area((rect.w, rect.h));
             self.ui.web.files.set_origin((rect.x, rect.y));
             let starved = rect.w < 2.0 || rect.h < 2.0;
             if starved && !self.page_starved {

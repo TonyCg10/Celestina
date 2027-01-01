@@ -13,7 +13,7 @@ use celestina_ui::{view, View};
 
 use crate::{
     at, k_found, k_nav, k_reset, k_reset_all, k_restore, k_row, k_scroll, k_search, k_tab,
-    label_of, Facts, Page, Texts, SEARCH,
+    label_of, Facts, Page, Slot, Texts, SEARCH,
 };
 
 // Token candidates: the approved preview's measures.
@@ -101,45 +101,69 @@ fn control(
             button(key, label, ButtonKind::Normal, enabled, cx)
         }
         Kind::Shortcut(id) => {
-            let caps = if page.recording == Some(id) {
-                vec![texts.recording.to_owned()]
-            } else {
-                texts.keys.caps(settings.combo(id))
-            };
-            let label = words.map_or("", |w| w.title);
-            let mut chips = centred(view::row(key))
-                .gap(cx.theme.spacing.xs)
-                .padding_xy(6.0, 0.0) // style: allow off the spacing ladder
-                .height(cx.theme.metrics.control)
-                .radius(14.0) // style: allow fixed geometry
-                .fill(Role::ControlFill)
-                .label(label.to_owned())
-                .interactive()
-                .focusable();
-            for (n, cap) in caps.iter().enumerate() {
-                let part = Key::indexed("settings-cap", (i * 8 + n) as u64);
-                chips = chips.child(
-                    view::row(part)
-                        .padding_xy(cx.theme.spacing.sm, 2.0) // style: allow off the spacing ladder
-                        .radius(7.0) // style: allow fixed geometry
-                        .fill(Role::ControlHover)
-                        .child(view::text(
-                            Key::indexed("settings-cap-text", (i * 8 + n) as u64),
-                            cap,
-                            style(cx.theme.type_scale.caption, Weight::Regular, Role::TextHi),
-                        )),
-                );
-            }
-            if settings.combo(id) == Some(id.factory()) {
-                return chips;
-            }
-            let reset = icon_button(k_reset(i), "rotate-ccw", Label::new(texts.reset), true, cx);
-            centred(view::row(Key::indexed("settings-keys", i as u64)))
-                .gap(6.0) // style: allow off the spacing ladder
-                .child(reset)
-                .child(chips)
+            let caps = texts.keys.caps(settings.combo(id));
+            let own = settings.combo(id) == Some(id.factory());
+            recorder(i, Slot::Keys(id), (caps, own), texts, page, cx)
+        }
+        Kind::VideoKey(video) => {
+            let to = settings.video_key(video);
+            let cap = to.map_or_else(
+                || texts.keys.none.to_owned(),
+                |c| c.to_uppercase().collect(),
+            );
+            let own = to == Some(video.factory());
+            recorder(i, Slot::Video(video), (vec![cap], own), texts, page, cx)
         }
     }
+}
+
+/// The key caps of a row that records, and the button that gives it its
+/// factory key back when it has another.
+fn recorder(
+    i: usize,
+    slot: Slot,
+    (caps, own): (Vec<String>, bool),
+    texts: &Texts,
+    page: &Page,
+    cx: &ViewCx<'_>,
+) -> View {
+    let caps = if page.recording == Some(slot) {
+        vec![texts.recording.to_owned()]
+    } else {
+        caps
+    };
+    let label = texts.of(ALL[i].id).map_or("", |w| w.title);
+    let mut chips = centred(view::row(k_row(i)))
+        .gap(cx.theme.spacing.xs)
+        .padding_xy(6.0, 0.0) // style: allow off the spacing ladder
+        .height(cx.theme.metrics.control)
+        .radius(14.0) // style: allow fixed geometry
+        .fill(Role::ControlFill)
+        .label(label.to_owned())
+        .interactive()
+        .focusable();
+    for (n, cap) in caps.iter().enumerate() {
+        let part = Key::indexed("settings-cap", (i * 8 + n) as u64);
+        chips = chips.child(
+            view::row(part)
+                .padding_xy(cx.theme.spacing.sm, 2.0) // style: allow off the spacing ladder
+                .radius(7.0) // style: allow fixed geometry
+                .fill(Role::ControlHover)
+                .child(view::text(
+                    Key::indexed("settings-cap-text", (i * 8 + n) as u64),
+                    cap,
+                    style(cx.theme.type_scale.caption, Weight::Regular, Role::TextHi),
+                )),
+        );
+    }
+    if own {
+        return chips;
+    }
+    let reset = icon_button(k_reset(i), "rotate-ccw", Label::new(texts.reset), true, cx);
+    centred(view::row(Key::indexed("settings-keys", i as u64)))
+        .gap(6.0) // style: allow off the spacing ladder
+        .child(reset)
+        .child(chips)
 }
 
 /// One row: icon, title, note, the risk line of a lowered value, and the
@@ -207,13 +231,24 @@ fn setting_row(
                 ),
         );
     }
-    let refusal = page.refused.and_then(|(id, why)| {
-        (setting.kind == Kind::Shortcut(id)).then(|| match why {
+    let refusal = page.refused.and_then(|(slot, why)| {
+        let mine = match slot {
+            Slot::Keys(id) => setting.kind == Kind::Shortcut(id),
+            Slot::Video(key) => setting.kind == Kind::VideoKey(key),
+        };
+        mine.then(|| match why {
             Refused::Reserved => texts.reserved_key.to_owned(),
+            Refused::Unusable if matches!(slot, Slot::Video(_)) => {
+                texts.unusable_video_key.to_owned()
+            }
             Refused::Unusable => texts.unusable_key.to_owned(),
             Refused::Taken(other) => {
                 let row = ALL.iter().find(|s| s.kind == Kind::Shortcut(other));
                 let name = row.and_then(|s| texts.of(s.id)).map_or("", |w| w.title);
+                (texts.taken_key)(name)
+            }
+            Refused::TakenVideo(other) => {
+                let name = texts.of(other.id()).map_or("", |w| w.title);
                 (texts.taken_key)(name)
             }
         })
@@ -318,7 +353,9 @@ fn section_cards(
             (group(g, label, all, cx), weight)
         })
         .collect();
-    let reset = (section == Section::Shortcuts && !settings.shortcuts.is_empty()).then(|| {
+    let changed_keys =
+        !settings.shortcuts.is_empty() || settings.video_binds != Settings::default().video_binds;
+    let reset = (section == Section::Shortcuts && changed_keys).then(|| {
         let all = button(k_reset_all(), texts.reset_all, ButtonKind::Normal, true, cx);
         view::row(Key::named("settings-reset-row")).child(all)
     });

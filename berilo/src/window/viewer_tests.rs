@@ -3,9 +3,14 @@
 use std::time::{Duration, Instant};
 
 use berilo_data::zoom_memory::{self, Memory};
+use berilo_downloads::Gate;
 use berilo_engine::{
-    bridge::{BridgeMessage, FrameRef, ViewerState, ZoomFind, ZoomKind},
-    EngineEvent, InputEvent, Look, Sample, Unseen, ViewId,
+    bridge::{
+        BridgeMessage, FrameRef, ViewerAct, ViewerMedia, ViewerSource, ViewerState, ZoomFind,
+        ZoomKind,
+    },
+    DownloadId, DownloadState, EngineEvent, InputEvent, Look, Request, RequestId, Sample, Unseen,
+    ViewId,
 };
 use celestina_app::{App, AreaInput, Modifiers, PointerPhase, TickCx};
 use celestina_ui::Interaction;
@@ -13,13 +18,17 @@ use celestina_ui::Interaction;
 use super::{
     bench::*,
     page_key,
-    viewer::{COMPARE_WAIT, COMPARE_WAIT_NAMED, LEASE, RESOLVE_WAIT},
+    viewer::{CopyWait, COMPARE_WAIT, COMPARE_WAIT_NAMED, COPY_WAIT, LEASE, RESOLVE_WAIT},
     Message,
 };
 use crate::{guard::Loaded, prefs::Settings};
 use berilo_settings::History;
 
 const PLUS: u32 = 0x2b;
+const KEY_C: u32 = 0x63;
+const KEY_F: u32 = 0x66;
+const KEY_G: u32 = 0x67;
+const ESC: u32 = 0xff1b;
 const MINUS: u32 = 0x2d;
 const KP_ADD: u32 = 0xffab;
 
@@ -770,4 +779,186 @@ fn history_off_remembers_no_site() {
     desk.search(1);
     used(&mut desk, 1, ZoomKind::Rules);
     assert!(memory(&desk).is_empty());
+}
+
+impl Desk {
+    /// An open viewer showing `url`.
+    fn showing(url: &str, media: ViewerMedia) -> Self {
+        let mut desk = Self::new();
+        desk.viewer(ViewerState::Open);
+        let url = url.to_owned();
+        let source = BridgeMessage::ViewerSource(ViewerSource { url, media });
+        desk.says(URL, true, source);
+        desk
+    }
+
+    fn saved(&self) -> Vec<&str> {
+        let saved = self.b.browser.engine.saved.iter();
+        saved.map(|(_, url)| url.as_str()).collect()
+    }
+
+    fn done(&self) -> Vec<&str> {
+        self.sent("viewer-done")
+    }
+}
+
+#[test]
+fn viewer_keys_need_a_viewer() {
+    let mut desk = Desk::new();
+    for key in [KEY_F, KEY_C, KEY_G, ESC] {
+        assert!(!desk.tap(key));
+    }
+    desk.viewer(ViewerState::Open);
+    let shift = Modifiers {
+        shift: true,
+        ..Modifiers::default()
+    };
+    assert!(!desk.press(KEY_G, shift));
+    assert!(desk.tap(KEY_F));
+    assert_eq!(desk.sent("viewer-do"), [r#""pin""#]);
+    assert!(desk.tap(ESC));
+    assert_eq!(desk.sent("viewer-do"), [r#""pin""#, r#""close""#]);
+    assert!(!desk.tap(KEY_G));
+    assert!(desk.saved().is_empty());
+}
+
+#[test]
+fn save_goes_through_the_download_rules() {
+    const PICTURE: &str = "https://fotos.example/a.jpg";
+    let mut desk = Desk::showing(PICTURE, ViewerMedia::Image);
+    let view = desk.view();
+    assert!(desk.tap(KEY_G));
+    assert_eq!(desk.saved(), [PICTURE]);
+    assert_eq!(desk.page_got_keys(), 0);
+    // The key is the press the download follows; another needs a new one.
+    let downloads = &mut desk.b.browser.guard.downloads;
+    assert_eq!(downloads.gate(view), Gate::Go { gesture: true });
+    assert_eq!(downloads.gate(view), Gate::Ask);
+    let held = Request::Download {
+        id: DownloadId(7),
+        url: PICTURE.into(),
+        original_url: PICTURE.into(),
+        suggested_name: "a.jpg".into(),
+        mime: "image/jpeg".into(),
+        total: None,
+    };
+    let (id, request) = (RequestId(1), held);
+    desk.events(vec![EngineEvent::Request { view, id, request }]);
+    assert!(desk.done().is_empty());
+    desk.events(vec![EngineEvent::Download {
+        view,
+        id: DownloadId(7),
+        received: 1,
+        total: None,
+        state: DownloadState::Done("/tmp/a.jpg".into()),
+    }]);
+    assert_eq!(desk.done(), [r#""saved""#]);
+}
+
+#[test]
+fn a_refused_save_tells_the_viewer() {
+    const PICTURE: &str = "https://fotos.example/a.jpg";
+    // By the download rules: a second one the person set to block.
+    let mut desk = Desk::showing(PICTURE, ViewerMedia::Image);
+    let view = desk.view();
+    desk.b.browser.guard.downloads.many = berilo_downloads::Many::Block;
+    assert!(desk.tap(KEY_G));
+    desk.b.browser.guard.downloads.gate(view);
+    let held = Request::Download {
+        id: DownloadId(7),
+        url: PICTURE.into(),
+        original_url: PICTURE.into(),
+        suggested_name: "a.jpg".into(),
+        mime: "image/jpeg".into(),
+        total: None,
+    };
+    let (id, request) = (RequestId(1), held);
+    desk.events(vec![EngineEvent::Request { view, id, request }]);
+    assert_eq!(desk.done(), [r#""failed""#]);
+
+    // By the malware filter, before Berilo is asked.
+    let mut desk = Desk::showing(PICTURE, ViewerMedia::Image);
+    let view = desk.view();
+    assert!(desk.tap(KEY_G));
+    desk.events(vec![EngineEvent::DownloadRefused {
+        view,
+        url: PICTURE.into(),
+    }]);
+    assert_eq!(desk.done(), [r#""failed""#]);
+}
+
+#[test]
+fn blob_is_not_saved() {
+    let mut desk = Desk::showing("blob:https://banco.example/1-2", ViewerMedia::Video);
+    assert!(desk.tap(KEY_G));
+    assert!(desk.saved().is_empty());
+    assert_eq!(desk.done(), [r#""blob""#]);
+}
+
+#[test]
+fn a_credentialed_address_is_refused() {
+    let long = format!("https://fotos.example/{}", "a".repeat(4096));
+    for url in [
+        "https://ana:secreto@fotos.example/a.jpg",
+        "file:///etc/passwd",
+        "data:",
+        "http://192.168.1.1/a.jpg",
+        "http://localhost/a.jpg",
+        long.as_str(),
+    ] {
+        let mut desk = Desk::showing(url, ViewerMedia::Image);
+        assert!(desk.tap(KEY_G));
+        assert!(desk.tap(KEY_C));
+        assert!(desk.saved().is_empty(), "{url}");
+        assert!(desk.b.browser.engine.copied.is_empty(), "{url}");
+        assert_eq!(desk.done(), [r#""failed""#; 2], "{url}");
+    }
+}
+
+#[test]
+fn a_button_needs_real_input() {
+    let mut desk = Desk::showing("https://fotos.example/a.jpg", ViewerMedia::Image);
+    desk.says(URL, true, BridgeMessage::ViewerAct(ViewerAct::Save));
+    assert!(desk.saved().is_empty());
+    let view = desk.view();
+    desk.b.browser.guard.input(view, Instant::now());
+    desk.says(URL, true, BridgeMessage::ViewerAct(ViewerAct::Save));
+    assert_eq!(desk.saved(), ["https://fotos.example/a.jpg"]);
+}
+
+#[test]
+fn a_late_picture_answer_is_dropped() {
+    let mut desk = Desk::showing("https://fotos.example/a.jpg", ViewerMedia::Image);
+    assert!(desk.tap(KEY_C));
+    assert!(desk.tap(KEY_C));
+    let view = desk.view();
+    let answer = |desk: &mut Desk, id| {
+        let png = vec![1];
+        desk.events(vec![EngineEvent::ImagePng { view, id, png }]);
+    };
+    let [first, second] = desk.b.browser.engine.copy_ids[..] else {
+        unreachable!("two copies asked");
+    };
+    answer(&mut desk, first);
+    assert!(desk.done().is_empty(), "replaced by the second");
+    answer(&mut desk, second);
+    assert_eq!(desk.done(), [r#""copied""#]);
+    assert!(desk.b.browser.copy_wait.is_none(), "published once");
+}
+
+#[test]
+fn a_picture_is_taken_only_in_time_and_in_front() {
+    let now = Instant::now();
+    let (view, other) = (ViewId(1), ViewId(2));
+    let wait = CopyWait::new(7, view, now);
+    assert!(wait.takes(view, 7, Some(view), now + COPY_WAIT));
+    assert!(!wait.takes(
+        view,
+        7,
+        Some(view),
+        now + COPY_WAIT + Duration::from_millis(1)
+    ));
+    assert!(!wait.takes(view, 7, Some(other), now));
+    assert!(!wait.takes(other, 7, Some(other), now));
+    assert!(!wait.takes(view, 6, Some(view), now));
 }

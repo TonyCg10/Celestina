@@ -115,6 +115,40 @@ fn navigating_away_refuses_the_open_sheet() {
 }
 
 #[test]
+fn a_gallery_press_asks_no_second_question_and_keeps_images_alone() {
+    let (mut guard, now) = guard();
+    at(&mut guard, A, "https://a.example/", now);
+    let list = r#"[["https://a.example/1.jpg"],["https://a.example/2.jpg"]]"#;
+    let choice = berilo_gallery::Choice::new(berilo_gallery::parse(list, "https://a.example/"));
+    let folder = berilo_gallery::Target::Site("a.example".to_owned());
+    guard.gallery = choice.press().map(|q| (A, folder.clone(), q));
+    assert_eq!(
+        guard.gallery_due(now).map(|(_, due)| due.len()),
+        Some(2),
+        "both start at once"
+    );
+    let image = |id: u64, url: &str, mime: &str| EngineEvent::Request {
+        view: A,
+        id: RequestId(id),
+        request: Request::Download {
+            id: DownloadId(id as u32),
+            url: url.to_owned(),
+            original_url: url.to_owned(),
+            suggested_name: "1.jpg".to_owned(),
+            mime: mime.to_owned(),
+            total: None,
+        },
+    };
+    let first = guard.on_event(&image(1, "https://a.example/1.jpg", "image/jpeg"), now);
+    assert!(matches!(first.as_slice(), [Task::Reserve(job)]
+        if job.folder.as_ref() == Some(&folder) && !job.gesture));
+    assert_eq!(
+        guard.on_event(&image(2, "https://a.example/2.jpg", "text/html"), now),
+        vec![Task::Answer(RequestId(2), Answer::Deny)]
+    );
+}
+
+#[test]
 fn download_second_without_input_asks() -> Result<(), Box<dyn std::error::Error>> {
     let (mut guard, now) = guard();
     at(&mut guard, A, "https://a.example/", now);
@@ -165,6 +199,7 @@ fn reserved_file_becomes_a_row_and_answers_save_to() {
         total: Some(10),
         dangerous: false,
         gesture: true,
+        folder: None,
     };
     let path = PathBuf::from("/tmp/f.zip");
     let tasks = guard.reserved(job.clone(), Some(path.clone()));
@@ -192,6 +227,7 @@ fn an_executable_row_only_shows_its_folder() {
         total: None,
         dangerous: false,
         gesture: true,
+        folder: None,
     };
     guard.reserved(job, Some(PathBuf::from("/tmp/x.sh")));
     let done = EngineEvent::Download {
@@ -1482,4 +1518,73 @@ fn a_zoom_that_is_off_searches_nothing() {
     guard.pointer(A, now);
     let main = a_frame("m", ZOOM_PAGE, true);
     assert_eq!(says(&mut guard, &main, zoom_find(1), now), []);
+}
+
+fn gallery_of(urls: &str) -> (ViewId, berilo_gallery::Target, berilo_gallery::Queue) {
+    let images = berilo_gallery::parse(urls, "https://a.example/");
+    let queue = berilo_gallery::Choice::new(images).press();
+    let folder = berilo_gallery::Target::Site("a.example".to_owned());
+    (A, folder, queue.unwrap_or_default())
+}
+
+fn image_download(id: u64, url: &str) -> EngineEvent {
+    EngineEvent::Request {
+        view: A,
+        id: RequestId(id),
+        request: Request::Download {
+            id: DownloadId(id as u32),
+            url: url.to_owned(),
+            original_url: url.to_owned(),
+            suggested_name: "1.jpg".to_owned(),
+            mime: "image/jpeg".to_owned(),
+            total: None,
+        },
+    }
+}
+
+#[test]
+fn a_stopped_gallery_s_late_answers_are_dropped_after_the_next_press() {
+    let (mut guard, now) = guard();
+    at(&mut guard, A, "https://a.example/", now);
+    guard.start_gallery(gallery_of(r#"[["https://a.example/1.jpg"]]"#), now);
+    guard.gallery_due(now);
+    for (_, _, queue) in guard.gallery.iter_mut() {
+        queue.cancel();
+    }
+    guard.start_gallery(gallery_of(r#"[["https://a.example/2.jpg"]]"#), now);
+    guard.gallery_due(now);
+    assert_eq!(
+        guard.on_event(&image_download(1, "https://a.example/1.jpg"), now),
+        vec![Task::Answer(RequestId(1), Answer::Deny)]
+    );
+    assert!(matches!(
+        guard
+            .on_event(&image_download(2, "https://a.example/2.jpg"), now)
+            .as_slice(),
+        [Task::Reserve(_)]
+    ));
+}
+
+#[test]
+fn a_gallery_stopped_while_a_file_is_reserved_leaves_no_row() {
+    let (mut guard, now) = guard();
+    at(&mut guard, A, "https://a.example/", now);
+    guard.start_gallery(gallery_of(r#"[["https://a.example/1.jpg"]]"#), now);
+    guard.gallery_due(now);
+    let tasks = guard.on_event(&image_download(1, "https://a.example/1.jpg"), now);
+    let [Task::Reserve(job)] = tasks.as_slice() else {
+        unreachable!("the gallery's: {tasks:?}");
+    };
+    for (_, _, queue) in guard.gallery.iter_mut() {
+        queue.cancel();
+    }
+    let path = PathBuf::from("/tmp/a.example/1.jpg");
+    assert_eq!(
+        guard.reserved(job.clone(), Some(path.clone())),
+        vec![
+            Task::Answer(RequestId(1), Answer::Deny),
+            Task::Discard(path)
+        ]
+    );
+    assert!(guard.downloads.rows.is_empty());
 }

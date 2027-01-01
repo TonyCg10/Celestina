@@ -45,6 +45,7 @@ impl<E: Host> Browser<E> {
             PageAction::Forward => return vec![Effect::Forward],
             PageAction::Reload => return vec![Effect::Reload],
             PageAction::Print => return vec![Effect::Print],
+            PageAction::Images => self.open_gallery(view),
             PageAction::Open(url) => {
                 return self.run_tasks(vec![Task::OpenTab {
                     view,
@@ -77,7 +78,10 @@ impl<E: Host> Browser<E> {
                 self.guard.input(view, Instant::now());
                 self.engine.save(view, &url);
             }
-            PageAction::CopyImage(url) => self.engine.copy_image(view, &url),
+            PageAction::CopyImage(url) => {
+                let id = self.ask_copy(view);
+                self.engine.copy_image(view, &url, id);
+            }
             PageAction::Edit(command) => {
                 self.guard.input(view, Instant::now());
                 self.engine.edit(view, command);

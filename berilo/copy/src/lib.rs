@@ -12,6 +12,43 @@ use berilo_settings_ui::{KeyNames, ListData, ListRow, ListWords, Texts};
 /// The notice of a full-screen page, after the site's name.
 pub const FULLSCREEN_IS_ON: &str = "está en pantalla completa";
 pub const FULLSCREEN_HOW: &str = "Pulsa Esc para salir";
+/// The image zoom's badge, buttons and answers (BER-30).
+pub const ZOOM_NATURAL: &str = "tamaño real";
+pub const ZOOM_SEARCHING: &str = "Buscando el original…";
+pub const ZOOM_ORIGINAL: &str = "Original";
+pub const ZOOM_KEY_COPY: &str = "copiar";
+pub const ZOOM_KEY_SAVE: &str = "guardar";
+pub const ZOOM_COPY: &str = "Copiar";
+pub const ZOOM_SAVE_ORIGINAL: &str = "Guardar original";
+pub const ZOOM_UNPIN: &str = "Soltar";
+pub const ZOOM_PINNED: &str = "Fijado · Esc cierra";
+pub const ZOOM_COPIED: &str = "Copiado";
+pub const ZOOM_SAVED: &str = "Guardado en Descargas";
+pub const ZOOM_SAVED_ELSEWHERE: &str = "Guardado";
+pub const ZOOM_FAILED: &str = "No se pudo bajar el original";
+pub const ZOOM_RETRY: &str = "reintentar";
+pub const ZOOM_PARTS: &str = "Vídeo por partes: no se puede guardar";
+pub const ZOOM_KEY_COPY_ADDRESS: &str = "copiar dirección";
+pub const ZOOM_COPY_ADDRESS: &str = "Copiar dirección";
+pub const ZOOM_SAVE: &str = "Guardar";
+pub const ZOOM_MUTED: &str = "sin sonido";
+pub const ZOOM_PAUSE: &str = "Pausa";
+pub const ZOOM_PLAY: &str = "Reproducir";
+
+/// The capsule of a video key (speed and skips).
+pub const VIDEO_NORMAL_SPEED: &str = "Velocidad normal";
+
+/// A speed given in quarters: `1,25×`.
+pub fn video_rate(quarters: u8) -> String {
+    let rest = ["", ",25", ",5", ",75"][usize::from(quarters % 4)];
+    format!("{}{rest}\u{d7}", quarters / 4)
+}
+
+pub fn video_skip(forward: bool, seconds: u8) -> String {
+    let sign = if forward { '+' } else { '\u{2212}' };
+    format!("{sign}{seconds} s")
+}
+
 /// The link capsule names these addresses instead of showing them.
 pub const LINK_RUNS_CODE: &str = "Ejecuta código de esta página (javascript:)";
 pub const LINK_HOLDS_DATA: &str = "Abre datos escritos en el propio enlace (data:)";
@@ -93,6 +130,81 @@ pub const PAGE_FORWARD: &str = "Adelante";
 pub const PAGE_RELOAD: &str = "Recargar";
 pub const PAGE_PRINT: &str = "Imprimir…";
 pub const PAGE_COPY_URL: &str = "Copiar dirección de la página";
+pub const PAGE_IMAGES: &str = "Descargar las imágenes…";
+
+// Gallery download.
+pub const GALLERY_TITLE: &str = "Imágenes de la página";
+pub const GALLERY_SEARCHING: &str = "Buscando imágenes…";
+pub const GALLERY_SEARCHING_DETAIL: &str = "Se recorre la página para que carguen las diferidas.";
+pub const GALLERY_EMPTY: &str = "No hay imágenes grandes aquí";
+pub const GALLERY_EMPTY_DETAIL: &str = "Prueba a bajar el tamaño mínimo.";
+pub const GALLERY_ALL: &str = "Todas";
+pub const GALLERY_NONE: &str = "Ninguna";
+pub const GALLERY_STOP: &str = "Parar";
+pub const GALLERY_CANCEL: &str = "Cancelar";
+pub const GALLERY_CLOSE: &str = "Cerrar";
+pub const GALLERY_CHANGE: &str = "Cambiar…";
+pub const GALLERY_OPEN: &str = "Abrir carpeta";
+pub const GALLERY_RETRY: &str = "Reintentar";
+pub const GALLERY_REFUSED: &str = "Berilo no descarga en esa carpeta";
+pub const GALLERY_BUSY: &str = "Ya hay otra descarga de imágenes en marcha";
+pub const GALLERY_ELSEWHERE: &str = "También en la isla y en Descargas.";
+
+pub fn gallery_counts(found: usize, chosen: usize) -> String {
+    format!("{found} encontradas · {chosen} elegidas")
+}
+
+pub fn gallery_size(min: u32) -> String {
+    match min {
+        0 => "Cualquier tamaño".to_owned(),
+        min => format!("Más de {min} px"),
+    }
+}
+
+pub fn gallery_download(count: usize) -> String {
+    format!("Descargar {count}")
+}
+
+/// Where a gallery goes, as its footer says it.
+pub fn gallery_folder(site: &str, standard: bool) -> String {
+    if standard {
+        format!("Descargas/{site}")
+    } else {
+        format!("{site}, en tu carpeta de descargas")
+    }
+}
+
+pub fn gallery_progress(done: usize, total: usize) -> String {
+    format!("Descargando {done} de {total}")
+}
+
+pub fn gallery_started(total: usize, folder: &str) -> String {
+    format!("Imágenes pedidas: {total}. Carpeta: {folder}")
+}
+
+/// Where the images that did make it are, once some did not.
+pub fn gallery_rest(done: usize, folder: &str) -> String {
+    format!("Las otras {done} están en {folder}.")
+}
+
+/// A tile's label: which image of how many, its size and whether it is chosen.
+pub fn gallery_image(at: usize, of: usize, size: &str, chosen: bool) -> String {
+    let size = if size.is_empty() {
+        String::new()
+    } else {
+        format!(", {size} px")
+    };
+    let chosen = if chosen { "elegida" } else { "sin elegir" };
+    format!("Imagen {at} de {of}{size}, {chosen}")
+}
+
+pub fn gallery_finished(done: usize) -> String {
+    format!("Imágenes descargadas: {done}")
+}
+
+pub fn gallery_failed(failed: usize) -> String {
+    format!("Imágenes que no se bajaron: {failed}")
+}
 
 pub fn page_search(text: &str, engine: &str) -> String {
     format!("Buscar «{text}» con {engine}")
@@ -815,7 +927,7 @@ pub const SETTINGS_SECTIONS: &[SectionWords] = sections! {
     "Descargas" "arrow-down" ["Dónde", "Cómo"];
     "Datos" "clock-arrow-up" ["Historial", "Datos de los sitios", "Estos ajustes"];
     "Bóveda" "key" ["Bloqueo", "Desbloqueo", "Rellenar", "Cuenta"];
-    "Atajos" "keyboard" ["Pestañas", "Espacios", "Página"];
+    "Atajos" "keyboard" ["Pestañas", "Espacios", "Página", "Vídeo"];
     "Paquetes" "package" ["Paquetes"];
     "Importar" "folder-down" ["Desde otros navegadores"];
 };
@@ -935,6 +1047,14 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "key_print" "Imprimir" "" [];
     "key_vault" "Bóveda" "" [];
     "key_finder" "Buscador" "" [];
+    "video_keys" "Teclas de vídeo" "En cualquier vídeo, salvo escribiendo en un campo." [];
+    "video_key_back" "Retroceder" "" [];
+    "video_key_forward" "Avanzar" "" [];
+    "video_key_slower" "Más lento" "" [];
+    "video_key_faster" "Más rápido" "" [];
+    "video_key_normal" "Velocidad normal" "" [];
+    "video_back_seconds" "Segundos al retroceder" "" ["2 s", "5 s", "10 s", "15 s", "30 s"];
+    "video_forward_seconds" "Segundos al avanzar" "" ["2 s", "5 s", "10 s", "15 s", "30 s"];
     "packages" "Usar paquetes en este perfil" "" [];
     "image_zoom" "Ampliador de imágenes" "De casa · todos los sitios" [];
     "image_zoom_originals" "Buscar la imagen original" "" [];
@@ -1031,6 +1151,7 @@ pub const SETTINGS_TEXTS: Texts = Texts {
     recording: "Pulsa las teclas…",
     reserved_key: "Berilo o la edición de texto lo necesitan",
     unusable_key: "Hace falta Ctrl o Alt",
+    unusable_video_key: "Una sola tecla, sin Ctrl ni Alt",
     taken_key: |name| format!("Ya lo usa «{name}»"),
     reset: "Restablecer",
     reset_all: "Restablecer todos",

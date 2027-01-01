@@ -97,7 +97,7 @@ impl TextRule {
 }
 
 /// A folder threat model 5.6 never downloads into.
-fn refused_folder(path: &Path) -> bool {
+pub fn refused_folder(path: &Path) -> bool {
     let var = |name| {
         std::env::var_os(name)
             .map(PathBuf::from)

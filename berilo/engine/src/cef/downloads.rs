@@ -27,6 +27,13 @@ fn blocked(url: &str) -> bool {
     FILTER.get().is_some_and(|filter| filter(url))
 }
 
+/// Tells whoever asked for `url` that no request comes for it.
+fn refused(browser: Option<&mut Browser>, url: String) {
+    state::emit(super::client::id(browser), |view| {
+        EngineEvent::DownloadRefused { view, url }
+    });
+}
+
 /// Download state the UI thread keeps: what Berilo allowed, what it denied,
 /// and the callback that cancels each running one.
 #[derive(Default)]
@@ -69,13 +76,14 @@ wrap_download_handler! {
     impl DownloadHandler {
         fn can_download(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             url: Option<&CefString>,
             _request_method: Option<&CefString>,
         ) -> ::std::os::raw::c_int {
             let url = url.map(|u| u.to_string()).unwrap_or_default();
             if blocked(&url) {
                 tracing::info!("a download from a listed host was stopped");
+                refused(browser, url);
                 return 0;
             }
             1
@@ -97,6 +105,7 @@ wrap_download_handler! {
             let original_url = text(item.original_url());
             if blocked(&url) || blocked(&original_url) {
                 state::with(|s| s.downloads.denied.insert(id));
+                refused(browser, original_url);
                 return 1;
             }
             let request = Request::Download {

@@ -442,6 +442,8 @@ a second from a frame, that frame is ignored until it navigates.
 | `field-gone` | nothing | Closes that frame's list | None, ever |
 | `viewer` | `ask`, `open` or `closed` | The house image viewer. Taken only with `image_zoom` on and from the view in front (`closed` also from behind); `open` only from the main frame or one whose site equals the top's. The package repeats `open` every 500 ms and Berilo forgets a viewer after 2 s without it. `open` lets Berilo take a real `+` or `−` with no Ctrl, Alt or Logo while the page or glance has the keys, or Ctrl and the wheel over it, to change `image_zoom_percent`; a navigation, a tab switch or `closed` ends it. `ask` is also answered with the zoom's switches (6.5) | To that frame: `viewer-size` (percent, 20 to 90) and, on `ask`, `zoom-settings` |
 | `zoom-find` | JSON: token, shown address, its width and height, `link` (an address or empty), `named` ≤ 8 and `page` ≤ 4 addresses | Starts a search for a sharper picture, under 6.5 | `zoom-found` |
+| `viewer-source` | JSON: `url` (at most 4096 B; only the scheme when it is not `http(s)`), `media` (`image`, `gif`, `video`) | What the open viewer shows, for its keys and buttons (6.5). Taken as `open` is, from a visible view; kept only for the viewer that frame already has open | None |
+| `viewer-act` | `copy` or `save` | A press on a pinned viewer's button (6.5). Taken as above and only within 1 s of real input to that view, for the live viewer of that frame | `viewer-done` |
 | `zoom-used` | JSON: token, kind of source | Taken once, for the view's last search and from its frame; goes to the site's memory | None |
 | `dirty` | bool | Tab not slept on inactivity (at most 24 h) | None |
 | `scroll` | one number | Restored on wake | None |
@@ -451,11 +453,14 @@ a second from a frame, that frame is ignored until it navigates.
 | `clipboard-read` | whether it takes a picture | Section 6.3 | The selection or a refusal, after native checks |
 | `signup` | user ≤ 4096 B (may be empty) and password, 1 to 4096 B | Handed to Berilo's window as a possible new account of that frame's origin. Taken only within 2 s of real input to that document's view, from `https:` or loopback, from the top frame or one whose site (scheme included) equals the top's, not on a certificate exception, and once a second per frame | None, ever |
 | `signup-gone` | nothing | That frame's last taken `signup` has lost its form. Told once; the page script says it when the password field leaves or is hidden, and on leaving the document. A new document in the frame, or in the top one, counts the same | None, ever |
+| `video` | `ask`; or `rate`, `normal`, `back` or `forward`, one number (a speed from 0.25 to 4.0 in steps of 0.25; 1 for `normal`; 2, 5, 10, 15 or 30 seconds) and x, y, w, h as fractions of the viewport | The house video keys. A cue draws Berilo's capsule over that rectangle, clamped to the page, for 800 ms: only with `video_keys` on, within 1 s of real input to that view, and from the view in front. No setting changes by it | To `ask`, that frame: `video-settings` |
+| `gallery-list` | JSON text ≤ 2.5 MB: rows of address, width, height | The top frame's images, asked by the page menu (6.6). Taken from the main frame alone, and only by a card that is waiting for one | None |
 | `pkg-storage` | package id, op, key ≤ 256 B, value ≤ 64 KiB | Section 6.2 | That package's own stored value for that site |
 
 Berilo to page: `config` (packages and their settings), `fill`, `fill-code` and
 `fill-user` (the user name alone) (7.5, 7.6), `paste` and `clipboard-answer` (6.3), screen frames (6.4),
-`viewer-size`, `zoom-settings` and `zoom-found` (6.5). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
+`viewer-size`, `viewer-words`, `viewer-do` (`pin`, `close`), `viewer-done` (`copied`, `saved`, `failed`,
+`blob`), `zoom-settings` and `zoom-found` (6.5), `video-settings`, and `gallery-find` (6.6, to the main frame). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
 
 Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; add
@@ -485,6 +490,19 @@ New account (`signup`):
 A page cannot write a setting through `viewer`: only the key does. Forging it costs the page its own `+`
 and `−` and tells it the size, which it can measure on a picture anyway. A frame of another site cannot
 take those keys from the page around it.
+
+Video keys (house package `video`). The page script hands each trusted key without Ctrl, Alt or Logo to the
+package from a listener older than the page's, and the package takes it (the page never hears it) only when
+nothing types and the frame holds a video. A focused custom element
+with no open shadow root counts as typing, in this package and in the zoom. The zoom's `blob:` video is a
+mirror, so the keys act on the page's own. All of it runs in the page's world: a page can forge the package's
+events, its settings and its cues, or read them. It gains no more than it had, which is its own videos, and
+learns the five keys and the two skips the person chose. A forged cue shows only Berilo's own words with a
+number from the closed set, and only just after the person acted in that page. With `video_keys` off the
+package is not run, and a script already in a page is told so and gets no capsule. A video inside a frame of
+another origin has no place Berilo can trust or know: the capsule goes to the top of the page. Tests:
+`rate_steps_and_limits`, `a_video_message_changes_no_setting` and, in the CEF harness,
+`typing_keeps_its_letters`, `no_video_keeps_the_key`.
 
 ### 6.2 Packages
 
@@ -580,6 +598,36 @@ acted on: nothing is resolved or fetched. The page hears a change at its next re
   the older one's fetches.
 - A source that is not `https:` is answered empty: no resolver, no fetch.
 
+**Videos** (BER-30). A video the page shows clearly smaller than the viewer would opens too, muted and looping
+(still with reduced motion), as the page's own element under the page's rules: Berilo fetches and searches
+nothing for it. A `blob:` video is mirrored with `captureStream`.
+
+**Pin, copy and save** (BER-30). While a viewer is open (the same condition as `+` and `−`), a real `F`,
+`C`, `G` or Esc with no Ctrl, Alt, Logo or Shift is Berilo's and the page never gets it; leaving full screen
+and closing a glance keep Esc first. Everything the page says about the viewer is hostile.
+
+- The address is used only if it is `http(s)`, without credentials, on a public host (the rule of the
+  fetch below, `http` allowed) and at most 4096 B; never `file:`, `data:`, a private or local address.
+  Anything else is refused and the viewer says so.
+- Save is the page's own kind of download, with the page's session, under 5.6 whole: name, class, malware
+  list, `O_EXCL`, and the question for a second download without new input. The key counts as the press
+  for the downloads' rule alone; it gives the page no input. `blob:` is not saved.
+- Copy of an image is Chromium's image download **without cookies and past the cache**: a page can name
+  another site's address, and a signed-in picture of it must not reach the clipboard, from where a page
+  with clipboard read would take it. An image behind a sign-in does not copy. One picture is on its way to
+  the clipboard at a time, the menu's or the zoom's: a later request replaces it, and an answer is
+  published only within 5 s and with its view still in front. A GIF or a video copies the address; a
+  `blob:` video copies the address of its frame, as Berilo holds it.
+
+Residual risks: a page can claim a viewer is open and show Berilo any public address, so the person's
+`F`, `C`, `G` or Esc meant for the page does that instead: a file saved or the clipboard written, which
+the page could do itself on that key. A button's message can be forged just after real input: one act for one input, which it spends, as a
+page's own copy does. The address rule is checked once: a redirect of the download is Chromium's and the malware list's,
+and a public name that leads to a private address passes. Tests: `viewer_keys_need_a_viewer`,
+`save_goes_through_the_download_rules`, `blob_is_not_saved`, `a_credentialed_address_is_refused`,
+`a_button_needs_real_input`, `a_viewer_button_spends_its_input`,
+`a_late_picture_answer_is_dropped`, `a_picture_is_taken_only_in_time_and_in_front`.
+
 **The linked page** is read by the page script, not by Berilo: only a same-origin link that names no
 image, a GET in `same-origin` mode (no redirect to another origin) without cookies or HTTP credentials
 (the author's decision, 2027-01-01), once per link, 5 s, 2 MiB, read as text and never parsed as HTML. It is a
@@ -650,6 +698,42 @@ Tests: `a_search_without_pointer_input_is_dropped`, `a_search_of_a_foreign_frame
 `nothing_is_noted_with_history_off`, `it_is_cleared_with_the_history`; in the CEF harness
 `resolver_runs_rules_with_no_network`, `samples_are_decoded_with_no_network`,
 `a_logo_never_replaces_the_thumbnail`.
+
+### 6.6 Gallery download
+
+The page menu asks the top frame for its images. The collector (`paquetes/galeria/recoger.js`, part of
+the bridge script, started by `gallery-find` alone, no event of the page) scrolls so that deferred images
+load and answers with addresses and sizes. Its answer is the page's word. The rules are `berilo-gallery`'s:
+
+- Addresses: `http(s)`, no credentials, at most 500 and 4096 B each, and a public host or the page's own
+  on the page's own port.
+- The list is read only by a card that is still searching, and of it at most 2000 rows.
+- Thumbnails, of the tiles in and about the grid's view alone: `DownloadImage` at 256 px by the page's renderer, without cookies. Berilo decodes none.
+- Nothing is downloaded without the press on "Descargar". That one press covers every chosen image: the
+  second-download question (5.6) is not asked again for them.
+- Each download takes 5.6's name, class, malware list and `O_EXCL` rules, into `<downloads>/<site>`
+  (ASCII registrable domain; a link or a file under that name is refused). Only an answer typed JPEG,
+  PNG, GIF, WebP, AVIF or BMP is kept, with an extension of its type, which survives the cut of a long
+  name. SVG is not: opened, it runs script.
+- Four at a time; an address with neither download nor refusal for 60 s counts as failed.
+- A stopped gallery's addresses not yet answered are still its own after another press: their answer is
+  dropped for those 60 s. A file being reserved when the gallery stops is removed, with no download row.
+- "Reintentar" is another press, over the failed addresses alone, with every rule above again. A stopped
+  download is not retried.
+- "Cambiar…" takes a folder from the system's dialog, for that gallery alone; no setting changes. 5.6's
+  refused folders are refused at the dialog's answer and again where the file is reserved, and a chosen
+  folder that is gone fails the image: no other folder takes it.
+- A download the malware list stops before Berilo is asked is reported (`DownloadRefused`), so the gallery
+  and the viewer (6.5, `viewer-done failed`) do not wait for a request that never comes.
+
+Residual: a redirect of a chosen address is followed as for any download. One that answers after its 60 s
+is an ordinary download of the page, under 5.6's second-download question.
+
+Tests: `only_http_images`, `five_hundred_at_most`, `folder_from_site`, `a_non_image_answer_is_dropped`,
+`nothing_downloads_without_the_press`, `a_retry_holds_the_failed_addresses_alone`,
+`a_refused_save_tells_the_viewer`, `a_long_name_keeps_the_image_extension`,
+`a_stopped_gallery_s_late_answers_are_dropped_after_the_next_press`,
+`a_gallery_stopped_while_a_file_is_reserved_leaves_no_row`.
 
 ## 7. Vault
 

@@ -492,10 +492,24 @@ pub enum EngineEvent {
         view: ViewId,
         menu: PageMenu,
     },
+    /// A download of `url` that the malware filter stopped before Berilo was
+    /// asked: no [`Request::Download`] comes for it.
+    DownloadRefused {
+        view: ViewId,
+        url: String,
+    },
+    /// The picture [`Engine::thumbnail`] asked for, as RGBA and its size.
+    Thumbnail {
+        view: ViewId,
+        id: u32,
+        picture: Option<(Vec<u8>, (u32, u32))>,
+    },
     /// The image [`Engine::copy_image`] asked for, as the PNG CEF encoded
     /// from its own bitmap.
     ImagePng {
         view: ViewId,
+        /// The number the request carried.
+        id: u32,
         png: Vec<u8>,
     },
     /// A renderer runs unconfined (4.1 step 6): every view was closed and no
@@ -833,7 +847,13 @@ pub trait Engine {
     /// [`Request::Download`].
     fn save(&mut self, _view: ViewId, _url: &str) {}
     /// Fetches the image at `url` for the clipboard ([`EngineEvent::ImagePng`]).
-    fn copy_image(&mut self, _view: ViewId, _url: &str) {}
+    fn copy_image(&mut self, _view: ViewId, _url: &str, _id: u32) {}
+    /// The same without cookies, for an address the page named itself: a
+    /// signed-in picture of another site must not reach the clipboard.
+    fn copy_picture(&mut self, _view: ViewId, _url: &str, _id: u32) {}
+    /// A small decode of the image at `url` by the view's renderer, without
+    /// cookies; the answer comes as [`EngineEvent::Thumbnail`] with `id`.
+    fn thumbnail(&mut self, _view: ViewId, _url: &str, _id: u32) {}
     /// Asks the resolver for the originals of the picture at `url`; the
     /// answer comes as one [`EngineEvent::Resolved`] with the returned number.
     /// It always comes, but from a resolver that hangs or cannot open only

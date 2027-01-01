@@ -37,7 +37,10 @@ pub fn event_view(event: &EngineEvent) -> Option<ViewId> {
         | EngineEvent::FrameReady { view, .. }
         | EngineEvent::CertState { view, .. }
         | EngineEvent::Capturing { view, .. }
-        | EngineEvent::FrameBlocked { view, .. } => Some(*view),
+        | EngineEvent::FrameBlocked { view, .. }
+        | EngineEvent::DownloadRefused { view, .. }
+        | EngineEvent::Thumbnail { view, .. }
+        | EngineEvent::ImagePng { view, .. } => Some(*view),
         _ => None,
     }
 }

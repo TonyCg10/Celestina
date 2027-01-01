@@ -11,13 +11,19 @@ use url::Url;
 
 /// House packages: (manifest, [(file, text)]). Built in, so nothing on disk
 /// can change what runs on every site.
-const HOUSE: &[(&str, &[(&str, &str)])] = &[(
-    include_str!("../../paquetes/ampliador/manifest.toml"),
-    &[(
-        "ampliador.js",
-        include_str!("../../paquetes/ampliador/ampliador.js"),
-    )],
-)];
+const HOUSE: &[(&str, &[(&str, &str)])] = &[
+    (
+        include_str!("../../paquetes/ampliador/manifest.toml"),
+        &[(
+            "ampliador.js",
+            include_str!("../../paquetes/ampliador/ampliador.js"),
+        )],
+    ),
+    (
+        include_str!("../../paquetes/video/manifest.toml"),
+        &[("video.js", include_str!("../../paquetes/video/video.js"))],
+    ),
+];
 
 /// A package ready to run: its code and style as checked.
 #[derive(Clone, Debug)]
@@ -97,12 +103,17 @@ impl Loaded {
 /// The id of the house image zoom.
 const IMAGE_ZOOM: &str = "ampliador";
 
+/// The id of the house video keys.
+const VIDEO_KEYS: &str = "video";
+
 /// The packages of a window's profile.
 #[derive(Clone, Debug, Default)]
 pub struct Packages {
     loaded: Vec<Loaded>,
     /// The house image zoom is turned off.
     zoom_off: bool,
+    /// The house video keys are turned off.
+    video_off: bool,
     /// The profile runs no package.
     off: bool,
     /// Hosts no package runs on, nor on their subdomains.
@@ -151,6 +162,11 @@ impl Packages {
         self.zoom_off = !on;
     }
 
+    /// Turns the house package `video` on or off; it stays listed.
+    pub fn set_video_keys(&mut self, on: bool) {
+        self.video_off = !on;
+    }
+
     /// Whether any runs in this profile, and the hosts none runs on.
     pub fn set_rules(&mut self, on: bool, blocked: &[String]) {
         self.off = !on;
@@ -189,7 +205,10 @@ impl Packages {
             return ForFrame::default();
         }
         let mut out = ForFrame::default();
-        let off = |l: &&Loaded| self.zoom_off && l.package.manifest.id == IMAGE_ZOOM;
+        let off = |l: &&Loaded| {
+            let id = l.package.manifest.id.as_str();
+            (self.zoom_off && id == IMAGE_ZOOM) || (self.video_off && id == VIDEO_KEYS)
+        };
         for loaded in self
             .loaded
             .iter()
@@ -218,8 +237,8 @@ mod tests {
         let (house, broken) = Packages::house();
         assert!(broken.is_empty(), "{broken:?}");
         let frame = house.for_frame("https://news.example.org/");
-        assert_eq!(frame.scripts.len(), 1);
-        assert_eq!(frame.scripts[0].0, "ampliador");
+        let ids: Vec<&str> = frame.scripts.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["ampliador", "video"]);
         assert!(
             frame.scripts[0].1.contains("DOMContentLoaded"),
             "run at document end"
@@ -227,12 +246,16 @@ mod tests {
     }
 
     #[test]
-    fn the_image_zoom_runs_only_while_it_is_on() {
+    fn a_house_package_runs_only_while_it_is_on() {
         let (mut house, _) = Packages::house();
+        let runs = |p: &Packages| p.for_frame("https://a.example/").scripts.len();
         house.set_image_zoom(false);
-        assert_eq!(house.for_frame("https://a.example/"), ForFrame::default());
+        assert_eq!(runs(&house), 1);
+        house.set_video_keys(false);
+        assert_eq!(runs(&house), 0);
         house.set_image_zoom(true);
-        assert_eq!(house.for_frame("https://a.example/").scripts.len(), 1);
+        house.set_video_keys(true);
+        assert_eq!(runs(&house), 2);
     }
 
     #[test]

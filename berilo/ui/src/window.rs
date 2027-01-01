@@ -250,6 +250,9 @@ pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     if ui.vault_asking() {
         return ui.web.vault.modal(cx);
     }
+    if let Some(card) = ui.web.gallery.view(cx) {
+        return Some(card);
+    }
     if let Some(card) = &ui.import {
         return Some(super::import::view(card, cx));
     }

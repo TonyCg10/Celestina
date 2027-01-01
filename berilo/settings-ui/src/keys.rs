@@ -1,6 +1,6 @@
 //! Keyboard shortcuts: the ids and the table Berilo registers with its window, how a combination is written, and recording one on the page.
 
-use berilo_settings::{shortcuts, Combo, Refused, Settings, ShortcutId};
+use berilo_settings::{shortcuts, Combo, Refused, Settings, ShortcutId, VideoKey};
 /// The keyboard shortcuts, by the id `WindowOptions::shortcuts` carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
@@ -239,6 +239,44 @@ pub(crate) enum Pressed {
     /// Take this combination, or none.
     Take(Option<Combo>),
     Refuse(Refused),
+}
+
+/// A key pressed while a video key is recorded: one character, without Ctrl,
+/// Alt or Logo, and without Shift for a letter.
+pub(crate) fn pressed_video(
+    keysym: u32,
+    (ctrl, shift, alt, logo): (bool, bool, bool, bool),
+) -> VideoPressed {
+    match pressed(keysym, false, false, false, false) {
+        Pressed::Wait => return VideoPressed::Wait,
+        Pressed::Cancel => return VideoPressed::Cancel,
+        _ => {}
+    }
+    if ctrl || alt || logo {
+        return VideoPressed::Refuse;
+    }
+    if keysym == 0xff08 && !shift {
+        return VideoPressed::Take(None);
+    }
+    // The keysyms of Latin-1 are their own characters.
+    let typed = matches!(keysym, 0x21..=0x7e | 0xa1..=0xff)
+        .then(|| char::from_u32(keysym))
+        .flatten();
+    match typed {
+        Some(c) if !(shift && c.to_lowercase().ne(c.to_uppercase())) => {
+            let lower = c.to_lowercase().next().filter(|c| VideoKey::usable(*c));
+            lower.map_or(VideoPressed::Refuse, |c| VideoPressed::Take(Some(c)))
+        }
+        _ => VideoPressed::Refuse,
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum VideoPressed {
+    Wait,
+    Cancel,
+    Take(Option<char>),
+    Refuse,
 }
 
 pub(crate) fn pressed(keysym: u32, ctrl: bool, shift: bool, alt: bool, logo: bool) -> Pressed {

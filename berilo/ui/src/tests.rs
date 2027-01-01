@@ -2182,6 +2182,24 @@ mod settings_page {
         };
         let mut ask_delete = Ui::new(&p);
         ask_delete.delete_space(SpaceId(1), &p);
+        let mut gallery = Ui::new(&p);
+        let list: Vec<String> = (0..40)
+            .map(|i| format!("[\"https://a.example/{i}.jpg\",4000,2667]"))
+            .collect();
+        let found = berilo_gallery::parse(&format!("[{}]", list.join(",")), "https://a.example/");
+        let view = berilo_engine::ViewId(1);
+        gallery
+            .web
+            .gallery
+            .search(view, "a.example".to_owned(), true);
+        gallery
+            .web
+            .gallery
+            .listed(view, berilo_gallery::Choice::new(found));
+        let grid = DialogSize::Sheet {
+            max: (920.0, 560.0),
+            inset: (48.0, 48.0),
+        };
 
         for (name, ui) in &pages {
             let build = |theme: &Theme, size| window_at(ui, &p, theme, size);
@@ -2198,6 +2216,7 @@ mod settings_page {
             ("ask", &ask, wide),
             ("text", &typed, wide),
             ("list", &listed, list_sheet.width(size.0, &theme)),
+            ("gallery", &gallery, grid.width(size.0, &theme)),
         ] {
             let build = |theme: &Theme, size| dialog_at(ui, theme, size);
             assert_eq!(faults(&build), vec![], "{name}");

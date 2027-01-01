@@ -37,5 +37,7 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 url = "2.5.9"
 
 [dev-dependencies]
+# The page list the gallery card is fitted with.
+berilo-gallery = { path = "../gallery" }
 # The control surface and layout a view test builds its views with.
 celestina-app = { path = "../../celestina/crates/celestina-app", default-features = false, features = ["test-support"] }

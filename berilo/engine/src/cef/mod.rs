@@ -1467,9 +1467,21 @@ impl Engine for CefEngine {
         }
     }
 
-    fn copy_image(&mut self, view: ViewId, url: &str) {
+    fn copy_image(&mut self, view: ViewId, url: &str, id: u32) {
         if let Some(live) = self.views.get(&view) {
-            client::copy_image(&live.browser, url);
+            client::copy_image(&live.browser, url, id, true);
+        }
+    }
+
+    fn thumbnail(&mut self, view: ViewId, url: &str, id: u32) {
+        if let Some(live) = self.views.get(&view) {
+            client::thumbnail(&live.browser, url, id);
+        }
+    }
+
+    fn copy_picture(&mut self, view: ViewId, url: &str, id: u32) {
+        if let Some(live) = self.views.get(&view) {
+            client::copy_image(&live.browser, url, id, false);
         }
     }
 

@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use berilo_settings::{
     ActionId, CertificateMemory, Choice, Combo, Dns, History, OnExit, OwnEngine, Refused, Section,
-    Settings, ShortcutId, VaultServer, Words, ALL,
+    Settings, ShortcutId, SkipSeconds, VaultServer, VideoKey, Words, ALL,
 };
 use celestina_app::{wheel_key, Key};
 use celestina_app_kit::scroll::{Follow, ScrollGesture};
@@ -79,6 +79,7 @@ fn texts() -> Texts {
         },
         recording: "recording",
         reserved_key: "reserved",
+        unusable_video_key: "one key",
         unusable_key: "unusable",
         taken_key: |name| format!("taken by {name}"),
         reset: "reset",
@@ -817,8 +818,8 @@ fn a_refused_combination_says_why_and_keeps_recording() {
         ),
     ] {
         assert_eq!(page.record(key, held, &settings), Some(Vec::new()));
-        assert_eq!(page.refused, Some((ShortcutId::Print, why)));
-        assert_eq!(page.recording(), Some(ShortcutId::Print));
+        assert_eq!(page.refused, Some((Slot::Keys(ShortcutId::Print), why)));
+        assert_eq!(page.recording(), Some(Slot::Keys(ShortcutId::Print)));
     }
     assert_eq!(page.record(0xff1b, BARE, &settings), Some(Vec::new()));
     assert!(page.recording().is_none() && page.refused.is_none());
@@ -856,7 +857,7 @@ fn no_recording_survives_what_takes_its_row_away() {
     }
     let mut page = recording("key_print");
     page.click(k_setting("key_home"), &settings, &facts);
-    assert_eq!(page.recording(), Some(ShortcutId::Home));
+    assert_eq!(page.recording(), Some(Slot::Keys(ShortcutId::Home)));
 }
 
 #[test]
@@ -884,8 +885,78 @@ fn a_changed_row_resets_alone_or_with_all() {
     assert_eq!(page.click(k_reset(at), &settings, &facts), Some(Vec::new()));
     assert_eq!(
         page.refused,
-        Some((ShortcutId::Print, Refused::Taken(ShortcutId::Home)))
+        Some((
+            Slot::Keys(ShortcutId::Print),
+            Refused::Taken(ShortcutId::Home)
+        ))
     );
+}
+
+#[test]
+fn a_video_key_takes_one_character() {
+    let settings = Settings::default();
+    let mut page = recording("video_key_back");
+    let shifted = (false, true, false, false);
+    for (key, held, why) in [
+        (u32::from(b'j'), HELD_CTRL, Refused::Unusable),
+        (u32::from(b'J'), shifted, Refused::Unusable),
+        (0x20, BARE, Refused::Unusable),
+        (0xffbe, BARE, Refused::Unusable),
+        (u32::from(b'd'), BARE, Refused::TakenVideo(VideoKey::Faster)),
+    ] {
+        assert_eq!(page.record(key, held, &settings), Some(Vec::new()));
+        assert_eq!(page.refused, Some((Slot::Video(VideoKey::Back), why)));
+    }
+    assert_eq!(page.record(0xffe1, shifted, &settings), Some(Vec::new()));
+    // Caps Lock gives the capital; a symbol may need Shift.
+    for (key, held, want) in [
+        (u32::from(b'J'), BARE, 'j'),
+        (u32::from(b'<'), shifted, '<'),
+    ] {
+        let mut page = recording("video_key_back");
+        let events = page.record(key, held, &settings).unwrap_or_default();
+        let next = changed_to(&events).and_then(|s| s.video_key(VideoKey::Back));
+        assert_eq!(next, Some(want));
+        assert!(page.recording().is_none());
+    }
+}
+
+#[test]
+fn a_video_key_goes_off_and_resets() {
+    let (settings, facts) = (Settings::default(), Facts::default());
+    let mut page = recording("video_key_normal");
+    let events = page.record(0xff08, BARE, &settings).unwrap_or_default();
+    let Some(off) = changed_to(&events).cloned() else {
+        unreachable!("the key did not go off");
+    };
+    assert_eq!(off.video_key(VideoKey::Normal), None);
+    let at = ALL.iter().position(|s| s.id == "video_key_normal");
+    let Some(at) = at else {
+        unreachable!("no row");
+    };
+    for key in [k_reset(at), k_reset_all()] {
+        let events = page.click(key, &off, &facts).unwrap_or_default();
+        assert_eq!(changed_to(&events), Some(&settings));
+    }
+}
+
+#[test]
+fn the_video_keys_come_back_from_the_file() {
+    let mut settings = Settings::default();
+    assert_eq!(settings.set_video_key(VideoKey::Back, None), Ok(()));
+    assert_eq!(settings.set_video_key(VideoKey::Faster, Some('z')), Ok(()));
+    settings.video_keys = false;
+    settings.video_back_seconds = SkipSeconds::S30;
+    let Ok(text) = berilo_settings::file::to_text(&settings) else {
+        unreachable!("not written");
+    };
+    let read = berilo_settings::file::parse(&text);
+    assert!(read.bad.is_empty(), "{:?}", read.bad);
+    assert_eq!(read.settings, settings);
+    // Two on one character: the changed one takes its factory key again.
+    let clash = berilo_settings::file::parse("[video_binds]\nvideo_key_back = \"x\"");
+    assert_eq!(clash.settings, Settings::default());
+    assert!(!clash.bad.is_empty());
 }
 
 #[test]

@@ -7,9 +7,11 @@ use url::{Host, Url};
 
 mod compare;
 mod header;
+mod viewer;
 
 pub use compare::{Comparison, Look, Sample, Unseen, FETCHED_MAX, GREY_LEN, GREY_SIDE};
 pub use header::{header, Header};
+pub use viewer::{nameable, nameable_from, plan, Act, Media, Plan, Source};
 
 /// No longer address is read or answered.
 pub const URL_MAX: usize = 4096;

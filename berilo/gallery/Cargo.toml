@@ -1,0 +1,20 @@
+# Berilo's image gallery download: which addresses a page may list, their names, folder and queue. A pure package, apart so the rules sit in one place and the browser crate stays under the crate size cap.
+[package]
+name = "berilo-gallery"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's gallery download: the filter, names, destination and caps"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The registrable domain.
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+# Which addresses a page may name: the owner of that rule.
+berilo-zoom = { path = "../zoom" }
+serde_json = "1"
+url = "2.5.9"

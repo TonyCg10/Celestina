@@ -72,6 +72,10 @@ pub(super) struct Fake {
     /// What `sample` was asked; the n-th is sample n.
     pub(super) sampled: Vec<String>,
     pub(super) forgotten: Vec<u32>,
+    /// `save` and `copy_picture`: view and address.
+    pub(super) saved: Vec<(ViewId, String)>,
+    pub(super) copied: Vec<(ViewId, String)>,
+    pub(super) copy_ids: Vec<u32>,
 }
 
 impl Engine for Fake {
@@ -136,6 +140,13 @@ impl Engine for Fake {
         if let Answer::Files(paths) = answer {
             self.answers.push((id, paths));
         }
+    }
+    fn save(&mut self, view: ViewId, url: &str) {
+        self.saved.push((view, url.to_owned()));
+    }
+    fn copy_picture(&mut self, view: ViewId, url: &str, id: u32) {
+        self.copy_ids.push(id);
+        self.copied.push((view, url.to_owned()));
     }
     fn drain(&mut self) -> Vec<EngineEvent> {
         std::mem::take(&mut self.events)

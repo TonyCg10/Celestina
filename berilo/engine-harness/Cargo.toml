@@ -1,0 +1,29 @@
+# The engine's CEF harness in a package of its own, so its cases do not count against the engine crate's size cap.
+[package]
+name = "berilo-engine-harness"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's engine over CEF, headless, against local servers"
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+berilo-engine = { path = "../engine" }
+berilo-zoom = { path = "../zoom" }
+# The house video keys, run in a page as Berilo runs them.
+berilo-packages = { path = "../packages" }
+rustix = { version = "1", features = ["process"] }
+
+[features]
+# The harness target (`tests/cef_harness.rs`); adds no code.
+cef-harness = ["berilo-engine/harness"]
+
+# One CEF per process: the harness is its own `main` and its own helper.
+[[test]]
+name = "cef_harness"
+harness = false
+required-features = ["cef-harness"]

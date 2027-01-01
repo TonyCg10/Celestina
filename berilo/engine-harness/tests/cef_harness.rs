@@ -51,6 +51,8 @@ mod servers;
 mod signup;
 #[path = "cef_harness_cases/site_data.rs"]
 mod site_data;
+#[path = "cef_harness_cases/video.rs"]
+mod video;
 
 use servers::accept_each;
 
@@ -1299,7 +1301,7 @@ fn right_click_names_what_is_under_it(h: &mut Harness) -> Result<(), String> {
     let image = page_menu(h, view, 155.0)
         .and_then(|m| m.image)
         .ok_or("no image under the click")?;
-    h.engine.copy_image(view, &image);
+    h.engine.copy_image(view, &image, 1);
     let png = h.spin(Duration::from_secs(5), |_, events| {
         events
             .iter()
@@ -2758,6 +2760,8 @@ fn main() -> ExitCode {
             "a_signup_goes_with_its_document",
             signup::a_signup_goes_with_its_document,
         ),
+        ("typing_keeps_its_letters", video::typing_keeps_its_letters),
+        ("no_video_keeps_the_key", video::no_video_keeps_the_key),
         ("notification_through_bridge", notification_through_bridge),
         (
             "empty_frame_keeps_its_interfaces",

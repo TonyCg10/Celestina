@@ -1,6 +1,6 @@
 //! The data rows' sheets: clearing history, the sites with cookies, what a copy being imported would change, and going back to the factory.
 
-use berilo_settings::{ActionId, Setting, Settings, ShortcutId, Value, ALL};
+use berilo_settings::{ActionId, Setting, Settings, ShortcutId, Value, VideoKey, ALL};
 
 use crate::{label_of, Facts, ListData, ListRow, Texts};
 
@@ -90,7 +90,11 @@ fn changes(now: &Settings, next: &Settings) -> usize {
         .into_iter()
         .filter(|id| now.combo(*id) != next.combo(*id))
         .count();
-    rows + lists.iter().filter(|differs| **differs).count() + keys
+    let video = VideoKey::ALL
+        .into_iter()
+        .filter(|k| now.video_key(*k) != next.video_key(*k))
+        .count();
+    rows + lists.iter().filter(|differs| **differs).count() + keys + video
 }
 
 /// What taking `next` would delete: history past a shorter retention, and

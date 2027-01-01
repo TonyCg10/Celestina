@@ -63,9 +63,3 @@ serde_json = "1"
 harness = []
 # `DataSession::fake`, so other crates can test against a fake `Engine`.
 fake-session = []
-
-# One CEF per process: the harness is its own `main` and its own helper.
-[[test]]
-name = "cef_harness"
-harness = false
-required-features = ["harness"]

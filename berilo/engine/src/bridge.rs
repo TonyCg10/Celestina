@@ -17,12 +17,18 @@ pub const MAX_NOTIFY_TAG: usize = 64;
 /// A zoom message's JSON, which the page script also cuts at.
 pub const MAX_ZOOM_TEXT: usize = 64 * 1024;
 pub const MAX_ZOOM_URL: usize = 4096;
+/// A gallery's list: 500 addresses of 4096 bytes and their sizes.
+pub const MAX_GALLERY_TEXT: usize = 2_500_000;
 /// Pictures an image names for itself in its `srcset`.
 pub const MAX_ZOOM_NAMED: usize = 8;
 /// Pictures the linked page names.
 pub const MAX_ZOOM_PAGE: usize = 4;
 /// Longest side, in pixels, of a picture a page may claim to show.
 pub const MAX_ZOOM_SIDE: u32 = 65_535;
+/// The video keys' fastest speed, in quarters: 4.0. The slowest is one, 0.25.
+pub const VIDEO_RATE_QUARTERS: u8 = 16;
+/// The seconds a video key may skip.
+pub const VIDEO_SKIPS: [u8; 5] = [2, 5, 10, 15, 30];
 /// A frame sending more than this per second is ignored until it navigates.
 pub const MAX_PER_SECOND: u32 = 100;
 /// Bytes a frame may send per second: one `copy` at its largest (text, HTML
@@ -97,8 +103,33 @@ pub enum ViewerState {
     Closed,
 }
 
+/// What a video key did, as the page says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoCue {
+    /// The speed now, in quarters, 1 to [`VIDEO_RATE_QUARTERS`].
+    Rate(u8),
+    /// Back to normal speed.
+    Normal,
+    /// Seconds skipped, one of [`VIDEO_SKIPS`].
+    Back(u8),
+    Forward(u8),
+}
+
+/// The house video keys: a question for the person's keys, or a cue to show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum VideoMessage {
+    Ask,
+    /// `rect` is where the video is; it only places Berilo's capsule.
+    Cue {
+        cue: VideoCue,
+        rect: FieldRect,
+    },
+}
+
 /// How a sharper picture was found; the page knows it by [`ZoomKind::name`].
 pub use berilo_zoom::Kind as ZoomKind;
+/// The viewer's picture on show, and what a press on its buttons asks.
+pub use berilo_zoom::{Act as ViewerAct, Media as ViewerMedia, Source as ViewerSource};
 
 /// What the image zoom shows and the sharper pictures the page names for it.
 /// Every address is `http` or `https`, without credentials, normalised and
@@ -229,6 +260,15 @@ pub enum BridgeMessage {
     FieldGone,
     /// The house image viewer; `Ask` wants its size.
     Viewer(ViewerState),
+    /// What the open viewer shows; Berilo's keys act on it.
+    ViewerSource(ViewerSource),
+    /// A press on one of the pinned viewer's buttons.
+    ViewerAct(ViewerAct),
+    /// A video key, or the script that takes them; no setting changes by it.
+    Video(VideoMessage),
+    /// The page's images, as `berilo-gallery` reads them; all of it is the
+    /// page's word.
+    GalleryList(String),
     /// The zoom looks for a sharper picture: answered with `zoom-found`.
     ZoomFind(Box<ZoomFind>),
     /// The zoom now shows a picture of `kind` in the search `token`.
@@ -310,6 +350,46 @@ fn zoom_find(arg: Option<Arg>) -> Option<ZoomFind> {
         named: web_addresses(map.get("named"), MAX_ZOOM_NAMED)?,
         page: web_addresses(map.get("page"), MAX_ZOOM_PAGE)?,
     })
+}
+
+/// The address is kept as said: what may be done with it is decided when a
+/// key or a button asks ([`berilo_zoom::plan`]).
+fn viewer_source(arg: Option<Arg>) -> Option<ViewerSource> {
+    let map = object(arg, 2)?;
+    let url = map.get("url")?.as_str()?;
+    let media = match map.get("media")?.as_str()? {
+        "image" => ViewerMedia::Image,
+        "gif" => ViewerMedia::Gif,
+        "video" => ViewerMedia::Video,
+        _ => return None,
+    };
+    (url.len() <= MAX_ZOOM_URL).then(|| ViewerSource {
+        url: url.to_owned(),
+        media,
+    })
+}
+
+fn video(args: impl Iterator<Item = Arg>, arity: usize) -> Option<VideoMessage> {
+    let mut it = args;
+    let kind = text(it.next(), 8)?;
+    if kind == "ask" {
+        return (arity == 1).then_some(VideoMessage::Ask);
+    }
+    if arity != 6 {
+        return None;
+    }
+    let value = number(it.next())?;
+    let skip = || VIDEO_SKIPS.into_iter().find(|s| f64::from(*s) == value);
+    let cue = match kind.as_str() {
+        "rate" => VideoCue::Rate((1..=VIDEO_RATE_QUARTERS).find(|q| f64::from(*q) == value * 4.0)?),
+        "normal" if value == 1.0 => VideoCue::Normal,
+        "back" => VideoCue::Back(skip()?),
+        "forward" => VideoCue::Forward(skip()?),
+        _ => return None,
+    };
+    let mut side = || number(it.next());
+    let rect = FieldRect::clamped(side()?, side()?, side()?, side()?)?;
+    Some(VideoMessage::Cue { cue, rect })
 }
 
 /// The message `kind` with `args`, if it is one of the closed set with the
@@ -446,6 +526,10 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
             exact(0)?;
             BridgeMessage::FieldGone
         }
+        "gallery-list" => {
+            exact(1)?;
+            BridgeMessage::GalleryList(text(it.next(), MAX_GALLERY_TEXT)?)
+        }
         "viewer" => {
             exact(1)?;
             BridgeMessage::Viewer(match text(it.next(), 8)?.as_str() {
@@ -455,6 +539,19 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
                 _ => return None,
             })
         }
+        "viewer-source" => {
+            exact(1)?;
+            BridgeMessage::ViewerSource(viewer_source(it.next())?)
+        }
+        "viewer-act" => {
+            exact(1)?;
+            BridgeMessage::ViewerAct(match text(it.next(), 8)?.as_str() {
+                "copy" => ViewerAct::Copy,
+                "save" => ViewerAct::Save,
+                _ => return None,
+            })
+        }
+        "video" => BridgeMessage::Video(video(it, arity)?),
         "zoom-find" => {
             exact(1)?;
             BridgeMessage::ZoomFind(Box::new(zoom_find(it.next())?))
@@ -635,6 +732,36 @@ mod tests {
         assert_eq!(parse("viewer", vec![s("large")]), None);
         assert_eq!(parse("viewer", vec![]), None);
         assert_eq!(parse("viewer", vec![s("ask"), Arg::Num(2.0)]), None);
+    }
+
+    #[test]
+    fn rate_steps_and_limits() {
+        let cue = |kind: &str, value: f64| {
+            let mut args = vec![s(kind), Arg::Num(value)];
+            args.extend([0.25, 0.25, 0.5, 0.5].map(Arg::Num));
+            match parse("video", args) {
+                Some(BridgeMessage::Video(VideoMessage::Cue { cue, .. })) => Some(cue),
+                _ => None,
+            }
+        };
+        assert_eq!(cue("rate", 0.25), Some(VideoCue::Rate(1)));
+        assert_eq!(cue("rate", 1.25), Some(VideoCue::Rate(5)));
+        assert_eq!(cue("rate", 4.0), Some(VideoCue::Rate(16)));
+        for out in [0.0, 0.2, 1.1, 4.25, -1.0, f64::NAN] {
+            assert_eq!(cue("rate", out), None, "{out}");
+        }
+        assert_eq!(cue("normal", 1.0), Some(VideoCue::Normal));
+        assert_eq!(cue("normal", 2.0), None);
+        assert_eq!(cue("back", 5.0), Some(VideoCue::Back(5)));
+        assert_eq!(cue("forward", 30.0), Some(VideoCue::Forward(30)));
+        assert_eq!(cue("forward", 31.0), None);
+        assert_eq!(cue("pause", 1.0), None);
+        assert_eq!(
+            parse("video", vec![s("ask")]),
+            Some(BridgeMessage::Video(VideoMessage::Ask))
+        );
+        assert_eq!(parse("video", vec![s("ask"), Arg::Num(1.0)]), None);
+        assert_eq!(parse("video", vec![s("rate"), Arg::Num(1.0)]), None);
     }
 
     fn search() -> serde_json::Value {

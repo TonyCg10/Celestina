@@ -281,13 +281,18 @@ pub const BRIDGE: &str = concat!(
   });
 
   // The zoom's own messages: text alone, read by Berilo and not here.
-  for (const kind of ["zoom-find", "zoom-used"]) {
+  for (const kind of ["zoom-find", "zoom-used", "viewer-source", "viewer-act"]) {
     document.addEventListener("berilo-" + kind, (e) => {
       const detail = e.detail;
       if (typeof detail === "string" && detail.length <= 65536) post(kind, detail);
     });
   }
 
+  "#,
+    include_str!("video_bridge.js"),
+    // Runs only on `gallery-find`: no event of the page starts it.
+    include_str!("../../../paquetes/galeria/recoger.js"),
+    r#"
   // Fill targets: visible fields only, never a new-password field (7.5).
   const shown = (el) => !!el && !el.disabled && !el.readOnly && onScreen(el);
   const onScreen = (el) => {
@@ -516,6 +521,7 @@ pub const BRIDGE: &str = concat!(
 
   return function receive(kind, payload, width, height) {
     if (kind === "share-frame") { drawShare(payload, width, height); return; }
+    if (kind === "gallery-find") { beriloListImages((list) => post("gallery-list", JSON.stringify(list))); return; }
     let data = null;
     try { data = payload ? JSON.parse(payload) : null; } catch (e) { return; }
     if (kind === "config" && data) {
@@ -535,7 +541,9 @@ pub const BRIDGE: &str = concat!(
       }
     } else if (kind === "viewer-size" && data !== null) {
       document.dispatchEvent(new CustomEvent("berilo-viewer-size", { detail: data }));
-    } else if ((kind === "zoom-settings" || kind === "zoom-found") && data) {
+    } else if ((kind === "viewer-do" || kind === "viewer-done") && data) {
+      document.dispatchEvent(new CustomEvent("berilo-" + kind, { detail: data }));
+    } else if ((kind === "viewer-words" || kind === "zoom-settings" || kind === "zoom-found" || kind === "video-settings") && data) {
       document.dispatchEvent(new CustomEvent("berilo-" + kind, { detail: payload }));
     } else if (kind === "fill-user" && data) {
       setValue(userField(), String(data.user || ""));

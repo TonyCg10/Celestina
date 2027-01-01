@@ -298,6 +298,7 @@ impl<E: Host> Browser<E> {
                     self.engine.bridge_send(view, Some(&frame), kind, &payload);
                 }
                 Out::Copy(secret) => {
+                    self.copy_wait = None;
                     self.vault_copy = Some(secret);
                     if let Some(after) = self.vault.clear_after() {
                         self.wake_after(after);

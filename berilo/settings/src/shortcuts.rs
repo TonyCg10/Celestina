@@ -62,6 +62,8 @@ pub enum Refused {
     Reserved,
     /// Another action has it.
     Taken(ShortcutId),
+    /// Another action of the video keys has it.
+    TakenVideo(crate::VideoKey),
 }
 
 impl Combo {

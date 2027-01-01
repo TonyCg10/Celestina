@@ -17,7 +17,7 @@ mod tests;
 use berilo_core::omnibox::ENGINES;
 use berilo_settings::{
     ActionId, Combo, Kind, LiveId, Refused, Section, Setting, Settings, ShortcutId, TextRule,
-    Value, ALL,
+    Value, VideoKey, ALL,
 };
 use celestina_app::{wheel_key, FieldId, Key, MenuIcon, MenuItem, MenuItemKind, ScrollState};
 use celestina_app_kit::scroll::Follow;
@@ -99,6 +99,13 @@ struct Sheet {
     refused: bool,
 }
 
+/// A row that records its key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Keys(ShortcutId),
+    Video(VideoKey),
+}
+
 /// What the page holds; the values are the window's.
 #[derive(Debug)]
 pub struct Page {
@@ -112,9 +119,9 @@ pub struct Page {
     /// see a row move under an unchanged focus.
     focus_at: Option<(Key, f32)>,
     /// The action waiting for its keys.
-    recording: Option<ShortcutId>,
+    recording: Option<Slot>,
     /// Why the last combination for an action was not taken.
-    refused: Option<(ShortcutId, Refused)>,
+    refused: Option<(Slot, Refused)>,
     ask: Option<Ask>,
     entry: Option<Entry>,
     sheet: Option<Sheet>,
@@ -310,7 +317,7 @@ impl Page {
     }
 
     /// The action waiting for its keys.
-    pub fn recording(&self) -> Option<ShortcutId> {
+    pub fn recording(&self) -> Option<Slot> {
         self.recording
     }
 
@@ -327,11 +334,29 @@ impl Page {
         (ctrl, shift, alt, logo): (bool, bool, bool, bool),
         settings: &Settings,
     ) -> Option<Vec<Event>> {
-        let id = self.recording?;
+        let slot = self.recording?;
         if self.over() {
             self.stop_recording();
             return None;
         }
+        let id = match slot {
+            Slot::Keys(id) => id,
+            Slot::Video(key) => {
+                let held = (ctrl, shift, alt, logo);
+                return Some(match keys::pressed_video(keysym, held) {
+                    keys::VideoPressed::Wait => Vec::new(),
+                    keys::VideoPressed::Cancel => {
+                        self.stop_recording();
+                        Vec::new()
+                    }
+                    keys::VideoPressed::Refuse => {
+                        self.refused = Some((slot, Refused::Unusable));
+                        Vec::new()
+                    }
+                    keys::VideoPressed::Take(to) => self.take_video(key, to, settings),
+                });
+            }
+        };
         Some(match keys::pressed(keysym, ctrl, shift, alt, logo) {
             keys::Pressed::Wait => Vec::new(),
             keys::Pressed::Cancel => {
@@ -339,7 +364,7 @@ impl Page {
                 Vec::new()
             }
             keys::Pressed::Refuse(why) => {
-                self.refused = Some((id, why));
+                self.refused = Some((slot, why));
                 Vec::new()
             }
             keys::Pressed::Take(combo) => self.take(id, combo, settings),
@@ -350,7 +375,17 @@ impl Page {
     fn take(&mut self, id: ShortcutId, combo: Option<Combo>, settings: &Settings) -> Vec<Event> {
         let mut next = settings.clone();
         if let Err(why) = next.set_combo(id, combo) {
-            self.refused = Some((id, why));
+            self.refused = Some((Slot::Keys(id), why));
+            return Vec::new();
+        }
+        self.stop_recording();
+        changed((next != *settings).then_some(next))
+    }
+
+    fn take_video(&mut self, key: VideoKey, to: Option<char>, settings: &Settings) -> Vec<Event> {
+        let mut next = settings.clone();
+        if let Err(why) = next.set_video_key(key, to) {
+            self.refused = Some((Slot::Video(key), why));
             return Vec::new();
         }
         self.stop_recording();
@@ -432,11 +467,13 @@ impl Page {
         if key == k_reset_all() {
             let mut next = settings.clone();
             next.shortcuts.clear();
+            next.video_binds = Settings::default().video_binds;
             return Some(changed(Some(next)));
         }
         if let Some(i) = (0..ALL.len()).find(|i| key == k_reset(*i)) {
             return Some(match ALL[i].kind {
                 Kind::Shortcut(id) => self.take(id, Some(id.factory()), settings),
+                Kind::VideoKey(key) => self.take_video(key, Some(key.factory()), settings),
                 _ => Vec::new(),
             });
         }
@@ -456,7 +493,11 @@ impl Page {
             Kind::Action(action) if lists::owned(action) => self.open_list(action),
             Kind::Action(action) => vec![Event::Action(action)],
             Kind::Shortcut(id) => {
-                self.recording = Some(id);
+                self.recording = Some(Slot::Keys(id));
+                Vec::new()
+            }
+            Kind::VideoKey(key) => {
+                self.recording = Some(Slot::Video(key));
                 Vec::new()
             }
             Kind::Live(id) => {

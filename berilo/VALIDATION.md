@@ -1195,3 +1195,48 @@ None yet.
 - **Pass condition:** after each change, without reloading the page, the next rest shows no sharper picture.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-29.md)
+
+## VAL-BER-30-1 — Video keys change speed and position
+- **Status:** pending
+- **Related implementation:** BER-30
+- **Requires:** BER-30 landed and Berilo restarted
+- **Procedure:** open a page with a video, click outside any text field and press the speed, back and forward keys.
+- **Pass condition:** speed changes in 0.25 steps and a capsule over the video says it; in a search box the same keys type letters.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-30.md)
+
+## VAL-BER-30-2 — The video keys are set in the settings
+- **Status:** pending
+- **Related implementation:** BER-30
+- **Requires:** BER-30 landed and Berilo restarted
+- **Procedure:** in the settings, turn the video keys off, then on; record another key and change the seconds forward.
+- **Pass condition:** off, the page gets the key; the recorded key and the seconds apply without restarting.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-30.md)
+
+## VAL-BER-30-3 — Pin, copy and save in the image zoom
+- **Status:** pending
+- **Related implementation:** BER-30
+- **Requires:** BER-30 landed and Berilo restarted
+- **Procedure:** rest on a picture, press F, then C, then G, then Esc.
+- **Pass condition:** F pins with buttons, C copies the picture, G saves it to Descargas and Esc closes.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-30.md)
+
+## VAL-BER-30-4 — Videos and GIFs enlarge
+- **Status:** pending
+- **Related implementation:** BER-30
+- **Requires:** BER-30 landed and Berilo restarted
+- **Procedure:** rest on a small video and on a GIF in a list.
+- **Pass condition:** each is larger, the video muted and looping; C copies the address; a video with no file has Guardar dimmed with the reason.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-30.md)
+
+## VAL-BER-30-5 — A page's images are downloaded together
+- **Status:** pending
+- **Related implementation:** BER-30
+- **Requires:** BER-30 landed and Berilo restarted
+- **Procedure:** on a page with many photos open the page menu, the images row, drop one and press Descargar.
+- **Pass condition:** only the chosen ones land in Descargas/<site>; the progress bar moves and Abrir carpeta opens the folder; nothing downloads before the press.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-30.md)

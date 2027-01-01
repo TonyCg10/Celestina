@@ -59,6 +59,8 @@ choices! {
     Zoom default P100 { P90 = "90", P100 = "100", P110 = "110", P125 = "125" }
     MinFont default None { None = "0", Px12 = "12", Px14 = "14" }
     FrameRate default Fps60 { Fps30 = "30", Fps60 = "60", Display = "display" }
+    /// What a video key skips, back or forward.
+    SkipSeconds default S5 { S2 = "2", S5 = "5", S10 = "10", S15 = "15", S30 = "30" }
     /// How long a tab idles before it sleeps.
     SleepAfter default Hour1 { Min15 = "15m", Hour1 = "1h", Hours4 = "4h", Hours12 = "12h", Never = "never" }
     AfterClose default Neighbour { LastUsed = "last-used", Neighbour = "neighbour" }
@@ -117,7 +119,7 @@ macro_rules! numbers {
         }
     )+};
 }
-numbers!(PinColumns -> usize, CompactDelay -> u64, Zoom -> u32, MinFont -> i32, SuggestCount -> usize, HomeCount -> usize, VaultLock -> u32);
+numbers!(PinColumns -> usize, CompactDelay -> u64, Zoom -> u32, MinFont -> i32, SuggestCount -> usize, HomeCount -> usize, VaultLock -> u32, SkipSeconds -> u8);
 
 const DAY: u64 = 24 * 3600;
 

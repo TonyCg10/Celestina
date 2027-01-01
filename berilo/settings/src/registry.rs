@@ -100,6 +100,8 @@ pub enum Kind {
     Engine,
     Action(ActionId),
     Shortcut(ShortcutId),
+    /// A single character of the video keys, recorded on the page.
+    VideoKey(VideoKey),
     Live(LiveId),
 }
 
@@ -366,6 +368,20 @@ macro_rules! row {
             hold: None,
         }
     };
+    (video $key:ident, $icon:literal) => {
+        Setting {
+            id: VideoKey::$key.id(),
+            section: Section::Shortcuts,
+            group: 3,
+            icon: $icon,
+            kind: Kind::VideoKey(VideoKey::$key),
+            risky: &[],
+            get: None,
+            set: None,
+            kept: None,
+            hold: None,
+        }
+    };
     ($group:literal, key $id:literal $key:ident) => {
         Setting {
             id: $id,
@@ -517,6 +533,14 @@ pub static ALL: &[Setting] = &[
     row!(2, key "key_print" Print),
     row!(2, key "key_vault" Vault),
     row!(2, key "key_finder" Finder),
+    row!(Shortcuts 3, "video", switch video_keys),
+    row!(video Back, "media-skip-back"),
+    row!(video Forward, "media-skip-forward"),
+    row!(video Slower, "gauge"),
+    row!(video Faster, "gauge"),
+    row!(video Normal, "rotate-ccw"),
+    row!(Shortcuts 3, "media-skip-back", choice video_back_seconds: SkipSeconds),
+    row!(Shortcuts 3, "media-skip-forward", choice video_forward_seconds: SkipSeconds),
     Setting {
         id: "packages",
         section: Section::Packages,

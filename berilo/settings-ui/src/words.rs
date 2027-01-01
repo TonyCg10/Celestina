@@ -48,6 +48,7 @@ pub struct Texts {
     pub recording: &'static str,
     pub reserved_key: &'static str,
     pub unusable_key: &'static str,
+    pub unusable_video_key: &'static str,
     /// Said when another action, named, holds the combination.
     pub taken_key: fn(&str) -> String,
     pub reset: &'static str,

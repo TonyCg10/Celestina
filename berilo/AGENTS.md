@@ -78,7 +78,8 @@ celestina/target/release/berilo-pinentry /usr/bin/berilo-pinentry`.
 - `berilo/scripts/verify-production.sh`
 - `berilo/scripts/status-production.sh`
 - `berilo/scripts/security-harness.sh`: the CEF harness
-  (`cargo test -p berilo-engine --features harness --test cef_harness`) and
+  (`cargo test -p berilo-engine-harness --features cef-harness --test cef_harness`,
+  a package of its own in `engine-harness/`) and
   the vault harness, a package of its own in `vault-harness/`
   (`BERILO_TEST_RBW_DIR=/usr/lib/berilo cargo test -p berilo-vault-harness
   --features vault-harness --test vault_harness`, local `vaultwarden`).

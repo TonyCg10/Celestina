@@ -494,6 +494,7 @@ impl Ui {
     }
 
     pub fn follow_settings(&mut self, cx: &mut TickCx<'_>) {
+        self.web.gallery.follow(cx);
         if self.settings.open {
             self.settings.page.follow(cx);
             if self.settings.packages.install.is_some() {
