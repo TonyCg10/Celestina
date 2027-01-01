@@ -68,6 +68,13 @@ impl OwnEngine {
     }
 }
 
+/// The image viewer's size: its ends, its factory value and one step, in
+/// percent of the page.
+pub const IMAGE_ZOOM_MIN: u32 = 20;
+pub const IMAGE_ZOOM_MAX: u32 = 90;
+pub const IMAGE_ZOOM_DEFAULT: u32 = 50;
+pub const IMAGE_ZOOM_STEP: u32 = 5;
+
 macro_rules! settings {
     ($($(#[$doc:meta])* $name:ident: $ty:ty = $default:expr,)+) => {
         /// Every value a person sets for the whole browser. `Default` is the
@@ -193,7 +200,8 @@ settings! {
     shortcuts: BTreeMap<ShortcutId, Option<Combo>> = BTreeMap::new(),
 
     image_zoom: bool = true,
-    image_zoom_size: ImageZoomSize = ImageZoomSize::default(),
+    /// The image viewer's size, in percent of the page.
+    image_zoom_percent: u32 = IMAGE_ZOOM_DEFAULT,
     /// Hosts no package runs on, beside the vault's own.
     package_blocked: Vec<String> = Vec::new(),
 }

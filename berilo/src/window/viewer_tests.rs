@@ -10,10 +10,7 @@ use celestina_app::{App, AreaInput, Modifiers, TickCx};
 use celestina_ui::Interaction;
 
 use super::{bench::*, page_key, viewer::LEASE};
-use crate::{
-    guard::Loaded,
-    prefs::{ImageZoomSize, Settings},
-};
+use crate::{guard::Loaded, prefs::Settings};
 
 const PLUS: u32 = 0x2b;
 const MINUS: u32 = 0x2d;
@@ -110,8 +107,8 @@ impl Desk {
         kept
     }
 
-    fn size(&self) -> ImageZoomSize {
-        self.b.browser.settings.image_zoom_size
+    fn size(&self) -> u32 {
+        self.b.browser.settings.image_zoom_percent
     }
 
     /// The sizes told to the page.
@@ -134,15 +131,15 @@ impl Desk {
 fn plus_changes_the_size_and_saves_it() {
     let mut desk = Desk::new();
     desk.viewer(ViewerState::Ask);
-    assert_eq!(desk.told(), ["1"]);
+    assert_eq!(desk.told(), ["50"]);
     desk.viewer(ViewerState::Open);
     assert!(desk.tap(PLUS));
-    assert_eq!(desk.size(), ImageZoomSize::Large);
-    assert_eq!(desk.told(), ["1", "2"]);
+    assert_eq!(desk.size(), 55);
+    assert_eq!(desk.told(), ["50", "55"]);
     assert!(desk.b.browser.settings_changed);
     assert!(desk.tap(MINUS));
     assert!(desk.tap(MINUS));
-    assert_eq!(desk.size(), ImageZoomSize::Small);
+    assert_eq!(desk.size(), 45);
     assert_eq!(desk.page_got_keys(), 0);
 }
 
@@ -154,11 +151,11 @@ fn a_held_key_steps_once() {
     for _ in 0..3 {
         desk.repeat(MINUS);
     }
-    assert_eq!(desk.size(), ImageZoomSize::Small);
+    assert_eq!(desk.size(), 45);
     desk.release(MINUS);
     assert!(desk.tap(KP_ADD));
     assert!(desk.tap(KP_ADD));
-    assert_eq!(desk.size(), ImageZoomSize::Large);
+    assert_eq!(desk.size(), 55);
     assert_eq!(desk.page_got_keys(), 0);
 }
 
@@ -166,11 +163,14 @@ fn a_held_key_steps_once() {
 fn ends_of_the_scale_stay() {
     let mut desk = Desk::new();
     desk.viewer(ViewerState::Open);
-    for _ in 0..3 {
+    for _ in 0..10 {
         assert!(desk.tap(PLUS));
     }
-    assert_eq!(desk.size(), ImageZoomSize::Large);
-    assert_eq!(desk.told(), ["2", "2", "2"]);
+    assert_eq!(desk.size(), 90);
+    assert_eq!(
+        desk.told(),
+        ["55", "60", "65", "70", "75", "80", "85", "90", "90", "90"]
+    );
 }
 
 #[test]
@@ -185,7 +185,7 @@ fn without_a_viewer_the_key_reaches_the_page() {
     let url = URL.to_owned();
     desk.events(vec![EngineEvent::Url { view, url }]);
     assert!(!desk.press(PLUS, Modifiers::default()));
-    assert_eq!(desk.size(), ImageZoomSize::Medium);
+    assert_eq!(desk.size(), 50);
 }
 
 #[test]
@@ -197,7 +197,7 @@ fn ctrl_plus_is_still_the_zoom() {
         ..Modifiers::default()
     };
     desk.press(PLUS, ctrl);
-    assert_eq!(desk.size(), ImageZoomSize::Medium);
+    assert_eq!(desk.size(), 50);
     assert!(desk.told().is_empty());
 }
 
@@ -233,12 +233,12 @@ fn a_frame_of_another_site_takes_no_keys() {
     desk.viewer_in("https://ads.example/", false, ViewerState::Open);
     desk.viewer_in("about:blank", false, ViewerState::Open);
     assert!(!desk.press(PLUS, Modifiers::default()));
-    assert_eq!(desk.size(), ImageZoomSize::Medium);
+    assert_eq!(desk.size(), 50);
     desk.viewer_in("https://fotos.banco.example/", false, ViewerState::Open);
     // An ad neither closes nor replaces it.
     desk.viewer_in("https://ads.example/", false, ViewerState::Open);
     assert!(desk.tap(PLUS));
-    assert_eq!(desk.size(), ImageZoomSize::Large);
+    assert_eq!(desk.size(), 55);
 }
 
 /// A frame removed from the page says nothing at its end.
@@ -257,7 +257,7 @@ fn a_viewer_that_goes_quiet_is_forgotten() {
     assert!(desk.tap(PLUS));
     quiet(&mut desk);
     assert!(!desk.press(MINUS, Modifiers::default()));
-    assert_eq!(desk.size(), ImageZoomSize::Large);
+    assert_eq!(desk.size(), 55);
 }
 
 /// The window that lost the keyboard hears no release: nothing stays held.
@@ -308,4 +308,24 @@ fn the_side_buttons_move_through_history() {
         App::navigate(&mut desk.b.browser, forward, &mut desk.b.main.cx());
     }
     assert_eq!(desk.b.browser.engine.history, [false, true]);
+}
+
+#[test]
+fn ctrl_wheel_sizes_the_open_image_and_not_the_page() {
+    let mut desk = Desk::new();
+    desk.viewer(ViewerState::Open);
+    desk.b.main.asks.mods = Modifiers {
+        ctrl: true,
+        ..Modifiers::default()
+    };
+    let turn = AreaInput::Wheel {
+        dx: 0.0,
+        dy: -10.0,
+        notches: -1.0,
+        x: 5.0,
+        y: 5.0,
+    };
+    App::area_input(&mut desk.b.browser, page_key(), turn, &mut desk.b.main.cx());
+    assert_ne!(desk.size(), 50);
+    assert!(desk.b.browser.engine.inputs.is_empty());
 }

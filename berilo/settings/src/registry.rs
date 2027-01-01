@@ -530,7 +530,6 @@ pub static ALL: &[Setting] = &[
         hold: None,
     },
     row!(Packages 0, "zoom-in", switch image_zoom),
-    row!(Packages 0, "zoom-in", choice image_zoom_size: ImageZoomSize),
     row!(Packages 0, "list-x", action "package_blocked" PackageBlocked),
     row!(Import 0, "folder-down", action "import_browsers" ImportBrowsers),
 ];

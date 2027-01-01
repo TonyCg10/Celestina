@@ -8,12 +8,11 @@
   // Berilo forgets a viewer that is quiet for two seconds.
   const BEAT = 500;
   const IMAGE = /\.(avif|gif|jpe?g|png|webp)(\?.*)?$/i;
-  // Indexed by what Berilo answers. Escapes keep the source English.
-  const SIZES = [[35, "Peque\u00f1o"], [50, "Mediano"], [70, "Grande"]];
   const PLAIN = ["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"];
   let timer = 0;
   let shown = null;
-  let size = 1;
+  // Percent of the window the picture fills; Berilo answers it.
+  let size = 50;
   let open = false;
   let beat = 0;
   let pointer = { x: 0, y: 0 };
@@ -77,9 +76,14 @@
 
   const resize = () => {
     if (!shown) return;
-    const [part, name] = SIZES[size];
-    Object.assign(shown.firstChild.style, { maxWidth: part + "vw", maxHeight: part + "vh" });
-    shown.lastChild.textContent = name + " \u00b7 + / \u2212";
+    const img = shown.firstChild;
+    const nw = img.naturalWidth, nh = img.naturalHeight;
+    // A small original is scaled up too; until it loads, only capped.
+    const k = nw && nh ? Math.min(innerWidth * size / 100 / nw, innerHeight * size / 100 / nh) : 0;
+    Object.assign(img.style, k
+      ? { width: Math.round(nw * k) + "px", height: Math.round(nh * k) + "px", maxWidth: "", maxHeight: "" }
+      : { maxWidth: size + "vw", maxHeight: size + "vh" });
+    shown.lastChild.textContent = size + " % \u00b7 + / \u2212";
     place();
   };
 
@@ -93,7 +97,6 @@
       display: "block", borderRadius: "12px",
       boxShadow: "0 12px 40px rgba(0,0,0,.45)", background: "#101115",
     });
-    img.addEventListener("load", place, { once: true });
     const badge = document.createElement("div");
     Object.assign(badge.style, {
       width: "max-content", margin: "8px auto 0", padding: "6px 12px", borderRadius: "999px",
@@ -106,6 +109,7 @@
     box.append(img, badge);
     document.documentElement.appendChild(box);
     shown = box;
+    img.addEventListener("load", resize, { once: true });
     resize();
     sync();
   };
@@ -126,8 +130,9 @@
   }, true);
   document.addEventListener("pointermove", (e) => { pointer = { x: e.clientX, y: e.clientY }; place(); }, { passive: true, capture: true });
   document.addEventListener("berilo-viewer-size", (e) => {
-    if (!SIZES[e.detail]) return;
-    size = e.detail;
+    const asked = Number(e.detail);
+    if (!(asked >= 20 && asked <= 90)) return;
+    size = asked;
     resize();
   });
   document.addEventListener("focusin", sync, true);

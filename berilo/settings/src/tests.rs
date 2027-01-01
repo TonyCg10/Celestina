@@ -549,3 +549,19 @@ fn the_master_on_start_is_off_until_switched_on_and_stays_so() {
     assert!(loaded.bad.is_empty(), "{text}");
     assert!(loaded.settings.vault_master_on_start, "{text}");
 }
+
+#[test]
+fn the_viewer_size_is_kept_and_the_old_words_are_read() {
+    let settings = Settings {
+        image_zoom_percent: 65,
+        ..Settings::default()
+    };
+    let text = to_text(&settings).unwrap_or_default();
+    assert_eq!(parse(&text).settings.image_zoom_percent, 65);
+    let old = parse("image_zoom_size = \"large\"\n");
+    assert_eq!(old.settings.image_zoom_percent, 70);
+    assert!(old.bad.is_empty());
+    let bad = parse("image_zoom_percent = 500\n");
+    assert_eq!(bad.settings.image_zoom_percent, 50);
+    assert_eq!(bad.bad, ["image_zoom_percent"]);
+}

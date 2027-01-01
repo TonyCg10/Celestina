@@ -1,4 +1,4 @@
-//! The window's side of the house image viewer (BER-22): the `+` and `−` Berilo takes while one is open, and the size it answers with. The page only says that a viewer is up; it cannot write the setting.
+//! The window's side of the house image viewer (BER-22): the `+`, `−` and Ctrl+wheel Berilo takes while one is open, and the size it answers with. The page only says that a viewer is up; it cannot write the setting.
 
 use std::time::{Duration, Instant};
 
@@ -9,7 +9,8 @@ use berilo_engine::{
 use celestina_app::{AppCx, AreaInput, Modifiers};
 
 use super::{page_key, Browser, Host};
-use crate::{prefs::Choice, web::glance};
+use crate::prefs::{IMAGE_ZOOM_MAX, IMAGE_ZOOM_MIN, IMAGE_ZOOM_STEP};
+use crate::web::glance;
 
 /// How long a viewer counts as up without saying so again. The package says it
 /// every half second: a frame removed from the page says nothing at its end.
@@ -67,7 +68,7 @@ impl<E: Host> Browser<E> {
     }
 
     fn send_viewer_size(&mut self, view: ViewId, frame: &str) {
-        let size = self.settings.image_zoom_size.index().to_string();
+        let size = self.settings.image_zoom_percent.to_string();
         self.engine
             .bridge_send(view, Some(frame), "viewer-size", &size);
     }
@@ -86,6 +87,15 @@ impl<E: Host> Browser<E> {
         if held.ctrl || held.alt || held.logo {
             return false;
         }
+        if !self.viewer_resize(up) {
+            return false;
+        }
+        self.viewer_taken.press(u32::from(up));
+        true
+    }
+
+    /// One step of the open viewer's size, remembered. `false`: none is open.
+    pub(super) fn viewer_resize(&mut self, up: bool) -> bool {
         let front = self.front_view().filter(|_| !self.stopped);
         self.viewer
             .take_if(|v| front != Some(v.view) || v.heard.elapsed() > LEASE);
@@ -93,9 +103,14 @@ impl<E: Host> Browser<E> {
             return false;
         };
         let (view, frame) = (*view, frame.id.clone());
-        self.viewer_taken.press(u32::from(up));
         let mut values = self.settings.clone();
-        values.image_zoom_size = values.image_zoom_size.step(up);
+        let now = values.image_zoom_percent;
+        let next = if up {
+            now + IMAGE_ZOOM_STEP
+        } else {
+            now.saturating_sub(IMAGE_ZOOM_STEP)
+        };
+        values.image_zoom_percent = next.clamp(IMAGE_ZOOM_MIN, IMAGE_ZOOM_MAX);
         if values != self.settings {
             self.apply_settings(values, true);
         }

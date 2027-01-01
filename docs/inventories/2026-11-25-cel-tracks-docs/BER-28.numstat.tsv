@@ -1,0 +1,35 @@
+# BER-28 exact change inventory
+
+Base revision	fa2aea90eab3b46bf3cabf8b62a607ebc3bf0292
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/paquetes/ampliador/ampliador.js
+Pathspec	berilo/settings/src/choices.rs
+Pathspec	berilo/settings/src/file.rs
+Pathspec	berilo/settings/src/lib.rs
+Pathspec	berilo/settings/src/registry.rs
+Pathspec	berilo/settings/src/tests.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/viewer.rs
+Pathspec	berilo/src/window/viewer_tests.rs
+Pathspec	docs/evidence/2026-12-31-ber-28.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-28.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+9	0	044135281307a2dc7fdabcc21cecf6037e8e421ba95cce6a75625609bee63741	berilo/VALIDATION.md
+0	1	a5967e267e898399c99861f73b346f34c26ee7d0a82b171ed112c8b36376c6cb	berilo/copy/src/lib.rs
+14	9	0fd9dd8c282677518a4021f74f03e569c9ab0e0a3d2863a90cbdcd978eb65fb2	berilo/paquetes/ampliador/ampliador.js
+0	14	be5aa40bf9ff740677c935395d888fa5c7cc1a4c32835520190f111500deb078	berilo/settings/src/choices.rs
+30	1	6ba5c14c1162562b6e74e4325ed9a5d576b4aaba334ec0a88f2f90ab5d42fc22	berilo/settings/src/file.rs
+9	1	063b0a9d34a7e706d415b60271e6e31cd3fce295b3d88b0bb4bb3de5462be3fe	berilo/settings/src/lib.rs
+0	1	27696ff62640dd0c537231c1536e018855b867e0f255ad2de45bbe27691fd5e5	berilo/settings/src/registry.rs
+16	0	2eb14fe59b131aeef67765f25c98ce5d443e74ba34e50242e1ba7ea10e91c2cd	berilo/settings/src/tests.rs
+9	0	05fdd0133649113e7ce7f2ebbf308276ca66c5b0eeb6d0c9e581be6b5472f68f	berilo/src/window.rs
+20	5	f259528ecdf396bd543dbe68a5223b550572f42ae2161209ccf480c78e5f72ed	berilo/src/window/viewer.rs
+40	20	01f7492d6f0c3f647d8cfe6282caea1af1a5bbd029b8f12e9c3faecda47c011a	berilo/src/window/viewer_tests.rs
+39	0	65ea8c449927f0131359ad3944f61adcf6eebf9353bef888cff8cb1bf409d86b	docs/evidence/2026-12-31-ber-28.md
+35	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-28.numstat.tsv
+1	0	2dc8ae19e671090a26a5ed089a8b9a3da72f807d5b093ad8fe4289973d57b849	docs/plans/active/2026-11-25-cel-tracks-docs.md

@@ -1141,3 +1141,12 @@ None yet.
 - **Pass condition:** only the large image and its size badge show.
 - **Result:** not run
 - **Evidence:** [BER-27](../docs/evidence/2026-12-31-ber-27.md)
+
+## VAL-BER-28-1 — The enlarged image takes any size
+- **Status:** pending
+- **Related implementation:** BER-28
+- **Requires:** BER-28 landed and Berilo restarted
+- **Procedure:** rest the pointer on a thumbnail; press plus and minus, then turn the wheel with Ctrl; close and open another.
+- **Pass condition:** the image grows and shrinks in small steps, the page neither zooms nor scrolls, and the next image opens at the last size.
+- **Result:** not run
+- **Evidence:** [BER-28](../docs/evidence/2026-12-31-ber-28.md)

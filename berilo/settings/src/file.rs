@@ -151,6 +151,9 @@ fn order_words<C: Choice>(order: &[C]) -> Toml {
     )
 }
 const SHORTCUTS_KEY: &str = "shortcuts";
+const ZOOM_PERCENT: &str = "image_zoom_percent";
+/// The three fixed sizes that came before [`ZOOM_PERCENT`].
+const OLD_ZOOM_SIZE: &str = "image_zoom_size";
 /// Written even at their factory value: without the key, the start takes the
 /// choice from where older versions kept it.
 const ALWAYS: [&str; 2] = ["home_sites", "vault_lock"];
@@ -190,7 +193,7 @@ fn choice_words(id: &str) -> Option<Vec<&'static str>> {
         many_downloads: ManyDownloads, dangerous_files: DangerousFiles, history: History,
         on_exit: OnExit, vault_lock: VaultLock, vault_confirm: VaultConfirm,
         vault_match: VaultMatch, vault_clipboard: VaultClipboard, vault_sync: VaultSync,
-        vault_server: VaultServer, image_zoom_size: ImageZoomSize,
+        vault_server: VaultServer,
     )
 }
 
@@ -250,6 +253,24 @@ pub fn parse(text: &str) -> Loaded {
             matches!(raw.as_str(), Some("preguntar" | "descargas")),
         );
     }
+    if let Some(raw) = table.get(OLD_ZOOM_SIZE) {
+        let percent = match raw.as_str() {
+            Some("small") => Some(35),
+            Some("medium") => Some(IMAGE_ZOOM_DEFAULT),
+            Some("large") => Some(70),
+            _ => None,
+        };
+        settings.image_zoom_percent = percent.unwrap_or(IMAGE_ZOOM_DEFAULT);
+        keep(OLD_ZOOM_SIZE, percent.is_some());
+    }
+    if let Some(raw) = table.get(ZOOM_PERCENT) {
+        let percent = raw
+            .as_integer()
+            .and_then(|n| u32::try_from(n).ok())
+            .filter(|n| (IMAGE_ZOOM_MIN..=IMAGE_ZOOM_MAX).contains(n));
+        settings.image_zoom_percent = percent.unwrap_or(IMAGE_ZOOM_DEFAULT);
+        keep(ZOOM_PERCENT, percent.is_some());
+    }
     if let Some(raw) = table.get(BAR_ORDER) {
         let order = read_order(raw);
         keep(BAR_ORDER, order.is_some());
@@ -300,6 +321,8 @@ pub fn parse(text: &str) -> Loaded {
                 ENGINES_KEY,
                 SHORTCUTS_KEY,
                 OLD_DOWNLOADS,
+                OLD_ZOOM_SIZE,
+                ZOOM_PERCENT,
                 BAR_ORDER,
                 COLUMN_ORDER,
             ]
@@ -380,6 +403,12 @@ pub fn to_text(settings: &Settings) -> std::io::Result<String> {
         if let Some(raw) = raw {
             table.insert(row.id.to_owned(), raw);
         }
+    }
+    if settings.image_zoom_percent != factory.image_zoom_percent {
+        table.insert(
+            ZOOM_PERCENT.to_owned(),
+            Toml::Integer(settings.image_zoom_percent.into()),
+        );
     }
     if settings.bar_order != factory.bar_order {
         table.insert(BAR_ORDER.to_owned(), order_words(&settings.bar_order));

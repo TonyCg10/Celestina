@@ -3069,6 +3069,15 @@ impl<E: Host + 'static> Browser<E> {
         if self.ui.sheet().is_some_and(|s| s.blocks_page()) {
             return;
         }
+        // Ctrl+wheel over an open image sizes it, not the page.
+        if let AreaInput::Wheel { dy, notches, .. } = &ev {
+            if cx.modifiers().ctrl && self.viewer_up(view) {
+                if let Some(up) = self.pointer.zoom_turn(*dy, *notches) {
+                    self.viewer_resize(up);
+                }
+                return;
+            }
+        }
         if self.glance_gesture(view, &ev, cx) {
             return;
         }
