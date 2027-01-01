@@ -134,3 +134,49 @@ fn only_a_sane_current_file_and_parent_are_taken() {
         assert_eq!(options::parent_handle(word), None);
     }
 }
+
+/// Firefox and Chromium write a web page's `accept` list as one
+/// case-insensitive glob per extension, `*.[pP][nN][gG]`.
+#[test]
+fn a_browser_image_filter_lists_images() {
+    let filters = super::filters_from(vec![(
+        "Images".to_owned(),
+        vec![
+            (0, "*.[jJ][pP][gG]".to_owned()),
+            (0, "*.[pP][nN][gG]".to_owned()),
+        ],
+    )]);
+    assert!(filters[0].matches("foto.jpg"));
+    assert!(filters[0].matches("Foto.PNG"));
+    assert!(!filters[0].matches("notas.txt"));
+}
+
+#[test]
+fn a_callers_types_are_bounded() {
+    let mut database = siderita_model::mime_globs::MimeGlobs::default();
+    database.add("50:image/png:*.png\n", "", "");
+    let typed = |mime: String| (1, mime);
+    let repeated = vec![typed("image/png".to_owned()); 10_000];
+    let many = (0..10_000).map(|i| typed(format!("image/x-{i}"))).collect();
+    let filters = super::filters_with(
+        vec![("a".to_owned(), repeated), ("b".to_owned(), many)],
+        &database,
+    );
+    assert_eq!(filters[0].patterns, ["*.png"]);
+    assert!(filters[1].patterns.len() <= super::MAX_TYPES);
+    // Past the bound a filter widens: it never hides.
+    assert!(filters[1].matches("a.anything"));
+}
+
+#[test]
+fn a_type_filter_takes_its_globs_from_the_database() {
+    let mut database = siderita_model::mime_globs::MimeGlobs::default();
+    database.add("50:image/jpeg:*.jfif\n50:image/x-jxl:*.jxl\n", "", "");
+    let filters = super::filters_with(
+        vec![("Images".to_owned(), vec![(1, "image/*".to_owned())])],
+        &database,
+    );
+    assert!(filters[0].matches("a.jfif"));
+    assert!(filters[0].matches("A.JXL"));
+    assert!(!filters[0].matches("a.txt"));
+}

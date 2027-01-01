@@ -767,3 +767,13 @@ and is not a Siderita defect.
 - **Pass condition:** the password appears as dots and the files are extracted
 - **Result:** run by the author on 2026-12-31: the reported archive extracts, its password pasted with Ctrl+V
 - **Evidence:** [SID-ZIP-1](../docs/evidence/2026-12-31-sid-zip-1.md); seen by the author
+
+## VAL-SID-PICK-2 — A caller's file filter lists every file it names
+
+- **Status:** pending
+- **Related implementation:** `SID-PICK-2`
+- **Requires:** `SID-PICK-2` landed and deployed, the old `siderita --portal` process stopped
+- **Procedure:** in the browser, choose a file on pages that ask for an image, a video and a document, and leave the filter each selects
+- **Pass condition:** the folder's files of the asked kind are listed and one can be chosen
+- **Result:** pending
+- **Evidence:** [SID-PICK-2](../docs/evidence/2026-12-31-sid-pick-2.md); never seen on screen

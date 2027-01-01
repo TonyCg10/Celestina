@@ -2,6 +2,7 @@
 //! host: the service posts a [`Request`], the picker window answers it.
 
 use std::{
+    collections::BTreeSet,
     fmt,
     future::Future,
     path::PathBuf,
@@ -10,7 +11,7 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use siderita_model::copy;
+use siderita_model::{copy, mime_globs::MimeGlobs};
 
 pub mod choices;
 pub mod options;
@@ -96,90 +97,46 @@ impl Filter {
 
     /// Whether a file called `name` passes (case-insensitive globs).
     pub fn matches(&self, name: &str) -> bool {
-        if self.patterns.is_empty() {
-            return true;
-        }
-        let name: Vec<char> = name.to_lowercase().chars().collect();
-        self.patterns.iter().any(|pattern| {
-            let pattern: Vec<char> = pattern.to_lowercase().chars().collect();
-            glob(&pattern, &name)
-        })
+        siderita_core::name_matches_any(name, &self.patterns)
     }
 }
 
-/// `*` and `?` over chars, without recursion.
-fn glob(pattern: &[char], name: &[char]) -> bool {
-    let (mut p, mut n) = (0, 0);
-    let mut resume: Option<(usize, usize)> = None;
-    while n < name.len() {
-        match pattern.get(p) {
-            Some('*') => {
-                resume = Some((p, n));
-                p += 1;
-            }
-            Some(c) if *c == '?' || *c == name[n] => {
-                p += 1;
-                n += 1;
-            }
-            _ => match resume {
-                Some((star, at)) => {
-                    resume = Some((star, at + 1));
-                    p = star + 1;
-                    n = at + 1;
-                }
-                None => return false,
-            },
-        }
-    }
-    pattern[p..].iter().all(|c| *c == '*')
-}
-
-/// The globs a MIME pattern stands for; an unknown type widens to `*`
-/// rather than hiding files.
-pub fn globs_for_mime(mime: &str) -> Vec<String> {
-    let globs: &[&str] = match mime {
-        "image/*" => &[
-            "*.png", "*.jpg", "*.jpeg", "*.gif", "*.webp", "*.bmp", "*.svg", "*.avif", "*.tif",
-            "*.tiff", "*.ico", "*.heic",
-        ],
-        "video/*" => &[
-            "*.mp4", "*.mkv", "*.webm", "*.mov", "*.avi", "*.m4v", "*.mpg", "*.mpeg", "*.wmv",
-        ],
-        "audio/*" => &[
-            "*.mp3", "*.flac", "*.ogg", "*.opus", "*.wav", "*.m4a", "*.aac", "*.wma",
-        ],
-        "text/*" => &[
-            "*.txt", "*.md", "*.csv", "*.log", "*.json", "*.xml", "*.yml", "*.yaml",
-        ],
-        "application/pdf" => &["*.pdf"],
-        "image/png" => &["*.png"],
-        "image/jpeg" => &["*.jpg", "*.jpeg"],
-        "image/gif" => &["*.gif"],
-        "image/webp" => &["*.webp"],
-        "image/svg+xml" => &["*.svg"],
-        "text/plain" => &["*.txt", "*.md", "*.log"],
-        "text/csv" => &["*.csv"],
-        "application/json" => &["*.json"],
-        "application/zip" => &["*.zip"],
-        _ => &["*"],
-    };
-    globs.iter().map(|glob| (*glob).to_owned()).collect()
-}
-
-/// The portal's `a(sa(us))` filter list: kind 0 is a glob, 1 a MIME type.
+/// The portal's `a(sa(us))` filter list: kind 0 is a glob, 1 a MIME type,
+/// read from the system's database. Reads files: never on the window loop.
 pub fn filters_from(list: Vec<(String, Vec<(u32, String)>)>) -> Vec<Filter> {
+    let typed = list.iter().any(|(_, all)| all.iter().any(|p| p.0 == 1));
+    let database = if typed {
+        MimeGlobs::system()
+    } else {
+        MimeGlobs::default()
+    };
+    filters_with(list, &database)
+}
+
+/// The most types one call expands; the rest widen to `*`.
+const MAX_TYPES: usize = 256;
+
+/// [`filters_from`] over another database.
+fn filters_with(list: Vec<(String, Vec<(u32, String)>)>, database: &MimeGlobs) -> Vec<Filter> {
+    let mut left = MAX_TYPES;
     list.into_iter()
-        .map(|(name, patterns)| {
-            Filter::new(
-                &name,
-                patterns.into_iter().flat_map(|(kind, pattern)| {
-                    if kind == 1 {
-                        globs_for_mime(&pattern)
-                    } else {
-                        vec![pattern]
+        .map(|(name, all)| {
+            let mut types = BTreeSet::new();
+            let mut patterns = BTreeSet::new();
+            for (kind, pattern) in all {
+                if kind != 1 {
+                    patterns.insert(pattern);
+                } else if !types.contains(&pattern) {
+                    if left == 0 {
+                        patterns.insert("*".to_owned());
+                        continue;
                     }
-                }),
-            )
+                    left -= 1;
+                    patterns.extend(database.globs_for(&pattern));
+                    types.insert(pattern);
+                }
+            }
+            Filter::new(&name, patterns)
         })
         .collect()
 }

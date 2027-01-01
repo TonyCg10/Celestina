@@ -24,6 +24,7 @@ pub mod icons;
 pub mod localzone;
 pub mod location;
 pub mod marks;
+pub mod mime_globs;
 pub mod pathkey;
 pub mod pendingnav;
 pub mod phones;

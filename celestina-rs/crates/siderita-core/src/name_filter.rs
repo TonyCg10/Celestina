@@ -1,23 +1,35 @@
 /// Shell-style name patterns — the `*.png` a file chooser's "Images" filter is
 /// made of.
 ///
-/// Deliberately small: `*` (any run, including none), `?` (one character) and
-/// literal text, matched case-insensitively over the display name. No character
-/// classes, no `**`, no regex — a file chooser's filter list has never needed
-/// them, and every construct added here is one more way to hide a file the user
-/// can see with their own eyes.
+/// `*` (any run, including none), `?` (one character), `[…]` (one character of
+/// a set or range, negated by a leading `!` or `^`) and literal text, matched
+/// case-insensitively over the display name. Browsers need the sets: they send
+/// a page's `*.png` as `*.[pP][nN][gG]`.
 ///
-/// The safety property that shapes the API: an **empty** pattern set matches
-/// everything, and a pattern nobody can interpret is the caller's problem to
-/// avoid sending — `matches_any` never answers "no" for an empty set. Hiding a
-/// file the asking application would have accepted is the failure that matters;
-/// showing one it will reject is merely untidy.
+/// An **empty** pattern set matches everything. Hiding a file the asking
+/// application would have accepted is the failure that matters; showing one it
+/// will reject is merely untidy.
 #[must_use]
 pub fn matches_any(name: &str, patterns: &[String]) -> bool {
     if patterns.is_empty() {
         return true;
     }
-    patterns.iter().any(|pattern| matches(name, pattern))
+    // A type filter can hold hundreds of `*.ext`: compare those as suffixes,
+    // without building the name's characters once per pattern.
+    patterns.iter().any(|pattern| match suffix(pattern) {
+        Some(end) => name
+            .len()
+            .checked_sub(end.len())
+            .is_some_and(|at| name.as_bytes()[at..].eq_ignore_ascii_case(end.as_bytes())),
+        None => matches(name, pattern),
+    })
+}
+
+/// The literal end of a `*end` pattern, when ASCII comparison is enough.
+fn suffix(pattern: &str) -> Option<&str> {
+    pattern
+        .strip_prefix('*')
+        .filter(|end| end.is_ascii() && !end.contains(['*', '?', '[']))
 }
 
 /// Whether `name` matches one pattern.
@@ -40,29 +52,34 @@ fn glob(name: &[char], pattern: &[char]) -> bool {
     let mut resume = 0usize;
 
     while n < name.len() {
-        match pattern.get(p) {
+        let next = match pattern.get(p) {
             Some('*') => {
                 star = Some(p);
                 resume = n;
                 p += 1;
+                continue;
             }
-            Some('?') => {
-                p += 1;
-                n += 1;
-            }
-            Some(c) if *c == name[n] => {
-                p += 1;
-                n += 1;
-            }
-            _ => match star {
-                // Backtrack: let the last `*` swallow one more character.
-                Some(index) => {
-                    p = index + 1;
-                    resume += 1;
-                    n = resume;
-                }
-                None => return false,
+            Some('?') => Some(p + 1),
+            Some('[') => match set(pattern, p, name[n]) {
+                Some((holds, end)) => holds.then_some(end),
+                // Never closed: a literal bracket.
+                None => (name[n] == '[').then_some(p + 1),
             },
+            Some(c) => (*c == name[n]).then_some(p + 1),
+            None => None,
+        };
+        match (next, star) {
+            (Some(next), _) => {
+                p = next;
+                n += 1;
+            }
+            // Backtrack: let the last `*` swallow one more character.
+            (None, Some(index)) => {
+                p = index + 1;
+                resume += 1;
+                n = resume;
+            }
+            (None, None) => return false,
         }
     }
 
@@ -71,6 +88,33 @@ fn glob(name: &[char], pattern: &[char]) -> bool {
         p += 1;
     }
     p == pattern.len()
+}
+
+/// Reads the set that opens at `pattern[open]`: whether `c` is in it, and the
+/// index after its `]`. `None` when nothing closes it. A `]` written first is
+/// a member, not the end.
+fn set(pattern: &[char], open: usize, c: char) -> Option<(bool, usize)> {
+    let mut at = open + 1;
+    let negated = matches!(pattern.get(at), Some('!' | '^'));
+    at += usize::from(negated);
+    let first = at;
+    let mut found = false;
+    loop {
+        let low = *pattern.get(at)?;
+        if low == ']' && at > first {
+            return Some((found != negated, at + 1));
+        }
+        match (pattern.get(at + 1), pattern.get(at + 2)) {
+            (Some('-'), Some(&high)) if high != ']' => {
+                found |= (low..=high).contains(&c);
+                at += 3;
+            }
+            _ => {
+                found |= low == c;
+                at += 1;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +138,30 @@ mod tests {
         assert!(matches_any("holiday.jpg", &images));
         assert!(!matches_any("notes.txt", &images));
         assert!(!matches_any("png", &images));
+    }
+
+    #[test]
+    fn sets_match_one_of_their_characters() {
+        assert!(matches("foto.jpg", "*.[jJ][pP][gG]"));
+        assert!(matches("FOTO.JPG", "*.[jJ][pP][gG]"));
+        assert!(!matches("foto.png", "*.[jJ][pP][gG]"));
+        assert!(matches("v7", "v[0-9]"));
+        assert!(!matches("vx", "v[0-9]"));
+        assert!(matches("vx", "v[!0-9]"));
+        assert!(!matches("v7", "v[^0-9]"));
+        assert!(matches("a]", "a[]]"));
+        assert!(matches("a-", "a[x-]"));
+        assert!(matches("a[b", "a[b"));
+        assert!(!matches("ab", "a[b"));
+    }
+
+    #[test]
+    fn a_set_of_suffixes_matches_like_the_globs_it_is() {
+        let list = patterns(&["*.tar.gz", "*~"]);
+        assert!(matches_any("A.TAR.GZ", &list));
+        assert!(matches_any("\u{f1}~", &list));
+        assert!(!matches_any("gz", &list));
+        assert!(!matches_any("a.gz", &list));
     }
 
     #[test]

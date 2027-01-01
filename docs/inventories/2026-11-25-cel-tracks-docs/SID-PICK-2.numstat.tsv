@@ -1,0 +1,27 @@
+# SID-PICK-2 exact change inventory
+
+Base revision	21fefb3b06e17d16486d09d644dd82908e81e11f
+Pathspec	celestina-rs/crates/siderita-core/src/name_filter.rs
+Pathspec	docs/evidence/2026-12-31-sid-pick-2.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-PICK-2.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/model/src/lib.rs
+Pathspec	siderita/model/src/mime_globs.rs
+Pathspec	siderita/parts/src/pick.rs
+Pathspec	siderita/parts/src/pick/tests.rs
+Pathspec	siderita/src/picker/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+94	26	72f75fa063559266556c6b2e093e377a3f98aa5e7cb000c6897565edba2c816a	celestina-rs/crates/siderita-core/src/name_filter.rs
+46	0	d84e5f5f7bb0822bf4284b968a4a8d347edaf1a34704524c3cbe37d70f7adf52	docs/evidence/2026-12-31-sid-pick-2.md
+27	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-PICK-2.numstat.tsv
+1	0	6cdbba15ef40aef85f86e38db775f7d19fe3acba587f5c0241c930413e25f9d9	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	06f54759c2de00c60c338af37b77576cc5c4131a565009101e522477824f0c25	siderita/VALIDATION.md
+1	0	d1cd874c0ec97773d93a1a293379498fc1b41b029291f0770ecc81a5ec9f6a46	siderita/model/src/lib.rs
+214	0	18307a0de77027b9008a95e501a752c085d52645349036f71102dc6c27d3250a	siderita/model/src/mime_globs.rs
+34	77	1893ce0b2614a3c8c3f27ed7c06bdd9f3c4ce33160523af7030505e27ac6e021	siderita/parts/src/pick.rs
+46	0	240b5b54bab8546545e4f82a8d3079cfbb1dc383a61fe7eac0cc99c567510241	siderita/parts/src/pick/tests.rs
+0	1	5bc1f7a138b85a292296e9e166e64381cc13e8d26b2b67d9f8f22e87814b2b6d	siderita/src/picker/tests.rs

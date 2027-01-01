@@ -615,7 +615,6 @@ fn filters_apply_and_todos_comes_first() -> Result<(), Box<dyn std::error::Error
         Filter::new("Pic\ttures", ["*.png".to_owned(), "*.a|b".to_owned()]).wire_line(),
         "Pic tures\t*.png|*"
     );
-    assert!(siderita_parts::pick::globs_for_mime("application/x-invented") == ["*"]);
     let _ = fs::remove_dir_all(&dir);
     Ok(())
 }
