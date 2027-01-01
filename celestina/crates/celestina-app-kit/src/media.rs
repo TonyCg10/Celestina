@@ -270,11 +270,11 @@ struct Leaving {
     to_cell: bool,
 }
 
-/// The stage opening and closing: the picture grows from its cell, and only
-/// then the backdrop fades in; closing is the reverse, the backdrop first.
-/// Without a cell the picture and the backdrop fade in together and the
-/// picture fades out where it stands. Reduced motion keeps the fades (the fast
-/// step) and drops the grow.
+/// The stage opening and closing: the picture grows from its cell while the
+/// backdrop fades in, so what lay behind never stays sharp around it; closing
+/// is the reverse, both together. Without a cell the picture and the backdrop
+/// fade in and out together where it stands. Reduced motion keeps the fades
+/// (the fast step) and drops the grow.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reveal {
     opened: Instant,
@@ -323,19 +323,10 @@ impl Reveal {
         }
     }
 
-    /// The backdrop's delay: the grow comes first when there is a cell.
-    fn delay(&self) -> Duration {
-        if self.from_cell {
-            self.grow_time()
-        } else {
-            Duration::ZERO
-        }
-    }
-
     pub fn at(&self, now: Instant) -> Shown {
         let Some(leaving) = self.leaving else {
             let since = now.saturating_duration_since(self.opened);
-            let backdrop = ONE_UI.eval(ramp(since.saturating_sub(self.delay()), self.fade_in));
+            let backdrop = ONE_UI.eval(ramp(since, self.fade_in));
             let grow = if self.from_cell {
                 ONE_UI.eval(ramp(since, self.grow_time()))
             } else {
@@ -349,26 +340,24 @@ impl Reveal {
         };
         let since = now.saturating_duration_since(leaving.at);
         let from = leaving.from;
-        let first = self.fade_out.mul_f32(from.backdrop);
-        let backdrop = from.backdrop * (1.0 - ramp(since, first));
-        let after = since.saturating_sub(first);
         if leaving.to_cell {
-            let shrink = ONE_UI.eval(ramp(after, self.grow_time()));
+            let shrink = ONE_UI.eval(ramp(since, self.grow_time()));
             Shown {
                 grow: from.grow * (1.0 - shrink),
-                backdrop,
+                backdrop: from.backdrop * (1.0 - shrink),
                 picture: from.picture,
             }
         } else {
+            let left = 1.0 - ramp(since, self.fade_out);
             Shown {
                 grow: from.grow,
-                backdrop,
-                picture: from.picture * (1.0 - ramp(after, self.fade_out)),
+                backdrop: from.backdrop * left,
+                picture: from.picture * left,
             }
         }
     }
 
-    /// Turns back from where it is: the backdrop goes, then the picture
+    /// Turns back from where it is: the backdrop goes while the picture
     /// shrinks to its cell (`to_cell`) or fades where it stands.
     pub fn close(&mut self, now: Instant, to_cell: bool) {
         if self.leaving.is_none() {
@@ -388,7 +377,11 @@ impl Reveal {
     pub fn settled(&self, now: Instant) -> bool {
         match self.leaving {
             None => {
-                let end = self.delay() + self.fade_in;
+                let end = if self.from_cell {
+                    self.grow_time().max(self.fade_in)
+                } else {
+                    self.fade_in
+                };
                 now.saturating_duration_since(self.opened) >= end
             }
             Some(_) => self.closed(now),
@@ -400,13 +393,12 @@ impl Reveal {
         let Some(leaving) = self.leaving else {
             return false;
         };
-        let first = self.fade_out.mul_f32(leaving.from.backdrop);
         let tail = if leaving.to_cell {
             self.grow_time()
         } else {
             self.fade_out
         };
-        now.saturating_duration_since(leaving.at) >= first + tail
+        now.saturating_duration_since(leaving.at) >= tail
     }
 }
 

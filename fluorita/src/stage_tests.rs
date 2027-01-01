@@ -110,14 +110,14 @@ fn snapshot(state: PlaybackState, position: u64, pending: bool) -> SessionSnapsh
 }
 
 #[test]
-fn opening_grows_from_the_cell_and_then_the_backdrop_fades_in() {
+fn opening_grows_from_the_cell_as_the_backdrop_fades_in() {
     let now = Instant::now();
     let (stage, asks) = open(vec![entry("/m/a.jpg", MediaKind::Image)], 0, now);
 
     assert_eq!(stage.revealed(now).grow, 0.0);
     assert_eq!(stage.revealed(now + ms(120)).grow, 1.0);
-    assert_eq!(stage.revealed(now + ms(120)).backdrop, 0.0);
-    assert_eq!(stage.revealed(now + SETTLED).backdrop, 1.0);
+    assert!(stage.revealed(now + ms(60)).backdrop > 0.0);
+    assert_eq!(stage.revealed(now + ms(120)).backdrop, 1.0);
     assert!(
         stage.wake_in(now + ms(50)).is_some(),
         "frames while it moves"
@@ -205,15 +205,11 @@ fn escape_takes_the_backdrop_away_and_shrinks_back_to_the_cell() {
 
     assert!(stage.closing());
     assert_eq!(stage.revealed(settled).grow, 1.0);
-    assert_eq!(stage.revealed(settled + ms(90)).backdrop, 0.0);
-    assert_eq!(
-        stage.revealed(settled + ms(90)).grow,
-        1.0,
-        "the shrink waits"
-    );
-    assert_eq!(stage.revealed(settled + ms(210)).grow, 0.0);
-    assert!(stage.tick(settled + ms(209)).is_empty());
-    assert_eq!(stage.tick(settled + ms(210)), vec![Ask::Closed]);
+    let mid = stage.revealed(settled + ms(60));
+    assert!(mid.grow < 1.0 && mid.backdrop == mid.grow, "together");
+    assert_eq!(stage.revealed(settled + ms(120)).grow, 0.0);
+    assert!(stage.tick(settled + ms(119)).is_empty());
+    assert_eq!(stage.tick(settled + ms(120)), vec![Ask::Closed]);
 }
 
 #[test]
@@ -232,10 +228,9 @@ fn escape_with_the_cell_out_of_sight_fades_the_picture_where_it_stands() {
 
     stage.escape(settled);
 
-    assert_eq!(stage.revealed(settled + ms(90)).picture, 1.0);
-    let mid = stage.revealed(settled + ms(135));
+    let mid = stage.revealed(settled + ms(45));
     assert!(mid.picture > 0.0 && mid.picture < 1.0 && mid.grow == 1.0);
-    assert_eq!(stage.tick(settled + ms(180)), vec![Ask::Closed]);
+    assert_eq!(stage.tick(settled + ms(90)), vec![Ask::Closed]);
 }
 
 #[test]

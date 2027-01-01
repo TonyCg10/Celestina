@@ -1612,7 +1612,7 @@ impl App for Fluorita {
             return trim.view(cx, self.video_picture);
         }
         // The window's content stays under the stage, so the picture grows
-        // over it and the backdrop fades in over it.
+        // over it while the backdrop fades in.
         let mut window = view::col(Key::named("fluorita-window"))
             .size(cx.size.0, cx.size.1)
             .child(self.content_view(cx));

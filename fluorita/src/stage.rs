@@ -1483,13 +1483,24 @@ impl Stage {
             Some(left),
             Some(right),
         )];
-        if self.index > 0 {
-            let (x, y) = arrow_at(self.view, Dir::Left);
-            out.push(media_arrow(arrow_key(Dir::Left), Dir::Left, copy::PREVIOUS).absolute(x, y));
-        }
-        if self.index + 1 < self.items.len() {
-            let (x, y) = arrow_at(self.view, Dir::Right);
-            out.push(media_arrow(arrow_key(Dir::Right), Dir::Right, copy::NEXT).absolute(x, y));
+        // The arrow an end of the list has no use for fades as the picture
+        // slides; faded out, it is not there.
+        let ends = [
+            (Dir::Left, copy::PREVIOUS, self.index > 0),
+            (Dir::Right, copy::NEXT, self.index + 1 < self.items.len()),
+        ];
+        for (dir, label, there) in ends {
+            let shown = cx.glide(
+                arrow_key(dir),
+                0,
+                if there { 1.0 } else { 0.0 },
+                Glide::linear(cx.theme.motion.normal_time()),
+            );
+            if shown > 0.0 {
+                let (x, y) = arrow_at(self.view, dir);
+                let arrow = media_arrow(arrow_key(dir), dir, label).absolute(x, y);
+                out.push(arrow.opacity_now(shown));
+            }
         }
         if let Some(model) = self.transport() {
             out.push(chrome_bottom(

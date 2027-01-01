@@ -603,3 +603,13 @@ separate corrective implementation unit.
 - **Pass condition:** no visible freeze when a video appears or is left; the video plays smoothly; the sound of a left video stops at once; the viewer's glass follows Cuprita
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-FLU-OPEN-1 — The backdrop arrives with the picture
+
+- **Status:** pending
+- **Related implementation:** `FLU-OPEN-1`
+- **Requires:** the installed Fluorita and a folder of photographs
+- **Procedure:** open a photograph from the library, then close it with `Esc`; repeat with a video; step between the first and second item, and across a photograph and a video
+- **Pass condition:** the backdrop fades in while the picture grows and out while it shrinks; the library never shows sharp around the full-size picture; the end arrow fades and the bottom bar crossfades
+- **Result:** not run by hand
+- **Evidence:** —

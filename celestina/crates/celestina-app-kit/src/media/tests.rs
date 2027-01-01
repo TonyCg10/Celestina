@@ -141,18 +141,16 @@ const fn ms(n: u64) -> Duration {
 }
 
 #[test]
-fn the_picture_grows_first_and_the_backdrop_fades_in_after() {
+fn the_backdrop_fades_in_while_the_picture_grows() {
     let start = t0();
     let reveal = Reveal::open(start, true, false, &ladder());
     let at = |t| reveal.at(start + ms(t));
-    assert_eq!(at(0).grow, 0.0);
+    assert_eq!((at(0).grow, at(0).backdrop), (0.0, 0.0));
     assert!(at(60).grow > 0.0 && at(60).grow < 1.0);
-    assert_eq!(at(60).backdrop, 0.0, "the backdrop waits for the grow");
-    assert_eq!(at(120).grow, 1.0);
-    assert!(at(180).backdrop > 0.0 && at(180).backdrop < 1.0);
-    assert_eq!(at(240).backdrop, 1.0);
-    assert!(!reveal.settled(start + ms(239)));
-    assert!(reveal.settled(start + ms(240)));
+    assert_eq!(at(60).backdrop, at(60).grow, "the two move together");
+    assert_eq!((at(120).grow, at(120).backdrop), (1.0, 1.0));
+    assert!(!reveal.settled(start + ms(119)));
+    assert!(reveal.settled(start + ms(120)));
 }
 
 #[test]
@@ -181,25 +179,23 @@ fn reduced_motion_drops_the_grow_and_keeps_a_short_fade() {
     let mut closing = reveal;
     closing.close(start + ms(500), true);
     assert_eq!(closing.at(start + ms(500)).grow, 1.0, "no shrink");
-    assert!(closing.at(start + ms(600)).picture < 1.0);
-    assert!(closing.closed(start + ms(640)));
+    assert!(closing.at(start + ms(535)).picture < 1.0);
+    assert!(closing.closed(start + ms(570)));
 }
 
 #[test]
-fn closing_takes_the_backdrop_away_and_then_shrinks_to_the_cell() {
+fn closing_takes_the_backdrop_away_while_it_shrinks_to_the_cell() {
     let start = t0();
     let mut reveal = Reveal::open(start, true, false, &ladder());
     let shut = start + ms(1000);
     reveal.close(shut, true);
     let at = |t| reveal.at(shut + ms(t));
     assert_eq!((at(0).grow, at(0).backdrop), (1.0, 1.0));
-    assert!(at(45).backdrop > 0.0 && at(45).backdrop < 1.0);
-    assert_eq!((at(45).grow, at(89).grow), (1.0, 1.0), "the shrink waits");
-    assert_eq!(at(90).backdrop, 0.0);
-    assert!(at(150).grow < 1.0 && at(150).grow > 0.0);
-    assert_eq!(at(210).grow, 0.0);
-    assert!(!reveal.closed(shut + ms(209)));
-    assert!(reveal.closed(shut + ms(210)));
+    assert!(at(60).grow > 0.0 && at(60).grow < 1.0);
+    assert_eq!(at(60).backdrop, at(60).grow, "the two move together");
+    assert_eq!((at(120).grow, at(120).backdrop), (0.0, 0.0));
+    assert!(!reveal.closed(shut + ms(119)));
+    assert!(reveal.closed(shut + ms(120)));
 }
 
 #[test]
@@ -208,23 +204,24 @@ fn closing_without_a_visible_cell_fades_the_picture_where_it_stands() {
     let mut reveal = Reveal::open(start, true, false, &ladder());
     let shut = start + ms(1000);
     reveal.close(shut, false);
-    assert_eq!(reveal.at(shut + ms(90)).picture, 1.0);
-    let mid = reveal.at(shut + ms(135));
+    let mid = reveal.at(shut + ms(45));
     assert!(mid.picture > 0.0 && mid.picture < 1.0 && mid.grow == 1.0);
-    assert!(reveal.closed(shut + ms(180)));
-    assert!(!reveal.closed(shut + ms(179)));
+    assert_eq!(mid.backdrop, mid.picture);
+    assert!(reveal.closed(shut + ms(90)));
+    assert!(!reveal.closed(shut + ms(89)));
 }
 
 #[test]
 fn closing_in_the_middle_of_the_grow_turns_back_from_there() {
     let start = t0();
     let mut reveal = Reveal::open(start, true, false, &ladder());
-    let here = reveal.at(start + ms(50)).grow;
+    let here = reveal.at(start + ms(50));
     reveal.close(start + ms(50), true);
-    assert_eq!(reveal.at(start + ms(50)).grow, here);
-    assert!(reveal.at(start + ms(75)).grow < here);
+    assert_eq!(reveal.at(start + ms(50)).grow, here.grow);
+    assert_eq!(reveal.at(start + ms(50)).backdrop, here.backdrop);
+    assert!(reveal.at(start + ms(75)).grow < here.grow);
     assert_eq!(reveal.at(start + ms(170)).grow, 0.0);
-    assert!(reveal.closed(start + ms(170)), "no backdrop to wait for");
+    assert!(reveal.closed(start + ms(170)));
 }
 
 #[test]
