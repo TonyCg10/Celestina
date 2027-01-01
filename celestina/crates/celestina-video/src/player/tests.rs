@@ -103,3 +103,14 @@ fn a_picture_takes_the_videos_shape_inside_its_room() {
     assert_eq!(super::fitted((1080, 1920), (940, 1000)), (563, 1000));
     assert_eq!(super::fitted((640, 360), (1920, 1080)), (1920, 1080));
 }
+
+#[test]
+fn a_video_is_over_only_once_idle_and_without_output() {
+    let mut state = Playing::default();
+    state.set("vo-configured", true);
+    assert!(!state.over(), "playing");
+    state.set("idle-active", true);
+    assert!(!state.over(), "idle, its output still up");
+    state.set("vo-configured", false);
+    assert!(state.over());
+}

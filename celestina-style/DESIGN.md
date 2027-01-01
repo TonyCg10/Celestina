@@ -338,9 +338,9 @@ over media takes `mediaScrim`, never `pillFill`.
 The viewer's controls over a photograph or a film are the exception: the
 side arrows, the top capsules, the filmstrip and the transport are liquid the
 toolkit paints itself (`View::liquid`), as the compositor cannot see inside
-the window. It blurs what lies under by about 2 px and dims it with a
-per-pixel curve from `material.liquid.brightness` (on dark) to
-`material.knee.ceiling` (on white), then adds the capsule shadow, the rim and
+the window. It blurs what lies under (2 px at one pass and offset 1.0) and
+dims it with a per-pixel curve from the material's brightness (on dark) to its
+knee ceiling (on white), all as set in Cuprita, then adds the capsule shadow, the rim and
 the ink. It has no saturation and no refraction. Where the toolkit cannot
 make the layer it keeps `mediaScrim`. The seek bar's time bubble stays
 `mediaScrim`, and a switched on button and the seek and volume tracks keep a

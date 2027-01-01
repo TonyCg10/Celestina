@@ -71,6 +71,9 @@ impl MpvSession {
             ("hwdec", video_output),
             ("pause", if request.start_paused { "yes" } else { "no" }),
             ("keep-open", "yes"),
+            // A render never waits for the frame's time: it runs on the
+            // surface's own loop, which a wait would stall.
+            ("video-timing-offset", "0"),
         ];
         // Both are pushed rather than always present: an option set to its own
         // default is still an option the backend parses, and this list is the

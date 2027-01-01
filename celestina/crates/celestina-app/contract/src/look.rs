@@ -1,7 +1,7 @@
 //! The stored material (`appearance.toml` `[material]`) as the paint theme's overrides: the one
 //! mapping the apps and the shell share.
 
-use celestina_paint::{Color, EdgeMode, MaterialStyle, Theme};
+use celestina_paint::{Color, EdgeMode, GlassStyle, MaterialStyle, Theme};
 use celestina_settings::{look::Look, ContentChange, Material, ScrollEdgeMode};
 
 /// `stored` as a multiple of the token alpha `base`; the token's own when `base` is zero.
@@ -18,12 +18,19 @@ fn with_alpha(c: Color, alpha: f32) -> Color {
     Color(c.0, c.1, c.2, alpha)
 }
 
-/// The theme overrides of `m`: the rim, the ink, the weight, the accent and the
+/// The theme overrides of `m`: the glass, the rim, the ink, the weight, the accent and the
 /// strength of the hover fills. What the material lacks stays the tokens'.
 /// The stored strengths are absolute alphas; the theme takes multiples of the tokens' alphas.
 pub fn material_style(m: &Material) -> MaterialStyle {
     let base = MaterialStyle::default();
     let mut style = base;
+    style.glass.sigma = GlassStyle::sigma_of(m.glass.passes, m.glass.offset);
+    style.glass.brightness = m.glass.brightness;
+    style.glass.ceiling = if m.contrast.knee_enabled {
+        m.contrast.knee_ceiling
+    } else {
+        m.glass.brightness
+    };
     style.rim.inset = with_alpha(base.rim.inset, m.glass.rim_inset_alpha);
     style.rim.inset_width = m.glass.rim_inset_width;
     style.rim.lit = with_alpha(base.rim.lit, m.glass.rim_lit_alpha);

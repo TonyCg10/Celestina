@@ -53,7 +53,7 @@ pub use app::{
 pub use celestina_app_contract::look::{material_style, theme_of};
 pub use celestina_app_contract::surface::{ControlSurface, SurfaceLook};
 pub use celestina_app_kit::portal::FileFilter;
-pub use celestina_app_kit::video::{Graveyard, VideoCx, Waker};
+pub use celestina_app_kit::video::{Graveyard, Lingering, VideoCx, Waker};
 pub use celestina_paint::{Rect, Theme};
 pub use celestina_ui::{FieldId, Key, Secret, SecretFieldState, UiEvent, View};
 pub use celestina_wayland::{

@@ -36,8 +36,8 @@ pub use shape::{slices_of_path, Seg, ShapePath, KAPPA};
 pub use soft_edge::Cuts;
 pub use text::{default_font_dirs, TextError, TextRun, TextStyle, TextSystem, Weight, LINE_HEIGHT};
 pub use theme::{
-    ControlMetrics, EdgeMode, InkStyle, MaterialStyle, MotionMs, RimStyle, Role, ScrollEdge,
-    Shadows, Spacing, TextWeights, Theme, TypeScale,
+    ControlMetrics, EdgeMode, GlassStyle, InkStyle, MaterialStyle, MotionMs, RimStyle, Role,
+    ScrollEdge, Shadows, Spacing, TextWeights, Theme, TypeScale,
 };
 
 /// The directories a style asset `kind` (`fonts`, `icons`) is looked for in,

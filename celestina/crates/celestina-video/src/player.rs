@@ -9,14 +9,15 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
+    time::{Duration, Instant},
 };
 
-use celestina_app::{controls::ImageHandle, Graveyard, VideoCx};
+use celestina_app::{controls::ImageHandle, Graveyard, Lingering, VideoCx};
 use celestina_wayland::egl::{GlHandle, VideoTarget, VideoTargetError};
 use libmpv2::{
-    events::Event,
+    events::{Event, PropertyData},
     render::{OpenGLInitParams, RenderContext, RenderParam, RenderParamApiType},
-    Mpv,
+    Format, Mpv,
 };
 
 /// `mpv_end_file_reason`'s `MPV_END_FILE_REASON_ERROR`.
@@ -124,12 +125,15 @@ fn proc_address(gl: &GlHandle, name: &str) -> *mut c_void {
 
 /// A libmpv player whose picture is a toolkit image. Make it, and call
 /// [`Player::frame`], from `App::video` (the GL context is current there).
-/// Dropped anywhere: what it holds is freed at the start of the window's
-/// next frame.
+/// Dropped anywhere: it is told to stop, and what it holds is freed at the
+/// start of the first frame that finds it stopped.
 pub struct Player {
     parts: Option<Parts<Quiet, VideoTarget>>,
     image: Option<ImageHandle>,
     updated: Arc<UpdateFlag>,
+    size: ShownSize,
+    state: Playing,
+    happened: Vec<VideoEvent>,
     graveyard: Graveyard,
 }
 
@@ -159,6 +163,12 @@ impl Player {
     }
 
     fn render(mpv: Mpv, cx: &VideoCx<'_>) -> Result<Player, VideoError> {
+        for name in ShownSize::OBSERVED {
+            mpv.observe_property(name, Format::Int64, 0)?;
+        }
+        for name in Playing::OBSERVED {
+            mpv.observe_property(name, Format::Flag, 0)?;
+        }
         let gl = cx.gl().clone();
         let display = gl.wayland_display();
         let mut session = Session::try_new(mpv, |mpv| {
@@ -188,6 +198,9 @@ impl Player {
             }),
             image: None,
             updated,
+            size: ShownSize::default(),
+            state: Playing::default(),
+            happened: Vec::new(),
             graveyard: cx.graveyard(),
         })
     }
@@ -266,7 +279,8 @@ impl Player {
     /// it into a rectangle of that shape. `None` until the video's size is
     /// known.
     pub fn frame_fitted(&mut self, cx: &mut VideoCx<'_>, room: (u32, u32)) -> Option<ImageHandle> {
-        match self.display_size() {
+        self.drain();
+        match self.size.shown() {
             Some(video) => self.frame(cx, fitted(video, room)),
             None => {
                 // libmpv still gets its renders while it opens the file.
@@ -276,39 +290,88 @@ impl Player {
         }
     }
 
-    /// The video's size as it is shown, turned if the file says so.
-    fn display_size(&self) -> Option<(u32, u32)> {
-        let mpv = self.mpv()?;
-        let read = |name| mpv.get_property::<i64>(name).ok();
-        let side = |name| {
-            read(name)
-                .and_then(|px| u32::try_from(px).ok())
-                .filter(|px| *px > 0)
+    /// What happened since the last call, without waiting.
+    pub fn events(&mut self) -> impl Iterator<Item = VideoEvent> {
+        self.drain();
+        std::mem::take(&mut self.happened).into_iter()
+    }
+
+    /// Takes what libmpv queued: the observed size and the file's fate. It
+    /// never waits on the core, which a property read does while a file
+    /// loads.
+    fn drain(&mut self) {
+        let Some(quiet) = self.parts.as_ref().and_then(|p| p.session.as_ref()) else {
+            return;
         };
-        let (w, h) = (side("dwidth")?, side("dheight")?);
-        match read("video-out-params/rotate") {
-            Some(90 | 270) => Some((h, w)),
-            _ => Some((w, h)),
+        let mpv = quiet.0.borrow_owner();
+        for event in std::iter::from_fn(queued(mpv)).flatten() {
+            match event {
+                Ok(Event::FileLoaded) => self.happened.push(VideoEvent::Started),
+                Ok(Event::EndFile(reason)) if reason == END_FILE_ERROR => {
+                    self.happened
+                        .push(VideoEvent::Failed("the file could not be played".into()));
+                }
+                Ok(Event::EndFile(_)) => self.happened.push(VideoEvent::Ended),
+                Ok(Event::PropertyChange {
+                    name,
+                    change: PropertyData::Int64(value),
+                    ..
+                }) => self.size.set(name, value),
+                Ok(Event::PropertyChange {
+                    name,
+                    change: PropertyData::Flag(value),
+                    ..
+                }) => self.state.set(name, value),
+                Ok(_) => {}
+                Err(error) => self.happened.push(VideoEvent::Failed(error.to_string())),
+            }
+        }
+    }
+}
+
+/// The queue of `mpv`, one call per event, without waiting. libmpv2 6.0.0
+/// answers `None` both for an empty queue and for an observed property that
+/// became unavailable, so only as many in a row as there are observed
+/// properties, and one more, mean empty. The inner `None` is such a miss.
+fn queued<'a>(mpv: &'a Mpv) -> impl FnMut() -> Option<Option<libmpv2::Result<Event<'a>>>> + 'a {
+    const ENOUGH: usize = ShownSize::OBSERVED.len() + Playing::OBSERVED.len() + 1;
+    let mut misses = 0;
+    move || {
+        let event = mpv.wait_event(0.0);
+        misses = if event.is_some() { 0 } else { misses + 1 };
+        (misses < ENOUGH).then_some(event)
+    }
+}
+
+/// The video's size as libmpv last reported it.
+#[derive(Default)]
+struct ShownSize {
+    width: i64,
+    height: i64,
+    turn: i64,
+}
+
+impl ShownSize {
+    /// The properties it is made of.
+    const OBSERVED: [&'static str; 3] = ["dwidth", "dheight", "video-out-params/rotate"];
+
+    fn set(&mut self, name: &str, value: i64) {
+        match name {
+            "dwidth" => self.width = value,
+            "dheight" => self.height = value,
+            "video-out-params/rotate" => self.turn = value,
+            _ => {}
         }
     }
 
-    /// What happened since the last call, without waiting.
-    pub fn events(&mut self) -> impl Iterator<Item = VideoEvent> {
-        let mut out = Vec::new();
-        if let Some(mpv) = self.mpv() {
-            while let Some(event) = mpv.wait_event(0.0) {
-                match event {
-                    Ok(Event::FileLoaded) => out.push(VideoEvent::Started),
-                    Ok(Event::EndFile(reason)) if reason == END_FILE_ERROR => {
-                        out.push(VideoEvent::Failed("the file could not be played".into()));
-                    }
-                    Ok(Event::EndFile(_)) => out.push(VideoEvent::Ended),
-                    Ok(_) => {}
-                    Err(error) => out.push(VideoEvent::Failed(error.to_string())),
-                }
-            }
+    /// The size as it is shown, turned if the file says so.
+    fn shown(&self) -> Option<(u32, u32)> {
+        let side = |px: i64| u32::try_from(px).ok().filter(|px| *px > 0);
+        let (w, h) = (side(self.width)?, side(self.height)?);
+        match self.turn {
+            90 | 270 => Some((h, w)),
+            _ => Some((w, h)),
         }
-        out.into_iter()
     }
 }
 
@@ -320,12 +383,82 @@ fn fitted(video: (u32, u32), room: (u32, u32)) -> (u32, u32) {
     (side(video.0), side(video.1))
 }
 
+/// How long a stopped player is waited for before it is freed anyway.
+const STOP_WAIT: Duration = Duration::from_secs(2);
+
+/// A dropped player closing its video. Freeing the render context while the
+/// video is up makes libmpv tear it down inside the call, about 190 ms of
+/// the loop; once libmpv has done it by itself the call takes none.
+struct Closing {
+    parts: Parts<Quiet, VideoTarget>,
+    state: Playing,
+    since: Instant,
+}
+
+impl Lingering for Closing {
+    fn gone(&mut self) -> bool {
+        if let Some(quiet) = self.parts.session.as_ref() {
+            let mpv = quiet.0.borrow_owner();
+            for event in std::iter::from_fn(queued(mpv)).flatten() {
+                if let Ok(Event::PropertyChange {
+                    name,
+                    change: PropertyData::Flag(value),
+                    ..
+                }) = event
+                {
+                    self.state.set(name, value);
+                }
+            }
+        }
+        self.state.over() || self.since.elapsed() >= STOP_WAIT
+    }
+}
+
+/// Whether libmpv still holds a video.
+#[derive(Clone, Copy, Default)]
+struct Playing {
+    idle: bool,
+    output: bool,
+}
+
+impl Playing {
+    /// The properties it is made of.
+    const OBSERVED: [&'static str; 2] = ["idle-active", "vo-configured"];
+
+    fn set(&mut self, name: &str, value: bool) {
+        match name {
+            "idle-active" => self.idle = value,
+            "vo-configured" => self.output = value,
+            _ => {}
+        }
+    }
+
+    /// Nothing plays and no video output is up.
+    fn over(self) -> bool {
+        self.idle && !self.output
+    }
+}
+
 /// libmpv and the GL objects wait in the graveyard for a frame.
 impl Drop for Player {
     fn drop(&mut self) {
-        if let Some(parts) = self.parts.take() {
-            self.graveyard.bury(self.image.take(), Box::new(parts));
+        self.drain();
+        let Some(parts) = self.parts.take() else {
+            return;
+        };
+        if let Some(quiet) = parts.session.as_ref() {
+            // The call waits only for the core to take the command (about 2 ms
+            // while a file loads); the teardown runs on its own thread.
+            if let Err(error) = quiet.0.borrow_owner().command("stop", &[]) {
+                tracing::warn!(%error, "video: stop failed");
+            }
         }
+        let closing = Closing {
+            parts,
+            state: self.state,
+            since: Instant::now(),
+        };
+        self.graveyard.linger(self.image.take(), Box::new(closing));
     }
 }
 

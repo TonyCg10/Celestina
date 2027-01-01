@@ -2890,6 +2890,10 @@ impl<A: App> Shell for Host<A> {
             None if self.window == Some(cx.surface) => self.content_frame(cx),
             None => self.layer_frame(cx),
         }
+        // A stopped player is freed by a frame, and nothing else may ask one.
+        if !self.graveyard.is_empty() {
+            cx.ctl.redraw_after(std::time::Duration::from_millis(50));
+        }
     }
 
     fn panel_frame(&mut self, panel: PanelFrame, cx: &mut FrameCx<'_>) {

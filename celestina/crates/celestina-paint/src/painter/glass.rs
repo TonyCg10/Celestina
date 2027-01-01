@@ -3,15 +3,10 @@
 //! the shape itself.
 #![forbid(unsafe_code)]
 
-use celestina_tokens::generated::material::{knee, liquid};
 use celestina_wayland::Rect;
 
 use super::{blur_nested, layer_filter, Painter};
 use crate::shadow::Caster;
-
-/// The blur of what lies under the glass, logical px: the "about 2 px" of the
-/// liquid (DESIGN.md §5.2). Token candidate.
-const SIGMA: f32 = 2.0;
 
 impl Painter {
     /// Draws a piece of liquid glass on the rounded rect: its capsule shadow,
@@ -41,10 +36,11 @@ impl Painter {
             &[caster],
             grown(rect, shadow.offset_y + shadow.blur * 2.0),
         );
-        let reach = grown(rect, 3.0 * SIGMA);
-        let (veil, lift) = knee_passes(liquid::BRIGHTNESS, knee::CEILING);
+        let glass = self.theme.material.glass;
+        let reach = grown(rect, 3.0 * glass.sigma);
+        let (veil, lift) = knee_passes(glass.brightness, glass.ceiling);
         self.push_clip(rect, radius);
-        let drawn = self.offscreen_in(reach, layer_filter(SIGMA * self.dpr), &mut |p| {
+        let drawn = self.offscreen_in(reach, layer_filter(glass.sigma * self.dpr), &mut |p| {
             under(p);
             p.backend.knee(reach, veil, lift);
         });
@@ -68,21 +64,23 @@ fn grown(rect: Rect, by: f32) -> Rect {
 /// The two passes of the knee, without a shader: black at the first value,
 /// then `x + lift·x - x²` of what is left. Together they show a dark tone at
 /// about `brightness` of itself and white at `ceiling`, so light text keeps
-/// its contrast over any picture. With no such curve (the ceiling at or above
-/// the brightness) it is a plain veil down to `brightness`.
+/// its contrast over any picture. Where no such curve exists (the values a
+/// person may set reach that) it is a plain veil down to the lower of the two,
+/// so white never shows above `ceiling`.
 fn knee_passes(brightness: f32, ceiling: f32) -> (f32, f32) {
     let keep = (brightness - ceiling).max(0.0).sqrt();
     // Past twice `keep` the lift is over 1; under `keep` it is negative.
     if keep > 0.0 && brightness >= keep && brightness <= 2.0 * keep {
         (1.0 - keep, brightness / keep - 1.0)
     } else {
-        (1.0 - brightness.clamp(0.0, 1.0), 0.0)
+        (1.0 - brightness.min(ceiling).clamp(0.0, 1.0), 0.0)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use celestina_tokens::generated::material::{knee, liquid};
 
     fn shown(tone: f32) -> f32 {
         let (veil, lift) = knee_passes(liquid::BRIGHTNESS, knee::CEILING);
@@ -104,6 +102,19 @@ mod tests {
             let now = shown(f32::from(i) / 100.0);
             assert!(now >= last && now <= knee::CEILING + 1e-5, "{i}: {now}");
             last = now;
+        }
+    }
+
+    #[test]
+    fn white_never_passes_the_ceiling_at_any_setting() {
+        for b in 30..=100u8 {
+            for c in 0..=42u8 {
+                let (brightness, ceiling) = (f32::from(b) / 100.0, f32::from(c) / 100.0);
+                let (veil, lift) = knee_passes(brightness, ceiling);
+                let x = 1.0 - veil;
+                let white = x + lift * x - x * x;
+                assert!(white <= ceiling.min(brightness) + 1e-5, "{b} {c}: {white}");
+            }
         }
     }
 

@@ -34,7 +34,23 @@ impl std::fmt::Debug for Waker {
 /// and the rest, dropped with the GL context current.
 struct Grave {
     image: Option<ImageHandle>,
-    rest: Box<dyn Any>,
+    rest: Box<dyn Lingering>,
+}
+
+/// What may have to wait past the next frame before it is freed, because
+/// freeing it now would block the loop.
+pub trait Lingering {
+    /// Whether it can be dropped without waiting; asked once a frame.
+    fn gone(&mut self) -> bool;
+}
+
+/// What has nothing to wait for.
+struct Now(#[allow(dead_code)] Box<dyn Any>);
+
+impl Lingering for Now {
+    fn gone(&mut self) -> bool {
+        true
+    }
 }
 
 /// Where a player dropped outside a frame waits for one: GL objects and a
@@ -49,6 +65,13 @@ impl Graveyard {
     /// Leaves `rest` (and the picture `image` showed of it) to the next
     /// frame.
     pub fn bury(&self, image: Option<ImageHandle>, rest: Box<dyn Any>) {
+        self.linger(image, Box::new(Now(rest)));
+    }
+
+    /// [`Graveyard::bury`] for what stays buried until a frame finds it
+    /// [`Lingering::gone`]; the picture is forgotten at the next frame
+    /// either way.
+    pub fn linger(&self, image: Option<ImageHandle>, rest: Box<dyn Lingering>) {
         self.0.borrow_mut().push(Grave { image, rest });
     }
 
@@ -56,11 +79,17 @@ impl Graveyard {
     /// `painter`, then the rest is dropped. Call with the context current.
     pub fn empty(&self, painter: &mut Painter) {
         let graves = std::mem::take(&mut *self.0.borrow_mut());
-        for grave in graves {
-            if let Some(image) = grave.image {
+        for mut grave in graves {
+            if let Some(image) = grave.image.take() {
                 painter.release_pixmap(image.id);
             }
-            drop(grave.rest);
+            self.keep_unless_gone(grave);
+        }
+    }
+
+    fn keep_unless_gone(&self, mut grave: Grave) {
+        if !grave.rest.gone() {
+            self.0.borrow_mut().push(grave);
         }
     }
 
@@ -169,6 +198,30 @@ mod tests {
         graveyard.bury(None, Box::new(Noted("player", Rc::clone(&log))));
         assert_eq!(graveyard.len(), 1);
         assert!(log.borrow().is_empty(), "nothing is freed outside a frame");
+    }
+
+    struct Later(u8, #[allow(dead_code)] Noted);
+
+    impl Lingering for Later {
+        fn gone(&mut self) -> bool {
+            self.0 = self.0.saturating_sub(1);
+            self.0 == 0
+        }
+    }
+
+    #[test]
+    fn what_lingers_stays_buried_until_it_is_gone() {
+        let log = Rc::new(RefCell::new(Vec::new()));
+        let graveyard = Graveyard::default();
+        let noted = Noted("player", Rc::clone(&log));
+        graveyard.linger(None, Box::new(Later(2, noted)));
+        for (buried, dropped) in [(1, 0), (0, 1)] {
+            let graves = std::mem::take(&mut *graveyard.0.borrow_mut());
+            for grave in graves {
+                graveyard.keep_unless_gone(grave);
+            }
+            assert_eq!((graveyard.len(), log.borrow().len()), (buried, dropped));
+        }
     }
 
     #[test]

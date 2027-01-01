@@ -593,3 +593,13 @@ separate corrective implementation unit.
 - **Pass condition:** 4 and 6 step; a video's arrows still seek and a photograph's step; the search takes the digit; the filmstrip is full from the first item
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-FLU-PERF-2 — Stepping past videos does not stall
+
+- **Status:** pending
+- **Related implementation:** `FLU-PERF-1`
+- **Requires:** the installed Fluorita, a folder with photographs and several videos, one of them 4K
+- **Procedure:** step quickly through about twenty items with the arrows and `4` and `6`; leave a video with a steady frame rate playing for twenty seconds; open and close a few videos; change the glass brightness in Cuprita and look at the viewer
+- **Pass condition:** no visible freeze when a video appears or is left; the video plays smoothly; the sound of a left video stops at once; the viewer's glass follows Cuprita
+- **Result:** not run by hand
+- **Evidence:** —

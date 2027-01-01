@@ -490,12 +490,46 @@ pub struct InkStyle {
     pub strength: f32,
 }
 
+/// The liquid the painter makes itself ([`crate::Painter::liquid_glass`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GlassStyle {
+    /// The blur of what lies under, logical px.
+    pub sigma: f32,
+    /// How a dark tone shows through it, as a fraction of itself.
+    pub brightness: f32,
+    /// How white shows through it; `brightness` or more is a plain veil.
+    pub ceiling: f32,
+}
+
+impl GlassStyle {
+    /// The blur of one pass at offset 1.0, logical px (DESIGN.md §5.2).
+    pub const PASS_SIGMA: f32 = 2.0;
+
+    /// The sigma of the compositor's `passes` and `offset`: each pass past
+    /// the first halves the buffer, so doubles the reach.
+    pub fn sigma_of(passes: f32, offset: f32) -> f32 {
+        (Self::PASS_SIGMA * offset * 2f32.powf(passes - 1.0)).clamp(0.0, 24.0)
+    }
+}
+
+impl Default for GlassStyle {
+    fn default() -> GlassStyle {
+        use material::{knee, liquid};
+        GlassStyle {
+            sigma: Self::sigma_of(liquid::PASSES, liquid::OFFSET),
+            brightness: liquid::BRIGHTNESS,
+            ceiling: knee::CEILING,
+        }
+    }
+}
+
 /// What the person changes in Cuprita and the toolkit draws with: the
 /// app-side values of the liquid material. `Default` is the tokens; the
 /// settings crate maps its stored table onto this (paint cannot depend on it).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MaterialStyle {
     pub rim: RimStyle,
+    pub glass: GlassStyle,
     /// Under a window, a menu or a popup.
     pub shadow: Shadow,
     /// Under a capsule.
@@ -523,6 +557,7 @@ impl Default for MaterialStyle {
         use material::{colors, ink, plate, rim, shadow};
         let rgb = |c: Rgba| [c.r, c.g, c.b];
         MaterialStyle {
+            glass: GlassStyle::default(),
             rim: RimStyle {
                 inset: color_of(rim::INSET),
                 inset_width: rim::INSET_WIDTH,

@@ -116,7 +116,7 @@ type Spawn = Box<dyn Fn(&Plan) -> io::Result<Session>>;
 
 /// The one player of a window. Opening anything closes what it held first;
 /// a held picture is dropped at once and its session told to stop on the
-/// next video step, after the window freed the picture's render context.
+/// next video step, once the window has the picture to free.
 pub struct Slot<C, S> {
     spawn: Spawn,
     generation: u64,
