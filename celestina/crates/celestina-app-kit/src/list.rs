@@ -162,6 +162,16 @@ impl ListState {
         &self.scroll
     }
 
+    /// Scrolls to show the cursor's row, for a cursor the product placed
+    /// itself.
+    pub fn reveal_cursor(&mut self, rows: Rows<'_>, viewport: f32) {
+        let Some(at) = self.cursor.filter(|&at| at < rows.count()) else {
+            return;
+        };
+        self.scroll.set_extent(rows.total(), finite(viewport));
+        self.scroll.scroll_to_show(rows.top(at), rows.top(at + 1));
+    }
+
     /// Moves the cursor for a list key and scrolls to show it. Up and Down
     /// move one row (from no cursor, Down lands on the first row and Up on
     /// the last), Home and End go to the ends, Page Up and Page Down a
@@ -177,7 +187,11 @@ impl ListState {
     ) -> ListOutcome {
         if matches!(
             key,
-            ListKey::Left | ListKey::Right | ListKey::Delete | ListKey::Backspace
+            ListKey::Left
+                | ListKey::Right
+                | ListKey::Delete
+                | ListKey::Backspace
+                | ListKey::Char(_)
         ) {
             return ListOutcome::Unused;
         }
@@ -208,14 +222,17 @@ impl ListState {
                 Some(to) if to > c => to,
                 _ => (c + 1).min(last),
             },
-            (ListKey::Left | ListKey::Right | ListKey::Delete | ListKey::Backspace, _) => {
-                return ListOutcome::Unused
-            }
+            (
+                ListKey::Left
+                | ListKey::Right
+                | ListKey::Delete
+                | ListKey::Backspace
+                | ListKey::Char(_),
+                _,
+            ) => return ListOutcome::Unused,
         };
         self.cursor = Some(next);
-        self.scroll.set_extent(rows.total(), viewport);
-        self.scroll
-            .scroll_to_show(rows.top(next), rows.top(next + 1));
+        self.reveal_cursor(rows, viewport);
         if self.cursor == before {
             ListOutcome::Unused
         } else {

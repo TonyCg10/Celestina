@@ -1,0 +1,49 @@
+# SID-TYPE-1 exact change inventory
+
+Base revision	a94353ede418e8c9322cc199536f2c868665adf4
+Pathspec	celestina/crates/celestina-app-kit/src/lib.rs
+Pathspec	celestina/crates/celestina-app-kit/src/list.rs
+Pathspec	celestina/crates/celestina-app-kit/src/type_ahead.rs
+Pathspec	celestina/crates/celestina-media/src/grid.rs
+Pathspec	celestina/crates/celestina-ui/src/input.rs
+Pathspec	docs/evidence/2026-12-31-sid-type-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/SID-TYPE-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	magnetita/src/devices/picker.rs
+Pathspec	siderita/VALIDATION.md
+Pathspec	siderita/parts/src/devicemodel.rs
+Pathspec	siderita/parts/src/lib.rs
+Pathspec	siderita/src/app/pick.rs
+Pathspec	siderita/src/devicemodel.rs
+Pathspec	siderita/src/devicemodel/tests.rs
+Pathspec	siderita/src/devicemodel_tests.rs
+Pathspec	siderita/src/lib.rs
+Pathspec	siderita/src/picker/tests.rs
+Pathspec	siderita/src/picker/window.rs
+Pathspec	siderita/src/window/mod.rs
+Pathspec	siderita/src/window/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	03f0063385b726f7f2bf795cb982a06452fa48c93910b09a2eed2ac2acef513b	celestina/crates/celestina-app-kit/src/lib.rs
+24	7	633ab7ebf43fdcc9c977770c1186e263a653001ded49c12eca06d5db54add358	celestina/crates/celestina-app-kit/src/list.rs
+139	0	fcb7376e963020e283f79596fb3fc5cec7eb5b0ff632d5624ebfb19c4d04d1a1	celestina/crates/celestina-app-kit/src/type_ahead.rs
+25	7	6f80e9618943bf8be66d8e8ff83af0ddc32f97ca3d4ba59532fcd0cdefa88f2f	celestina/crates/celestina-media/src/grid.rs
+54	8	4286db5550efe4a1a41db541c2f3c362df4aaec9149c1dfb28e9449aa92a8519	celestina/crates/celestina-ui/src/input.rs
+45	0	4eec894372ff3f472d4cca2ff5d520fd5329b100c21d6332792fa8000eb75b89	docs/evidence/2026-12-31-sid-type-1.md
+49	0	self	docs/inventories/2026-11-25-cel-tracks-docs/SID-TYPE-1.numstat.tsv
+1	0	2837a700b4d951467ca8cae5f76dda4d146f02a5f4b711c1e5c2e0291a9d8a2d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	0	bbd2bcd4471b58b19ad0b52feef65c43381f37ba79cf8f127ca42272b5c91523	magnetita/src/devices/picker.rs
+10	0	5862dadd2f22b9ff59940b086c937ba0603125101b7f75908952de6cfae04b19	siderita/VALIDATION.md
+203	0	1e3411c17ad1c414d9470757194934ef0ef55a2c5ff5ac37b2a90a9a21e012f7	siderita/parts/src/devicemodel.rs
+1	0	9661b4a24887018b48a32e5b7236544dc0f52b34217536f06bcb11b93ac012b7	siderita/parts/src/lib.rs
+12	0	647b8bd6b9420c62fc341b6ecd4aed9e1153125b72265c3a56d38c21e70b623a	siderita/src/app/pick.rs
+0	209	deleted	siderita/src/devicemodel.rs
+0	100	deleted	siderita/src/devicemodel/tests.rs
+103	0	653037ae3a817ca1681dadb3d906d8d956da93e96994084b53d2dde43bfa2a58	siderita/src/devicemodel_tests.rs
+4	2	d7ffa40ef569aa4d3b011f8b1b4feae4a4ad947f7200caa03b02d4bf1e977def	siderita/src/lib.rs
+18	0	e8d49ca1a2385556c85e0d946810877e6ca2b40a9ce38036c7de362fc325c3a9	siderita/src/picker/tests.rs
+45	6	927a3483e298193134fce1124b62523a4bc35f9d5d5c52115d3cb6fd6fae0997	siderita/src/picker/window.rs
+34	0	be7b3147d906ca65a02b78f5b6f552e255d361523bef57d303a46d7f390cea14	siderita/src/window/mod.rs
+17	0	a97a4990804d57275e81c7d044429c9b78e2b21e84885ed2d61af8c0c607b506	siderita/src/window/tests.rs

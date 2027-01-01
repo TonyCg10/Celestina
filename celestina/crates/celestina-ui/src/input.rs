@@ -83,7 +83,8 @@ pub enum UiEvent {
     SliderChanged(Key, u8),
     /// A list key the focused node (keyed so) did not use itself: no field
     /// edit, slider move, Tab, Activate or Escape took it. The product's
-    /// list moves its cursor with it. Repeats of a held key arrive too.
+    /// list moves its cursor with it. Repeats of a held key arrive too, but for
+    /// [`ListKey::Char`].
     Key(Key, ListKey, KeyMods),
     /// The pointer, pressed on the node keyed so, moved past the drag
     /// threshold: the product may start a drag of it now (the app host
@@ -127,6 +128,10 @@ pub enum ListKey {
     PageDown,
     Delete,
     Backspace,
+    /// A character typed, with no Ctrl, Alt or Super, not Space and not
+    /// repeated, on a node that is no field, editor or pointer area: a
+    /// list jumps to the name it starts.
+    Char(char),
 }
 
 /// The modifiers held with a [`ListKey`] or a pointer area's event. Alt or
@@ -163,6 +168,15 @@ fn list_key(keysym: u32, m: Modifiers) -> Option<(ListKey, KeyMods)> {
             ctrl: m.ctrl,
         },
     ))
+}
+
+/// The one printable character `utf8` is, unless Ctrl, Alt or Super is held.
+fn typed(utf8: Option<&str>, m: Modifiers) -> Option<char> {
+    let mut chars = utf8?.chars();
+    let c = chars
+        .next()
+        .filter(|c| !c.is_control() && !c.is_whitespace())?;
+    (chars.next().is_none() && !m.ctrl && !m.alt && !m.logo).then_some(c)
 }
 
 /// The lowercase letter a key event is (or a square bracket, which walks an
@@ -424,8 +438,8 @@ impl Interaction {
     /// changes.
     ///
     /// A key no rule above used reaches the product as [`UiEvent::Key`] when
-    /// it is an arrow, Home, End, Page Up, Page Down, Delete or BackSpace,
-    /// with the focused node's key (nothing focused, nothing emitted) and no
+    /// it is an arrow, Home, End, Page Up, Page Down, Delete, BackSpace or a
+    /// character typed ([`ListKey::Char`], never on a repeat), with the focused node's key (nothing focused, nothing emitted) and no
     /// Alt or Super held.
     ///
     /// A `KeyRepeat` is a held key repeating: only a focused field's edits, a
@@ -468,6 +482,7 @@ impl Interaction {
         match ev {
             InputEvent::Key {
                 keysym,
+                utf8,
                 modifiers,
                 pressed: true,
                 ..
@@ -481,11 +496,13 @@ impl Interaction {
                     }
                 }
                 XKB_KEY_ESCAPE => out.push(UiEvent::Escape),
-                _ => self.push_list_key(tree, *keysym, *modifiers, false, &mut out),
+                _ => {
+                    self.push_list_key(tree, *keysym, *modifiers, utf8.as_deref(), false, &mut out)
+                }
             },
             InputEvent::KeyRepeat {
                 keysym, modifiers, ..
-            } => self.push_list_key(tree, *keysym, *modifiers, true, &mut out),
+            } => self.push_list_key(tree, *keysym, *modifiers, None, true, &mut out),
             InputEvent::FocusLost => self.focused = None,
             _ => {}
         }
@@ -537,12 +554,13 @@ impl Interaction {
     }
 
     /// Emits [`UiEvent::Key`] for a list key the focused node did not use; a
-    /// letter only on the press, never on a `repeat`.
+    /// letter or what `utf8` typed only on the press, never on a `repeat`.
     fn push_list_key(
         &self,
         tree: &Tree,
         keysym: u32,
         m: Modifiers,
+        utf8: Option<&str>,
         repeat: bool,
         out: &mut Vec<UiEvent>,
     ) {
@@ -551,8 +569,8 @@ impl Interaction {
         };
         if let Some((key, mods)) = list_key(keysym, m) {
             out.push(UiEvent::Key(tree.key_of(id), key, mods));
-        } else if let Some(letter) = letter(keysym, m).filter(|_| !repeat) {
-            if area_spec(tree, id).is_some() {
+        } else if area_spec(tree, id).is_some() {
+            if let Some(letter) = letter(keysym, m).filter(|_| !repeat) {
                 out.push(UiEvent::Pointer(
                     tree.key_of(id),
                     PointerEvent {
@@ -567,6 +585,12 @@ impl Interaction {
                     },
                 ));
             }
+        } else if let Some(c) = typed(utf8, m).filter(|_| !repeat) {
+            let mods = KeyMods {
+                shift: m.shift,
+                ctrl: false,
+            };
+            out.push(UiEvent::Key(tree.key_of(id), ListKey::Char(c), mods));
         }
     }
 
@@ -1129,6 +1153,28 @@ mod tests {
             pressed: true,
             serial: 3,
         }
+    }
+
+    #[test]
+    fn a_focused_list_hears_the_character_typed() {
+        let (mut tree, mut ia, _) = setup();
+        let _ = ia.key(&mut tree, &key(XKB_KEY_TAB));
+        let typed = InputEvent::Key {
+            keysym: XKB_KEY_LOWER_A,
+            code: 0,
+            utf8: Some("a".to_owned()),
+            modifiers: Modifiers::default(),
+            pressed: true,
+            serial: 1,
+        };
+        assert_eq!(
+            ia.key(&mut tree, &typed),
+            vec![UiEvent::Key(
+                row_key(0),
+                ListKey::Char('a'),
+                KeyMods::default()
+            )]
+        );
     }
 
     #[test]

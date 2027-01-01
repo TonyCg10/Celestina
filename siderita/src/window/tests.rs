@@ -1377,3 +1377,20 @@ fn a_document_picture_carries_its_tag_in_the_grid_only() {
         assert_eq!(check_fit(&build, min), vec![], "{mode:?}");
     }
 }
+
+#[test]
+fn typing_selects_the_name_and_scrolls_to_it() {
+    for mode in [views::ViewMode::List, views::ViewMode::Grid] {
+        let mut window = grid_window(200);
+        window.mode = mode;
+        window.entries.push(file("/tmp/zeta", 1));
+        window.handle(&key_event(celestina_ui::ListKey::Char('z')));
+        assert_eq!(
+            window.selected,
+            [PathBuf::from("/tmp/zeta")].into(),
+            "{mode:?}"
+        );
+        window.scroll_mut().tick(Instant::now(), true);
+        assert!(window.scroll().offset() > 0.0, "{mode:?}");
+    }
+}

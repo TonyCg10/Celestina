@@ -17,7 +17,9 @@ use std::{
 use celestina_app::worker::Posts;
 use zbus::blocking::Connection;
 
-use crate::{app::Message, devices::Device, volumes::Volume};
+use siderita_model::{devices, devices::Device, volumes, volumes::Volume};
+
+use crate::message::Message;
 
 /// How long a burst of change signals is gathered before listing again.
 pub const COALESCE: Duration = Duration::from_millis(300);
@@ -48,14 +50,9 @@ impl DeviceModel {
         let (phones, phone_requests) = mpsc::channel();
         let again = volumes.clone();
         spawn("siderita-udisks", move || {
-            run_volumes(
-                crate::volumes::system_bus(),
-                &volume_requests,
-                again,
-                |listed| {
-                    to_volumes(Message::Volumes(listed));
-                },
-            );
+            run_volumes(volumes::system_bus(), &volume_requests, again, |listed| {
+                to_volumes(Message::Volumes(listed));
+            });
         })?;
         let reload = phones.clone();
         spawn("siderita-magnetita", move || {
@@ -119,13 +116,13 @@ pub fn run_volumes(
             return;
         }
     };
-    if let Err(error) = crate::volumes::forward_changes(&connection, move || {
+    if let Err(error) = volumes::forward_changes(&connection, move || {
         let _ = sender.send(());
     }) {
         eprintln!("siderita: device hotplug watch unavailable: {error}");
     }
     loop {
-        publish(crate::volumes::list_volumes(&connection));
+        publish(volumes::list_volumes(&connection));
         if requests.recv().is_err() {
             return;
         }
@@ -150,7 +147,7 @@ pub fn run_phones(
             return;
         }
     };
-    if let Err(error) = crate::devices::forward_changes(&connection, move || {
+    if let Err(error) = devices::forward_changes(&connection, move || {
         let _ = sender.send(PhoneRequest::Reload);
     }) {
         eprintln!("siderita: Magnetita change watch unavailable: {error}");
@@ -158,7 +155,7 @@ pub fn run_phones(
     let mut reload = true;
     loop {
         if reload {
-            publish(crate::devices::list_devices(&connection));
+            publish(devices::list_devices(&connection));
         }
         let Ok(first) = requests.recv() else {
             return;
@@ -166,11 +163,11 @@ pub fn run_phones(
         let (again, actions) = gather(requests, first, COALESCE);
         for action in actions {
             match action {
-                PhoneRequest::Ring(id) => crate::devices::ring(&connection, &id),
+                PhoneRequest::Ring(id) => devices::ring(&connection, &id),
                 PhoneRequest::Media(id, action) => {
-                    crate::devices::media_action(&connection, &id, &action);
+                    devices::media_action(&connection, &id, &action);
                 }
-                PhoneRequest::Send(id, path) => crate::devices::send_file(&connection, &id, &path),
+                PhoneRequest::Send(id, path) => devices::send_file(&connection, &id, &path),
                 PhoneRequest::Reload => {}
             }
         }
@@ -204,6 +201,3 @@ pub fn gather(
     }
     (reload, actions)
 }
-
-#[cfg(test)]
-mod tests;

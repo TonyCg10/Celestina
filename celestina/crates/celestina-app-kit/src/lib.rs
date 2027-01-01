@@ -41,6 +41,7 @@ pub mod size;
 pub mod table;
 pub mod testing;
 pub mod topbar;
+pub mod type_ahead;
 pub mod video;
 pub mod window;
 pub mod worker;

@@ -44,6 +44,26 @@ impl GridState {
         self.rows.scroll()
     }
 
+    /// Scrolls to show the cursor's cell, for a cursor the product placed
+    /// itself; the arguments are [`GridState::key`]'s.
+    pub fn reveal_cursor(
+        &mut self,
+        cols: usize,
+        count: usize,
+        viewport_h: f32,
+        layout: &GridLayout,
+        width: f32,
+    ) {
+        let Some(at) = self.cursor.filter(|&at| at < count) else {
+            return;
+        };
+        let (cols, row_h) = (cols.max(1), layout.row_height(width).max(1.0));
+        let scroll = self.rows.scroll_mut();
+        scroll.set_extent(count.div_ceil(cols) as f32 * row_h, viewport_h);
+        let top = (at / cols) as f32 * row_h;
+        scroll.scroll_to_show(top, top + row_h);
+    }
+
     /// Moves the cursor for a list key and scrolls to show it, for a grid of
     /// `count` cells in `cols` columns whose viewport is `viewport_h` tall and
     /// `width` wide. Left and Right move one cell; Up and Down one row (Down
@@ -61,7 +81,7 @@ impl GridState {
         layout: &GridLayout,
         width: f32,
     ) -> ListOutcome {
-        if matches!(key, ListKey::Delete | ListKey::Backspace) {
+        if matches!(key, ListKey::Delete | ListKey::Backspace | ListKey::Char(_)) {
             return ListOutcome::Unused;
         }
         let before = self.cursor;
@@ -88,14 +108,12 @@ impl GridState {
             (ListKey::Down, Some(c)) => (c + cols).min(last),
             (ListKey::PageUp, Some(c)) => c.checked_sub(in_view * cols).unwrap_or(c % cols),
             (ListKey::PageDown, Some(c)) => (c + in_view * cols).min(last),
-            (ListKey::Delete | ListKey::Backspace, _) => return ListOutcome::Unused,
+            (ListKey::Delete | ListKey::Backspace | ListKey::Char(_), _) => {
+                return ListOutcome::Unused
+            }
         };
         self.cursor = Some(next);
-        let rows = count.div_ceil(cols);
-        let scroll = self.rows.scroll_mut();
-        scroll.set_extent(rows as f32 * row_h, viewport_h);
-        let top = (next / cols) as f32 * row_h;
-        scroll.scroll_to_show(top, top + row_h);
+        self.reveal_cursor(cols, count, viewport_h, layout, width);
         moved(self.cursor != before)
     }
 }

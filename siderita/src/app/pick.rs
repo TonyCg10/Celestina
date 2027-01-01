@@ -4,6 +4,7 @@
 use std::time::Instant;
 
 use celestina_app::{AppCx, Key, TickCx, UiEvent, View, ViewCx, WindowId};
+use celestina_ui::ListKey;
 use siderita_parts::{navigation, pick::Request};
 
 use super::Siderita;
@@ -169,6 +170,17 @@ impl Siderita {
                 return;
             }
         }
+        // The picker is told a Space apart from Enter: in the middle of a
+        // name typed on the list it is a character, not the answer.
+        let ev = match ev {
+            UiEvent::Activate(key)
+                if key == crate::window::views::list_key()
+                    && cx.key_pressed().is_some_and(|(keysym, _)| keysym == 0x20) =>
+            {
+                UiEvent::Key(key, ListKey::Char(' '), Default::default())
+            }
+            other => other,
+        };
         let fx = self.pickers.event(id, |picker, io| {
             picker.held = celestina_ui::KeyMods {
                 shift: held.shift,

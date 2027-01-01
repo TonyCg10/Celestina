@@ -14,7 +14,6 @@
 pub mod activation;
 pub mod app;
 pub mod chooser;
-pub mod devicemodel;
 pub mod picker;
 pub mod services;
 pub mod window;
@@ -26,9 +25,12 @@ pub use siderita_model::{
 };
 pub use siderita_parts::args;
 pub use siderita_parts::{
-    dialogs, editor, folder, menus, navigation, ops, phone, pick, quicklook, scan, watch,
+    devicemodel, dialogs, editor, folder, menus, navigation, ops, phone, pick, quicklook, scan,
+    watch,
 };
 
+#[cfg(test)]
+mod devicemodel_tests;
 #[cfg(test)]
 mod fakes;
 #[cfg(test)]

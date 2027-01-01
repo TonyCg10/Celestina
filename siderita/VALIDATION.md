@@ -777,3 +777,13 @@ and is not a Siderita defect.
 - **Pass condition:** the folder's files of the asked kind are listed and one can be chosen
 - **Result:** pending
 - **Evidence:** [SID-PICK-2](../docs/evidence/2026-12-31-sid-pick-2.md); never seen on screen
+
+## VAL-SID-TYPE-1 — Typing jumps to the name
+
+- **Status:** pending
+- **Related implementation:** `SID-TYPE-1`
+- **Requires:** `SID-TYPE-1` landed and deployed, Siderita reopened; a folder longer than the window with several names sharing an initial and one with an accent
+- **Procedure:** with the keys on the folder, type one letter, then two quickly, then the same letter several times with and without a pause; repeat in grid view and in the file chooser of another application
+- **Pass condition:** the selection goes to the first name starting with what was typed (for two or more letters that start no name, the first holding them), accents and case aside, the list keeps every entry and shows no typed text, and the view shows the selected one; a repeated letter goes round the names that start with it; a letter no name starts with leaves the selection
+- **Result:** pending
+- **Evidence:** [SID-TYPE-1](../docs/evidence/2026-12-31-sid-type-1.md); never seen on screen

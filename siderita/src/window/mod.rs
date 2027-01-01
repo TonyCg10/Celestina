@@ -34,6 +34,7 @@ use celestina_app::{
     Glide, Key, MenuItem, ScrollState, TickCx, UiEvent, View, ViewCx,
 };
 use celestina_app_kit::size::corner_inset;
+use celestina_app_kit::type_ahead::TypeAhead;
 use celestina_media::grid::GridState;
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::motion as motion_ms;
@@ -168,6 +169,7 @@ pub struct Window {
     pub list: celestina_app::list::ListState,
     /// The icon view's cursor and scroll (the list's own when not shown).
     pub grid: GridState,
+    type_ahead: TypeAhead,
     /// The rubber band being dragged on the card, if one is.
     pub band: Option<Band>,
     /// Where the pointer last was over the band's area (area px).
@@ -455,6 +457,7 @@ impl Window {
         self.selected.clear();
         self.list = celestina_app::list::ListState::new();
         self.grid = GridState::new();
+        self.type_ahead = TypeAhead::default();
         self.band = None;
         self.trash_confirming = false;
         self.editing_path = false;
@@ -712,6 +715,9 @@ impl Window {
     }
 
     fn list_key(&mut self, key: ListKey, mods: celestina_ui::KeyMods) -> Outcome {
+        if let ListKey::Char(c) = key {
+            return self.type_to(c);
+        }
         let layout = self.layout(self.size.get());
         let area = layout.list;
         // The capsule floats over the list's last footer px: a row the keys
@@ -732,6 +738,34 @@ impl Window {
         }
         let cursor = self.cursor_entry().map(|e| e.path.clone());
         self.selected = cursor.into_iter().collect();
+        Outcome::redraw()
+    }
+
+    /// Type-ahead: selects the entry the characters typed name and shows it.
+    fn type_to(&mut self, c: char) -> Outcome {
+        let at = self
+            .cursor_entry()
+            .filter(|e| self.selected.contains(&e.path));
+        let at = at.map(|e| e.path.clone());
+        let listed = self.listed();
+        let names: Vec<_> = listed.iter().map(|e| e.name()).collect();
+        let at = listed.iter().position(|e| Some(&e.path) == at.as_ref());
+        let paths: Vec<_> = listed.into_iter().map(|e| e.path.clone()).collect();
+        let Some(to) = self.type_ahead.typed(c, Instant::now(), at, &names) else {
+            return Outcome::default();
+        };
+        self.select_only(&paths[to]);
+        let layout = self.layout(self.size.get());
+        let seen = (layout.list.h - layout::footer(layout.capsule.h)).max(0.0);
+        if self.grid_shown() {
+            let (grid, width) = (views::GRID, layout.list.w);
+            self.grid
+                .reveal_cursor(grid.columns(width), paths.len(), seen, &grid, width);
+        } else {
+            let items = views::list_items(&self.listed());
+            let tops = views::item_tops(&items, self.metrics().large_row);
+            self.list.reveal_cursor(Rows::Varied(&tops), seen);
+        }
         Outcome::redraw()
     }
 

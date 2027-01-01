@@ -10,6 +10,7 @@
 
 pub mod args;
 pub mod chooser;
+pub mod devicemodel;
 pub mod dialogs;
 pub mod editor;
 pub mod folder;

@@ -16,6 +16,7 @@ use celestina_app::{
     FieldId, Glide, Key, MenuItem, MenuItemKind, Rect, ScrollState, TickCx, UiEvent, View, ViewCx,
     WindowId,
 };
+use celestina_app_kit::type_ahead::TypeAhead;
 use celestina_app_pieces::{dialog, state, Actions, State};
 use celestina_core::CancellationToken;
 use celestina_media::grid::GridState;
@@ -173,6 +174,7 @@ pub struct Picker {
     pub focus_pending: bool,
     list: ListState,
     grid: GridState,
+    type_ahead: TypeAhead,
     side: SideData,
     side_scroll: ScrollState,
     collapsed: BTreeSet<Section>,
@@ -243,6 +245,7 @@ impl Picker {
             focus_pending: true,
             list: ListState::new(),
             grid: GridState::new(),
+            type_ahead: TypeAhead::default(),
             side,
             side_scroll: ScrollState::new(),
             collapsed: BTreeSet::new(),
@@ -377,6 +380,7 @@ impl Picker {
         self.anchor = None;
         self.list = ListState::new();
         self.grid = GridState::new();
+        self.type_ahead = TypeAhead::default();
     }
 
     /// Back to the folder the tab holds, from a search or a list.
@@ -794,6 +798,12 @@ impl Picker {
     }
 
     fn list_key(&mut self, key: ListKey, mods: KeyMods, io: &mut Io, now: Instant) -> Fx {
+        if let ListKey::Char(c) = key {
+            if c == ' ' && !self.type_ahead.typing(now) {
+                return self.open_cursor(io, now);
+            }
+            return self.type_to(c, now);
+        }
         if key == ListKey::Backspace {
             if self.shown == Shown::Folder {
                 self.navigate(Go::Up, io, now);
@@ -826,6 +836,40 @@ impl Picker {
                     },
                 );
             }
+        }
+        Fx::redraw()
+    }
+
+    fn open_cursor(&mut self, io: &mut Io, now: Instant) -> Fx {
+        match self.cursor_entry().map(|e| e.path.clone()) {
+            Some(path) => self.open_entry(&path, io, now),
+            None => Fx::default(),
+        }
+    }
+
+    /// Type-ahead: puts the cursor on the entry the characters typed name,
+    /// as the arrows do, and shows it.
+    fn type_to(&mut self, c: char, now: Instant) -> Fx {
+        // The cursor, not the selection: a folder in a file request takes
+        // the cursor and is never selected.
+        let at = self.cursor_entry().map(|e| e.path.clone());
+        let listed = self.listed();
+        let names: Vec<_> = listed.iter().map(|e| e.name()).collect();
+        let at = listed.iter().position(|e| Some(&e.path) == at.as_ref());
+        let paths: Vec<_> = listed.into_iter().map(|e| e.path.clone()).collect();
+        let Some(to) = self.type_ahead.typed(c, now, at, &names) else {
+            return Fx::default();
+        };
+        self.click_entry(&paths[to], KeyMods::default());
+        let area = self.geometry(self.size.get()).list;
+        if self.grid_shown() {
+            let (grid, width) = (views::GRID, area.w);
+            self.grid
+                .reveal_cursor(grid.columns(width), paths.len(), area.h, &grid, width);
+        } else {
+            let items = views::list_items(&self.listed());
+            let tops = views::item_tops(&items, self.metrics.get().large_row);
+            self.list.reveal_cursor(Rows::Varied(&tops), area.h);
         }
         Fx::redraw()
     }
@@ -875,12 +919,7 @@ impl Picker {
             UiEvent::Key(key, list_key, mods) if *key == views::list_key() => {
                 self.list_key(*list_key, *mods, io, now)
             }
-            UiEvent::Activate(key) if *key == views::list_key() => {
-                match self.cursor_entry().map(|e| e.path.clone()) {
-                    Some(path) => self.open_entry(&path, io, now),
-                    None => Fx::default(),
-                }
-            }
+            UiEvent::Activate(key) if *key == views::list_key() => self.open_cursor(io, now),
             UiEvent::Activate(key) if *key == name_key() => self.accept(),
             UiEvent::Activate(key) => self.press_choice(*key).unwrap_or_default(),
             UiEvent::Click(key) => self.click(*key, io, now),

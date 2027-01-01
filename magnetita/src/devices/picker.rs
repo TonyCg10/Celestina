@@ -277,6 +277,8 @@ impl Picker {
             .selected
             .and_then(|at| visible.iter().position(|v| *v == at));
         let target = match (key, place) {
+            // A character typed on a tile moves nothing.
+            (ListKey::Char(_), _) => return None,
             (ListKey::Home, _) | (_, None) => 0,
             (ListKey::End, _) => last,
             (ListKey::Left, Some(p)) => p.saturating_sub(1),

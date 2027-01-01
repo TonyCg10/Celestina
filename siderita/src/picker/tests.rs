@@ -1128,3 +1128,21 @@ fn the_current_file_sets_folder_and_name() {
     assert_eq!(picker.map(|p| p.name.as_str()), Some("informe.md"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn typing_on_the_picker_goes_to_the_name() {
+    let dir = temp("typed");
+    touch(&dir, &["alfa.txt", "beta.txt", "br a.txt", "br b.txt"]);
+    let mut rig = Rig::new(&dir);
+    let (id, _answer) = rig.open(request(Mode::Open, &dir), 1);
+    let list = crate::window::views::list_key();
+    // The space is part of the name, not the answer.
+    for c in ['b', 'r', ' ', 'b'] {
+        let none = KeyMods::default();
+        rig.event(id, UiEvent::Key(list, celestina_ui::ListKey::Char(c), none));
+    }
+    assert_eq!(
+        rig.pickers.get(id).map(|p| p.answer_paths()),
+        Some(vec![dir.join("br b.txt")])
+    );
+}

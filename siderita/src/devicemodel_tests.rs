@@ -7,8 +7,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{gather, run_phones, PhoneRequest};
-use crate::{devices::Device, fakes};
+use crate::{
+    devicemodel::{gather, run_phones, PhoneRequest},
+    devices::Device,
+    fakes,
+};
 
 #[test]
 fn a_burst_of_changes_is_one_reload() -> Result<(), Box<dyn std::error::Error>> {
