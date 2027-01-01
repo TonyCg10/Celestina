@@ -32,7 +32,7 @@ use celestina_media::{
 use celestina_paint::{Role, TextStyle, Weight};
 use celestina_tokens::generated::{ambient, type_scale};
 use celestina_ui::MotionMs;
-use celestina_ui::{view, ListKey};
+use celestina_ui::{view, ListKey, PointerPhase};
 use fluorita_core::{Continuation, MediaKind, PlaybackRequest, PlaybackState, Stream};
 use fluorita_engine::{Client, SessionSnapshot};
 use taffy::{AlignItems, JustifyContent};
@@ -825,6 +825,25 @@ impl Stage {
             out.push((entry.thumb_key(), entry.path.clone()));
         }
         out
+    }
+
+    /// Whether `ev` asks a window that is `full` to change: a double click
+    /// on a film turns fullscreen on or off, and `Esc` leaves it before it
+    /// closes anything. A photograph keeps its double click for the zoom.
+    pub fn fullscreen_ask(&self, ev: &UiEvent, full: bool) -> Option<bool> {
+        match ev {
+            UiEvent::Pointer(key, press)
+                if *key == stage_key()
+                    && press.phase == PointerPhase::Press
+                    && press.clicks == 2 =>
+            {
+                self.current()
+                    .is_some_and(|entry| entry.kind == MediaKind::Video)
+                    .then_some(!full)
+            }
+            UiEvent::Escape if full => Some(false),
+            _ => None,
+        }
     }
 
     /// Feeds a pointer event of the stage's area: zoom, pan, double click.

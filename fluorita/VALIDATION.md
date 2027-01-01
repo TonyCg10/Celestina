@@ -563,3 +563,13 @@ separate corrective implementation unit.
 - **Pass condition:** the whole picture shows, centred, with no black band and no cut edge
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-FLU-FS-1 — A double click fills the screen with a film
+
+- **Status:** pending
+- **Related implementation:** `FLU-FS-1`
+- **Requires:** the installed Fluorita, a video and a photograph
+- **Procedure:** double click the video, double click again; double click, press `Esc` twice; full screen again and press the back button; double click the photograph
+- **Pass condition:** the video fills the screen and returns; the first `Esc` leaves full screen and the second closes the video; the library is never left full screen; the photograph zooms
+- **Result:** not run by hand
+- **Evidence:** —

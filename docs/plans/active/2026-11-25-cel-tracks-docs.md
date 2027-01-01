@@ -285,5 +285,6 @@ tracks.
 | BER-25 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/BER-25.numstat.tsv) | 11 files, +148/-10 | Fix the page behind Berilo's finder, glance and page warnings lighting up under the pointer | [evidence](../../evidence/2026-12-31-ber-25.md) | `VAL-BER-25-1` |
 | SID-ZIP-1 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/SID-ZIP-1.numstat.tsv) | 22 files, +412/-5 | Fix extracting an encrypted zip in Siderita: the password field takes a paste; zstd, bzip2 and Deflate64 members are read; thumbnails still decode only stored and deflated members; a method the reader lacks is no longer reported as damage (the author's report and approval of 2026-12-31) | [evidence](../../evidence/2026-12-31-sid-zip-1.md) | VAL-SID-ZIP-1 |
 | FLU-RUST-4 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/FLU-RUST-4.numstat.tsv) | 10 files, +138/-6 | Fix videos showing cut in half under a black band | [evidence](../../evidence/2026-12-31-flu-rust-4.md) | `VAL-FLU-FILM-1` |
+| FLU-FS-1 | `suite:` | done | [inventory](../../inventories/2026-11-25-cel-tracks-docs/FLU-FS-1.numstat.tsv) | 7 files, +134/-1 | Add full screen to Fluorita's films on a double click | [evidence](../../evidence/2026-12-31-flu-fs-1.md) | `VAL-FLU-FS-1` |
 
 This plan records intent; it grants no authority.

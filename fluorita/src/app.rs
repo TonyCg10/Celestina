@@ -232,6 +232,8 @@ pub struct Layout {
 
 /// The application's state.
 pub struct Fluorita {
+    /// Whether the compositor shows the main window fullscreen.
+    fullscreen: bool,
     /// The files asked to open, in order; the player uses them in a later
     /// chunk.
     requested: Vec<PathBuf>,
@@ -360,6 +362,7 @@ impl Fluorita {
             shown_item_notice: None,
             over: Over::Gallery,
             viewport: Cell::new((OPEN_SIZE.0 as f32, OPEN_SIZE.1 as f32)),
+            fullscreen: false,
             metrics: Cell::new(Metrics::of(Density::Normal, Roundness::Current)),
             scale: 1.0,
             stage: None,
@@ -1339,6 +1342,12 @@ impl Fluorita {
             self.stream_picks = None;
         }
         let stage_area = stage::stage_key();
+        if let Some(on) = stage.fullscreen_ask(&ev, self.fullscreen) {
+            stage.poke(now);
+            cx.set_fullscreen(on);
+            cx.redraw();
+            return;
+        }
         let asks = if let Some(control) = stage.transport_of(&ev) {
             stage.poke(now);
             stage.transport_ask(control)
@@ -1376,6 +1385,10 @@ impl Fluorita {
         }
         if self.ask(asks) {
             self.open_streams(cx);
+        }
+        // The library is not shown fullscreen.
+        if self.fullscreen && self.stage.as_ref().is_none_or(Stage::closing) {
+            cx.set_fullscreen(false);
         }
         cx.redraw();
     }
@@ -2037,6 +2050,12 @@ impl App for Fluorita {
             return Some(trim.view(cx, self.trims.picture(id)));
         }
         self.editors.get(Some(id)).map(|editor| editor.view(cx))
+    }
+
+    fn window_fullscreen(&mut self, window: Option<WindowId>, on: bool) {
+        if window.is_none() {
+            self.fullscreen = on;
+        }
     }
 
     fn window_event(&mut self, id: WindowId, ev: UiEvent, cx: &mut AppCx<'_>) {

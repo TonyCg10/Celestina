@@ -17,6 +17,7 @@ use std::{
 use celestina_app::{controls::ImageHandle, worker::Delivery, Rect, UiEvent};
 use celestina_paint::PixmapId;
 use celestina_ui::ListKey;
+use celestina_ui::{PointerButton, PointerEvent, PointerPhase};
 use fluorita_core::{
     Continuation, EngineReport, MediaKind, PlaybackRequest, PlaybackState, ReportKind, Stream,
     StreamKind,
@@ -1064,4 +1065,29 @@ fn a_new_zoom_level_glides_and_reduced_motion_zooms_at_once() {
 /// The default theme's ladder.
 fn ladder() -> celestina_ui::MotionMs {
     celestina_paint::Theme::dark().motion
+}
+
+#[test]
+fn a_double_click_turns_a_film_full_screen_and_escape_leaves_it() {
+    let now = Instant::now();
+    let press = |clicks| {
+        UiEvent::Pointer(
+            stage::stage_key(),
+            PointerEvent {
+                phase: PointerPhase::Press,
+                pos: (10.0, 10.0),
+                button: Some(PointerButton::Left),
+                mods: Default::default(),
+                clicks,
+            },
+        )
+    };
+    let (film, _) = open(vec![entry("/m/a.mp4", MediaKind::Video)], 0, now);
+    assert_eq!(film.fullscreen_ask(&press(1), false), None);
+    assert_eq!(film.fullscreen_ask(&press(2), false), Some(true));
+    assert_eq!(film.fullscreen_ask(&press(2), true), Some(false));
+    assert_eq!(film.fullscreen_ask(&UiEvent::Escape, true), Some(false));
+    assert_eq!(film.fullscreen_ask(&UiEvent::Escape, false), None);
+    let (photo, _) = open(vec![entry("/m/a.png", MediaKind::Image)], 0, now);
+    assert_eq!(photo.fullscreen_ask(&press(2), false), None);
 }

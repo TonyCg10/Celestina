@@ -1,0 +1,21 @@
+# FLU-FS-1 exact change inventory
+
+Base revision	0bc129ce84449c8ad4034a77aa61913bb7500aaa
+Pathspec	docs/evidence/2026-12-31-flu-fs-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-FS-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/stage.rs
+Pathspec	fluorita/src/stage_tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+37	0	20b6bed8e92a6dd7784220c5a6bd63976a1f57eac00d59ba63cdbd8d2715980b	docs/evidence/2026-12-31-flu-fs-1.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-FS-1.numstat.tsv
+1	0	2661067f302d9c21bf255668bedb084d3fb606340c09fccb617c2982a771e540	docs/plans/active/2026-11-25-cel-tracks-docs.md
+10	0	f9029f7473306c3eb64c914b020e13f82017ecbdd44201fee951fcb421bb2f7e	fluorita/VALIDATION.md
+19	0	8b1e5f48f64216dd98256df69001c1af2c6f5174c97de5d5b2ef51589743ce34	fluorita/src/app.rs
+20	1	f288501b840d7389a9421521bd223e68a8d86e7f60b8ed4231a344c062d1be46	fluorita/src/stage.rs
+26	0	7acddeba62e31779d84f51de235d1e15e3f5c9eec4da05058d433870f4884852	fluorita/src/stage_tests.rs
