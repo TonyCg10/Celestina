@@ -20,8 +20,8 @@ use celestina_app_kit::media::{IdleClock, Reveal, Shown, Size, Slide, ZoomState}
 use celestina_image::{DecodeError, Decoded, MAX_TARGET_DIMENSION, MAX_TARGET_PIXELS};
 use celestina_media::{
     media_chrome::{
-        arrow_at, chrome_bottom, chrome_top, filmstrip, media_arrow, media_button, media_capsule,
-        Dir, FILMSTRIP_HEIGHT,
+        arrow_at, chrome_bottom, chrome_top, filmstrip, frames_in, media_arrow, media_button,
+        media_capsule, Dir, FILMSTRIP_HEIGHT,
     },
     media_stage::{media_stage, stage_pointer, Layer, Light as LightLayer},
     transport::{
@@ -520,6 +520,13 @@ impl Stage {
             .filter(|changed| Some(*changed) != self.sharpened)
             .map(|changed| (changed + ZoomState::SETTLE).saturating_duration_since(now));
         idle.into_iter().chain(sharpen).min()
+    }
+
+    /// The previous (`by` -1) or next (1) item, whatever the current one is:
+    /// the `4` and `6` keys, a film's arrows being taken by its seeking.
+    pub fn turn(&mut self, by: isize, now: Instant) -> Vec<Ask> {
+        self.poke(now);
+        self.step(by, now)
     }
 
     /// A list key while the stage has the focus.
@@ -1095,10 +1102,16 @@ impl Stage {
         self.pictured.px.unwrap_or(self.view)
     }
 
+    /// The strip is full from the start: near an end of the list it stays put
+    /// and the mark moves, so no frame appears as the items are stepped.
+    /// A narrow stage holds fewer, with the current one still among them.
     fn strip_range(&self) -> std::ops::Range<usize> {
-        let first = self.index.saturating_sub(STRIP_REACH);
-        let last = (self.index + STRIP_REACH + 1).min(self.items.len());
-        first..last
+        let span = (2 * STRIP_REACH + 1).min(frames_in(self.view.0));
+        let first = self
+            .index
+            .saturating_sub(span / 2)
+            .min(self.items.len().saturating_sub(span));
+        first..(first + span).min(self.items.len())
     }
 
     /// The stage keyed [`stage_root`], with the poster and the filmstrip

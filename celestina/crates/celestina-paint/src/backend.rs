@@ -18,9 +18,9 @@ use femtovg::imgref::Img;
 use femtovg::renderer::OpenGl;
 use femtovg::rgb::FromSlice;
 use femtovg::{
-    Canvas, CompositeOperation, DrawCommand, FillRule, GlyphDrawCommands, ImageFilter, ImageFlags,
-    ImageId, ImageSource, LineCap, LineJoin, Paint, Path, PixelFormat, Quad, RenderTarget,
-    Solidity,
+    BlendFactor, Canvas, CompositeOperation, DrawCommand, FillRule, GlyphDrawCommands, ImageFilter,
+    ImageFlags, ImageId, ImageSource, LineCap, LineJoin, Paint, Path, PixelFormat, Quad,
+    RenderTarget, Solidity,
 };
 
 use crate::color::Color;
@@ -704,6 +704,25 @@ impl Backend {
     pub(crate) fn fill_rounded(&mut self, rect: Rect, radius: f32, color: Color) {
         self.canvas
             .fill_path(&rounded(rect, radius), &Paint::color(fv_color(color)));
+    }
+
+    /// The glass's knee over `rect`, on an opaque layer: black at `veil`,
+    /// then a grey of `lift` blended as `grey·d + d·(1 - d)`.
+    pub(crate) fn knee(&mut self, rect: Rect, veil: f32, lift: f32) {
+        let mut path = Path::new();
+        path.rect(rect.x, rect.y, rect.w, rect.h);
+        self.canvas.save();
+        let black = femtovg::Color::rgbaf(0.0, 0.0, 0.0, veil);
+        self.canvas
+            .fill_path(&path, &Paint::color(black).with_anti_alias(false));
+        if lift > 0.0 {
+            self.canvas
+                .global_composite_blend_func(BlendFactor::DstColor, BlendFactor::OneMinusDstColor);
+            let grey = femtovg::Color::rgbaf(lift, lift, lift, 1.0);
+            self.canvas
+                .fill_path(&path, &Paint::color(grey).with_anti_alias(false));
+        }
+        self.canvas.restore();
     }
 
     /// Multiplies what is under the rounded rect by what its fill does not

@@ -573,3 +573,23 @@ separate corrective implementation unit.
 - **Pass condition:** the video fills the screen and returns; the first `Esc` leaves full screen and the second closes the video; the library is never left full screen; the photograph zooms
 - **Result:** not run by hand
 - **Evidence:** —
+
+## VAL-FLU-GLASS-1 — The viewer's controls are liquid glass
+
+- **Status:** pending
+- **Related implementation:** `FLU-GLASS-1`
+- **Requires:** the installed Fluorita and Siderita, a light photograph, a dark one and a video
+- **Procedure:** open each photograph and look at the arrows, the top capsules and the filmstrip; play the video and look at the transport while it moves; open the video in Siderita's quick look
+- **Pass condition:** what lies under each control shows slightly blurred, darker on light backgrounds, with a lit edge and a shadow; every glyph and word reads; the video stays smooth
+- **Result:** not run by hand
+- **Evidence:** —
+
+## VAL-FLU-KEY-1 — 4 and 6 step between items
+
+- **Status:** pending
+- **Related implementation:** `FLU-GLASS-1`
+- **Requires:** the installed Fluorita, a folder with two videos and twenty photographs
+- **Procedure:** open a video and press `6` and `4`, on the number row and on the keypad; press the arrows; open a photograph from the library and press the arrows without clicking it; type a 4 in the search field
+- **Pass condition:** 4 and 6 step; a video's arrows still seek and a photograph's step; the search takes the digit; the filmstrip is full from the first item
+- **Result:** not run by hand
+- **Evidence:** —

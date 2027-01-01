@@ -4,6 +4,7 @@
 //! `src/paint/mod.rs`, plus the theme, the glyph atlas, icons and pixmaps.
 #![forbid(unsafe_code)]
 
+mod glass;
 mod soft_scroll;
 
 use std::collections::{HashMap, HashSet};
@@ -147,7 +148,10 @@ struct AlphaStack {
     /// Whether text and glyphs get their ink ([`Painter::set_ink`]); saved
     /// and restored with the opacity.
     ink: bool,
-    saved: Vec<(f32, bool)>,
+    /// The ink is over glass this painter blurred itself, so it draws with
+    /// no compositor blur ([`Painter::set_glass_ink`]).
+    own_glass: bool,
+    saved: Vec<(f32, bool, bool)>,
 }
 
 impl AlphaStack {
@@ -155,6 +159,7 @@ impl AlphaStack {
         Self {
             current: 1.0,
             ink: false,
+            own_glass: false,
             saved: Vec::new(),
         }
     }
@@ -164,13 +169,14 @@ impl AlphaStack {
     }
 
     fn push(&mut self) {
-        self.saved.push((self.current, self.ink));
+        self.saved.push((self.current, self.ink, self.own_glass));
     }
 
     fn pop(&mut self) {
-        if let Some((a, ink)) = self.saved.pop() {
+        if let Some((a, ink, own_glass)) = self.saved.pop() {
             self.current = a;
             self.ink = ink;
+            self.own_glass = own_glass;
         }
     }
 
@@ -668,11 +674,21 @@ impl Painter {
     /// draws only while the compositor blurs behind the surface.
     pub fn set_ink(&mut self, on: bool) {
         self.alpha.ink = on;
+        self.alpha.own_glass = false;
+    }
+
+    /// [`Painter::set_ink`] on, for what lies on [`Painter::liquid_glass`]:
+    /// that glass blurs by itself, so the ink needs no compositor blur.
+    pub fn set_glass_ink(&mut self) {
+        self.alpha.ink = true;
+        self.alpha.own_glass = true;
     }
 
     /// Whether text and glyphs are drawn with their ink now.
     pub fn inking(&self) -> bool {
-        self.alpha.ink && self.blur_available && self.theme.material.ink.strength > 0.0
+        self.alpha.ink
+            && (self.blur_available || self.alpha.own_glass)
+            && self.theme.material.ink.strength > 0.0
     }
 
     /// The ink's colour for a shadow of the theme under content drawn in a

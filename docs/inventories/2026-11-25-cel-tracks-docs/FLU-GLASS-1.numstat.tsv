@@ -1,0 +1,51 @@
+# FLU-GLASS-1 exact change inventory
+
+Base revision	7d39db68c51c81a47ada9586ba7fcdf59c8d4400
+Pathspec	celestina-style/DESIGN.md
+Pathspec	celestina/crates/celestina-media/src/media_chrome.rs
+Pathspec	celestina/crates/celestina-media/src/transport.rs
+Pathspec	celestina/crates/celestina-media/tests/it/media_chrome.rs
+Pathspec	celestina/crates/celestina-paint/src/backend.rs
+Pathspec	celestina/crates/celestina-paint/src/painter.rs
+Pathspec	celestina/crates/celestina-paint/src/painter/glass.rs
+Pathspec	celestina/crates/celestina-paint/src/rim.rs
+Pathspec	celestina/crates/celestina-paint/tests/liquid_glass.rs
+Pathspec	celestina/crates/celestina-ui/src/paint.rs
+Pathspec	celestina/crates/celestina-ui/src/reconcile.rs
+Pathspec	celestina/crates/celestina-ui/src/tree.rs
+Pathspec	celestina/crates/celestina-ui/src/view.rs
+Pathspec	celestina/crates/celestina-ui/tests/liquid.rs
+Pathspec	docs/evidence/2026-12-31-flu-glass-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/FLU-GLASS-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2026-12-31-flu-glass-1-plan.md
+Pathspec	fluorita/VALIDATION.md
+Pathspec	fluorita/src/app.rs
+Pathspec	fluorita/src/stage.rs
+Pathspec	fluorita/src/stage_tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+11	0	0a1f71c062facab679fd313c7784007f7d63d9340f91f78426106c7c70ef2aaf	celestina-style/DESIGN.md
+34	10	ef9974c35a8e0b4e6e48fa152da914b7777952d613eff8e412d2f9305e57ac2e	celestina/crates/celestina-media/src/media_chrome.rs
+7	8	1a3addb9372c60916f4680b55c55a0edc269a448db815aecf74593e8877980a5	celestina/crates/celestina-media/src/transport.rs
+17	6	5530946b73be279eca4ee76d1ba5bce2773b33a13d2612d44648b6bc869bbb5e	celestina/crates/celestina-media/tests/it/media_chrome.rs
+22	3	49d8e442fea6a51f283c0fdce36e83191f056e2ab678032960217f4470d3e195	celestina/crates/celestina-paint/src/backend.rs
+20	4	249a75e3c2a5332d1ac1b15f8c4c4403ee950953b21b32004b2e1c8beff422f4	celestina/crates/celestina-paint/src/painter.rs
+115	0	d923e5d0b74d800fdef6cb6a871d5f9fce20baadfc2fb5442a9f7cb9c9e22a58	celestina/crates/celestina-paint/src/painter/glass.rs
+6	0	ca5d8509e5f080498584d410babb9e365fb7d10fd20a1e788da150094eb55995	celestina/crates/celestina-paint/src/rim.rs
+60	0	16b040b284447e8db1b5210fb734a88a66153495b6ae0c903895c73952f693c0	celestina/crates/celestina-paint/tests/liquid_glass.rs
+50	2	71a78b4494b3fdcbbef31f46559acc936d8dd2ef80208ea84f9dec39e479a21e	celestina/crates/celestina-ui/src/paint.rs
+4	0	fdf192766ab77c83e6f608a7af4b8032098daf950b5dcfb618c22fbf96029ff5	celestina/crates/celestina-ui/src/reconcile.rs
+2	0	3c7ff08b7e525f536ea926aed8d0454ff7fec38b59d58e6f9b719b971aa3af2c	celestina/crates/celestina-ui/src/tree.rs
+12	0	b8c853fff074e592c3d9efcf27946a808c05272d6d72f3155a92dd6d116d9c71	celestina/crates/celestina-ui/src/view.rs
+53	0	436547369d7c834d25cdc11f539c4958a9a77de53db7a1b9a452e3bb8d7c1408	celestina/crates/celestina-ui/tests/liquid.rs
+53	0	2cd4bad29fcc76c95b6521b8b3400b8b97476a613e646c75836c80c72765a139	docs/evidence/2026-12-31-flu-glass-1.md
+51	0	self	docs/inventories/2026-11-25-cel-tracks-docs/FLU-GLASS-1.numstat.tsv
+1	0	c6c50b80d4003e0c0df31b2a33d04e994abd5faec618898cd65bc7e2d2fd7226	docs/plans/active/2026-11-25-cel-tracks-docs.md
+35	0	146057f7c4883dbd9d2f900ff8f915044901192bf0419a8935147d2aa748ff59	docs/superpowers/plans/2026-12-31-flu-glass-1-plan.md
+20	0	144cd4da52311a6ccbe8ff3343c218ec14c6cffa8fe1290c93b4732fcefcc6ad	fluorita/VALIDATION.md
+51	1	2d5160fcdacf2fc6e9a8bcc18fb5a007b386ee3b0cc7ab3fdb45b8869ef6f9c5	fluorita/src/app.rs
+18	5	f17fdd422e4e0b5ada18ae5f16ac18b9abbe3e1160ab83538fc88444a21b19ec	fluorita/src/stage.rs
+49	0	594248c44008a6e95f5c9b05bd0f1d1b3ee2d6c839aab091b27a0c6765363166	fluorita/src/stage_tests.rs

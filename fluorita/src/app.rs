@@ -95,6 +95,12 @@ const SHORTCUT_SAVE: u16 = 7;
 const SHORTCUT_CLOSE_EDIT: u16 = 8;
 /// Ctrl+F opens and focuses the search.
 const SHORTCUT_SEARCH: u16 = 9;
+const SHORTCUT_PREVIOUS: u16 = 10;
+const SHORTCUT_NEXT: u16 = 11;
+/// `4` and `6`, on the number row and on the keypad with and without its
+/// lock.
+const KEYSYMS_PREVIOUS: [u32; 3] = [0x34, 0xffb4, 0xff96];
+const KEYSYMS_NEXT: [u32; 3] = [0x36, 0xffb6, 0xff98];
 
 const EDITOR_KEYS: [(u16, u32, bool); 6] = [
     (SHORTCUT_UNDO, 0x7a, false),
@@ -166,6 +172,19 @@ pub fn window_options(exit_after: Option<Duration>, metrics: bool) -> WindowOpti
             search_shortcut(SHORTCUT_SEARCH),
         ]
         .into_iter()
+        .chain(
+            KEYSYMS_PREVIOUS
+                .map(|keysym| (SHORTCUT_PREVIOUS, keysym))
+                .into_iter()
+                .chain(KEYSYMS_NEXT.map(|keysym| (SHORTCUT_NEXT, keysym)))
+                .map(|(id, keysym)| Shortcut {
+                    id,
+                    keysym,
+                    ctrl: false,
+                    shift: false,
+                    alt: false,
+                }),
+        )
         .chain(EDITOR_KEYS.map(|(id, keysym, shift)| Shortcut {
             id,
             keysym,
@@ -1358,7 +1377,9 @@ impl Fluorita {
                     cx.focus(gallery::grid_key());
                     Vec::new()
                 }
-                UiEvent::Key(key, listkey, _) if key == stage_area => stage.key(listkey, now),
+                // Whatever still holds the focus (the cell the stage grew from,
+                // a button just pressed), the stage is what is on screen.
+                UiEvent::Key(_, listkey, _) => stage.key(listkey, now),
                 UiEvent::Activate(key) if key == stage_area => {
                     stage.poke(now);
                     stage.play_pause()
@@ -1973,7 +1994,36 @@ impl App for Fluorita {
         };
     }
 
+    /// `4` and `6` are the stage's only: anywhere else they are typed.
+    fn claims_shortcut(
+        &self,
+        id: u16,
+        window: Option<WindowId>,
+        _focused: Option<Key>,
+        text_focused: bool,
+    ) -> bool {
+        if id != SHORTCUT_PREVIOUS && id != SHORTCUT_NEXT {
+            return true;
+        }
+        window.is_none()
+            && !text_focused
+            && self.stage.is_some()
+            && self.dialog.is_none()
+            && self.editors.main().is_none()
+            && self.trims.main().is_none()
+    }
+
     fn shortcut(&mut self, id: u16, cx: &mut AppCx<'_>) {
+        if id == SHORTCUT_PREVIOUS || id == SHORTCUT_NEXT {
+            if let Some(stage) = self.stage.as_mut() {
+                let by = if id == SHORTCUT_NEXT { 1 } else { -1 };
+                let asks = stage.turn(by, Instant::now());
+                self.stream_picks = None;
+                self.ask(asks);
+                cx.redraw();
+            }
+            return;
+        }
         if id == SHORTCUT_PACING || id == SHORTCUT_PACING_REPORT {
             self.pacing_shortcut(id == SHORTCUT_PACING);
             cx.redraw();

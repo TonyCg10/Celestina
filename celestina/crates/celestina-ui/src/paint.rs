@@ -239,7 +239,7 @@ impl Tree {
         self.slot(id).is_some_and(|s| match &s.kind {
             ViewKind::Box {
                 fill, stroke, haze, ..
-            } => fill.is_some() || stroke.is_some() || *haze,
+            } => fill.is_some() || stroke.is_some() || *haze || s.liquid,
             ViewKind::Text { text, .. } => !text.is_empty(),
             ViewKind::PointerArea(_) => false,
             _ => true,
@@ -475,10 +475,29 @@ impl Tree {
             ViewKind::Box { radius, .. } => radius,
             _ => 0.0,
         };
-        let behind = self.without(self.walk(Scope::All), &[slot.key]);
+        let mut behind = self.without(self.walk(Scope::All), &[slot.key]);
         let reached = blur_reach(rect, FROST_SIGMA);
         painter.push_state();
         painter.opacity(slot.opacity.value(now).max(0.0));
+        if slot.liquid {
+            // Glass is drawn every frame over a film: only what can show
+            // through it is painted again.
+            behind = self.within(&behind, reached, now);
+            // It sinks with the press as its glyph does ([`Tree::paint_enter`]).
+            let scale = slot.scale.value(now) * slot.zoom.value(now);
+            if scale != 1.0 {
+                painter.scale_about(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0, scale);
+            }
+            let drawn = painter.liquid_glass(rect, radius, &mut |p| {
+                p.fill_rounded(reached, 0.0, p.color(Role::Canvas));
+                self.paint_visits(p, now, theme, &behind, (0.0, 0.0), None, None, true);
+            });
+            if !drawn {
+                painter.fill_rounded(rect, radius, painter.color(Role::MediaScrim));
+            }
+            painter.pop_state();
+            return;
+        }
         painter.push_clip(rect, radius);
         painter.fill_rounded(rect, radius, painter.color(Role::CompositorGlassFallback));
         painter.blurred(reached, FROST_SIGMA, &mut |p| {
@@ -486,6 +505,33 @@ impl Tree {
         });
         painter.pop_clip();
         painter.pop_state();
+    }
+
+    /// `visits` without what cannot show inside `area`: a clipping box that
+    /// misses it, with its subtree, and a childless node that misses it.
+    fn within(&self, visits: &[Visit], area: Rect, now: Instant) -> Vec<Visit> {
+        let misses = |id: NodeId| {
+            let cut = intersect(self.painted_rect(id, now), area);
+            !(cut.w > 0.0 && cut.h > 0.0)
+        };
+        let mut out = Vec::with_capacity(visits.len());
+        let mut dropped: Option<NodeId> = None;
+        for (i, &v) in visits.iter().enumerate() {
+            match v {
+                Visit::Enter(id) if dropped.is_none() => {
+                    let leaf = visits.get(i + 1) == Some(&Visit::Leave(id));
+                    if (leaf || self.clips(id)) && misses(id) {
+                        dropped = Some(id);
+                    } else {
+                        out.push(v);
+                    }
+                }
+                Visit::Leave(id) if dropped == Some(id) => dropped = None,
+                _ if dropped.is_none() => out.push(v),
+                _ => {}
+            }
+        }
+        out
     }
 
     /// `visits` without the subtrees of the nodes keyed in `hidden`, nor of
@@ -579,6 +625,8 @@ impl Tree {
                 if self.paints_haze(id) {
                     painter.haze(rect, *radius);
                     painter.set_ink(true);
+                } else if slot.liquid {
+                    painter.set_glass_ink();
                 } else if fill.is_some() {
                     painter.set_ink(false);
                 }

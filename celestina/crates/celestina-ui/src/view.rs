@@ -404,6 +404,8 @@ pub struct View {
     pub carries: bool,
     /// A box that blurs the window drawn behind it ([`View::frosted`]).
     pub frosted: bool,
+    /// A frosted box drawn as liquid glass ([`View::liquid`]).
+    pub liquid: bool,
     /// Painted on a surface of its own ([`View::own_surface`]).
     pub own_surface: bool,
     /// When a reconciliation shrinks it, it is drawn from its old height to
@@ -458,6 +460,7 @@ impl View {
             slides: false,
             carries: false,
             frosted: false,
+            liquid: false,
             own_surface: false,
             eases_height: false,
             ring_outset: 0.0,
@@ -799,6 +802,15 @@ impl View {
     pub fn frosted(mut self) -> View {
         self.frosted = true;
         self
+    }
+
+    /// A box of liquid glass over content inside the window (a photograph,
+    /// a film): [`View::frosted`] with the liquid's recipe instead of a
+    /// fill (`Painter::liquid_glass`), and ink on what it holds. Give it a
+    /// radius and no fill.
+    pub fn liquid(mut self) -> View {
+        self.liquid = true;
+        self.frosted()
     }
 
     /// The node and what is in it stay in this tree (layout, keys, focus,

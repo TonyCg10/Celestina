@@ -31,6 +31,12 @@ impl Painter {
         if !self.blur_available || !finite || rect.w < MIN_SIDE || rect.h < MIN_SIDE {
             return;
         }
+        self.paint_rim(rect, radius);
+    }
+
+    /// The rim's strokes, with no condition on the compositor's blur: for
+    /// [`Painter::liquid_glass`], which blurs by itself.
+    pub(crate) fn paint_rim(&mut self, rect: Rect, radius: f32) {
         let rim = self.theme.material.rim;
         let radius = radius.clamp(0.0, rect.w.min(rect.h) / 2.0);
         let depth = if is_capsule(rect, radius) {

@@ -168,7 +168,7 @@ pub fn transport(
         ("media-volume", labels.mute)
     };
     let mut capsule = view::row(key)
-        .fill(Role::MediaScrim)
+        .liquid()
         .radius(radius::PILL)
         .size(transport_width(width), HEIGHT)
         .padding_xy(PAD, 0.0)
@@ -230,13 +230,11 @@ fn seek_bar(key: Key, model: &TransportModel, width: f32) -> View {
     let h = if hot { TRACK_HOT } else { TRACK };
     let at = |t: Duration| width * share(t, model.duration);
     let shown = model.pending_seek.unwrap_or(model.position);
-    let mut parts = vec![span(
-        0.0,
-        width,
-        h,
-        h / 2.0,
-        Ink::of(Role::MediaProgressTrack),
-    )];
+    // The scrim under the track keeps played apart from unplayed on glass.
+    let mut parts = vec![
+        span(0.0, width, h, h / 2.0, Ink::of(Role::MediaScrim)),
+        span(0.0, width, h, h / 2.0, Ink::of(Role::MediaProgressTrack)),
+    ];
     if let Some(buffered) = model.buffered {
         parts.push(span(
             0.0,
@@ -335,6 +333,7 @@ fn volume_bar(key: Key, model: &TransportModel) -> View {
         view::draw(
             part(key, "volume-draw"),
             vec![
+                span(0.0, VOLUME, TRACK, TRACK / 2.0, Ink::of(Role::MediaScrim)),
                 span(
                     0.0,
                     VOLUME,

@@ -123,6 +123,7 @@ impl Tree {
             slides,
             carries,
             frosted,
+            liquid,
             own_surface,
             eases_height,
             ring_outset,
@@ -191,6 +192,7 @@ impl Tree {
         slot.slides = slides;
         slot.carries = carries;
         slot.frosted = frosted;
+        slot.liquid = liquid;
         slot.own_surface = own_surface;
         slot.eases_height = eases_height;
         slot.ring_outset = ring_outset;
@@ -310,6 +312,7 @@ impl Tree {
             slides,
             carries,
             frosted,
+            liquid,
             own_surface,
             eases_height,
             ring_outset,
@@ -370,6 +373,7 @@ impl Tree {
             slides,
             carries,
             frosted,
+            liquid,
             own_surface,
             eases_height,
             ring_outset,

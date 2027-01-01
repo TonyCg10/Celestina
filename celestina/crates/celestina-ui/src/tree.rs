@@ -126,6 +126,8 @@ pub(crate) struct Slot {
     pub carries: bool,
     /// The view's [`crate::View::frosted`].
     pub frosted: bool,
+    /// The view's [`crate::View::liquid`].
+    pub liquid: bool,
     /// The view's [`crate::View::own_surface`].
     pub own_surface: bool,
     /// The view's [`crate::View::eases_height`].

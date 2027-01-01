@@ -347,6 +347,34 @@ fn arrows_step_stills_and_seek_films() {
     );
 }
 
+#[test]
+fn four_and_six_step_from_a_film_and_the_strip_stays_full() {
+    let now = Instant::now();
+    let items = vec![
+        entry("/m/a.mkv", MediaKind::Video),
+        entry("/m/b.mkv", MediaKind::Video),
+    ];
+    let (mut stage, _) = open(items, 0, now);
+    let grown = now + SETTLED;
+    stage.turn(1, grown);
+    assert_eq!(stage.index(), 1);
+    stage.turn(-1, grown);
+    assert_eq!(stage.index(), 0);
+
+    let photos = (0..30)
+        .map(|n| entry(&format!("/m/{n}.png"), MediaKind::Image))
+        .collect();
+    let (mut stage, _) = open(photos, 0, now);
+    for _ in 0..3 {
+        assert_eq!(
+            stage.wanted().len(),
+            2 * stage::STRIP_REACH + 2,
+            "full strip and the item"
+        );
+        stage.turn(1, grown);
+    }
+}
+
 fn film_at(position: u64) -> (Stage, Instant) {
     let now = Instant::now();
     let (mut stage, _) = open(vec![entry("/m/c.mkv", MediaKind::Video)], 0, now);
@@ -1090,4 +1118,25 @@ fn a_double_click_turns_a_film_full_screen_and_escape_leaves_it() {
     assert_eq!(film.fullscreen_ask(&UiEvent::Escape, false), None);
     let (photo, _) = open(vec![entry("/m/a.png", MediaKind::Image)], 0, now);
     assert_eq!(photo.fullscreen_ask(&press(2), false), None);
+}
+
+#[test]
+fn a_narrow_stage_keeps_the_current_frame_in_its_strip() {
+    let now = Instant::now();
+    let photos = || {
+        (0..30)
+            .map(|n| entry(&format!("/m/{n}.png"), MediaKind::Image))
+            .collect::<Vec<_>>()
+    };
+    for index in [0, 15, 29] {
+        let (mut stage, _) = open(photos(), index, now);
+        stage.resize((420.0, 700.0), 1.0);
+        // The strip's frames and, once more, the current one's poster.
+        let wanted: Vec<u64> = stage.wanted().into_iter().map(|w| w.0).collect();
+        assert_eq!(wanted.len(), 5, "{index}: {wanted:?}");
+        assert!(
+            wanted[..4].contains(&photos()[index].thumb_key()),
+            "{index}"
+        );
+    }
 }

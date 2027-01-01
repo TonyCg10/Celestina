@@ -335,6 +335,17 @@ a photograph) is opaque. `CelestinaSurface` with `overContent` paints the
 canvas colour under its fill, the tone the same level shows on a window; a bare pill
 over media takes `mediaScrim`, never `pillFill`.
 
+The viewer's controls over a photograph or a film are the exception: the
+side arrows, the top capsules, the filmstrip and the transport are liquid the
+toolkit paints itself (`View::liquid`), as the compositor cannot see inside
+the window. It blurs what lies under by about 2 px and dims it with a
+per-pixel curve from `material.liquid.brightness` (on dark) to
+`material.knee.ceiling` (on white), then adds the capsule shadow, the rim and
+the ink. It has no saturation and no refraction. Where the toolkit cannot
+make the layer it keeps `mediaScrim`. The seek bar's time bubble stays
+`mediaScrim`, and a switched on button and the seek and volume tracks keep a
+`mediaScrim` plate under them, for their contrast.
+
 `hairlineWindow` is defined and nothing paints it yet: the edge of a window is
 the compositor's. How the card reads on the window, and the window's shadows,
 are open and belong to the shell unit that paints levels.
