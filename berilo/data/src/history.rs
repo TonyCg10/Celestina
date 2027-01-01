@@ -6,6 +6,8 @@ use berilo_core::{history::HistoryError, History, HistoryEntry};
 use berilo_session_io::icons;
 use berilo_settings::History as Kept;
 
+use crate::zoom_memory;
+
 const HISTORY_FILE: &str = "historial.tsv";
 
 /// The ranges of the clear dialog, in its order.
@@ -72,6 +74,7 @@ fn midnight() -> Option<u64> {
 /// 0, every host icon goes; else those of the hosts left without a visit.
 /// `false` when the visits went and the icons did not.
 pub fn clear(dir: &Path, since: u64) -> Result<bool, HistoryError> {
+    zoom_memory::forget(dir, |memory| memory.forget_since(since));
     let gone = History::forget_since(&dir.join(HISTORY_FILE), since)?;
     let left: HashSet<&str> = gone.left.iter().filter_map(|u| icons::host_of(u)).collect();
     let removed: HashSet<&str> = gone
@@ -107,6 +110,9 @@ pub fn prune_all(data: &Path, now: u64, days: u64) {
     let cutoff = cutoff(now, days);
     for dir in profiles.flatten().map(|entry| entry.path()) {
         let file = dir.join(HISTORY_FILE);
+        if dir.is_dir() {
+            zoom_memory::forget(&dir, |memory| memory.prune(cutoff));
+        }
         if !dir.is_dir() || !file.is_file() {
             continue;
         }

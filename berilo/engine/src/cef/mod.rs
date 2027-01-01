@@ -5,6 +5,7 @@
 mod bridge_cef;
 pub mod cdp;
 pub mod client;
+mod confined;
 pub mod downloads;
 mod drag;
 pub mod fetch;
@@ -16,6 +17,8 @@ mod policy;
 mod popups;
 pub mod pump;
 mod requests;
+mod resolver;
+mod samples;
 mod share;
 mod site_data;
 mod state;
@@ -175,11 +178,15 @@ wrap_render_process_handler! {
     impl RenderProcessHandler {
         fn on_context_created(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             context: Option<&mut V8Context>,
         ) {
             let Some(context) = context else { return };
+            if confined::is_confined(browser.as_deref()) {
+                confined::context_created(context);
+                return;
+            }
             let (decided, script) = frame
                 .as_deref()
                 .map_or((page_rules::PageScript::Nothing, None), page_rules::decide);
@@ -200,18 +207,23 @@ wrap_render_process_handler! {
 
         fn on_browser_created(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             extra_info: Option<&mut DictionaryValue>,
         ) {
+            confined::browser_created(browser.as_deref(), extra_info.as_deref());
             page_rules::browser_created(extra_info.as_deref());
         }
 
         fn on_context_released(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
-            _context: Option<&mut V8Context>,
+            context: Option<&mut V8Context>,
         ) {
+            if confined::is_confined(browser.as_deref()) {
+                confined::context_released(context);
+                return;
+            }
             if let Some(frame) = frame.as_deref() {
                 bridge_cef::context_released(frame);
             }
@@ -219,11 +231,17 @@ wrap_render_process_handler! {
 
         fn on_process_message_received(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             _source_process: ProcessId,
             message: Option<&mut ProcessMessage>,
         ) -> ::std::os::raw::c_int {
+            if confined::is_confined(browser.as_deref()) {
+                if let (Some(frame), Some(message)) = (frame.as_deref(), message.as_deref()) {
+                    confined::received(frame, message);
+                }
+                return 1;
+            }
             match (frame.as_deref(), message.as_deref()) {
                 (Some(frame), Some(message)) => c_int::from(
                     share::deliver(frame, message)
@@ -351,6 +369,10 @@ pub struct CefEngine {
     sandbox: Sandbox,
     /// Decodes the vault's site icons ([`CefEngine::fetch_icon`]).
     decoder: Option<Browser>,
+    /// Finds the originals of pictures ([`Engine::resolve`]).
+    resolver: Option<confined::View>,
+    /// Decodes the pictures the zoom compares ([`Engine::sample`]).
+    sampler: Option<confined::View>,
 }
 
 /// The sandbox probe as the engine runs it (4.1 step 6): one hidden view on
@@ -603,6 +625,8 @@ impl CefEngine {
                 pending: HashMap::new(),
             },
             decoder: None,
+            resolver: None,
+            sampler: None,
         })
     }
 
@@ -651,6 +675,8 @@ impl CefEngine {
         if let Some(host) = self.decoder.take().and_then(|b| b.host()) {
             host.close_browser(1);
         }
+        self.close_resolver();
+        self.close_sampler();
         // Waiting views have no browser to report their close.
         for view in std::mem::take(&mut self.sandbox.pending).into_keys() {
             state::with(|s| s.events.push(EngineEvent::Closed { view }));
@@ -1447,9 +1473,23 @@ impl Engine for CefEngine {
         }
     }
 
+    fn resolve(&mut self, url: &str) -> u32 {
+        self.resolve_url(url)
+    }
+
+    fn sample(&mut self, url: &str, within: std::time::Duration) -> u32 {
+        self.sample_url(url, within)
+    }
+
+    fn forget_sample(&mut self, id: u32) {
+        samples::forget(id);
+    }
+
     fn drain(&mut self) -> Vec<EngineEvent> {
         self.sandbox_results();
+        self.resolver_step();
         fetch::expire(std::time::Instant::now());
+        self.sampler_step();
         for (id, browser) in state::with(|s| std::mem::take(&mut s.adopt)).unwrap_or_default() {
             let browser_id = browser.identifier();
             if popups::was_refused(id) || self.sandbox.failed.is_some() {
@@ -1498,6 +1538,8 @@ impl Drop for CefEngine {
         if let Some(host) = self.decoder.take().and_then(|b| b.host()) {
             host.close_browser(1);
         }
+        self.close_resolver();
+        self.close_sampler();
         for (_, live) in self.views.drain() {
             if let Some(host) = live.browser.host() {
                 host.close_browser(1);

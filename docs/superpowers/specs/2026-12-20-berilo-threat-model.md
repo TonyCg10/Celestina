@@ -8,6 +8,9 @@ section 11 lists every one that lowers a protection, and wins over the text of 4
 Amended by BER-19 (2026-12-28, design
 [`2026-12-28-berilo-vault-menu-design.md`](2026-12-28-berilo-vault-menu-design.md)): the vault menu
 manages every item type, adds an own password and fetches site icons; 4.4 and 7 carry the changes.
+Amended by BER-29 (2027-01-01, design
+[`2027-01-01-berilo-zoom-original-design.md`](2027-01-01-berilo-zoom-original-design.md)): the image
+zoom looks for a sharper original; 6.5 holds the whole of it, and 3, 4.4, 4.5 and 6.1 point there.
 
 Inputs: the spec and the plan; engine study §12–§14 and the spike report with its probes
 (`/home/toni/CODIGO/docs/estudios/2026-12-20-navegador-motores.md`,
@@ -82,7 +85,7 @@ Terms used below:
 | T2 | Tampered or malicious package | Read and change the sites it runs on and send that anywhere those pages can reach | Explicit hosts, permission sheet, no update without a click, file hashes pinned at install, no remote install trigger, never on Bitwarden's sites (6.2) | A package the person approved betrays those hosts |
 | T3 | Hostile list or import file | Malformed or huge input to parsers in the unsandboxed process; rules that inject script or style; rules that unblock | Size, line, count and time caps; typed parsing; only bundled scriptlets, no `trusted-` ones; style injection limited; phishing engine apart from the blocker (5.7, 8) | A list that blocks too much, or stops blocking, until the next update |
 | T4 | Another process of the same user | Read and write Berilo's files, `rbw`'s config and socket, start programs, set the environment of a later launch | No debugging port or pipe (4.2); no secret in arguments, environment, files or logs; pinentry only when Berilo asked (7.3); config checked before unlock (7.2); vault locked when not in use (7.4) | **Not defended in full.** While the vault is unlocked it can ask the agent for any item (audit F6). It can replace a file Berilo trusts between check and use. With `ptrace_scope` 0 it can read memory |
-| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; `own.json` (7.8) holds the vault keys sealed under the own password; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF, and `own.json` at the cost of the own password, with no limit on tries |
+| T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; `own.json` (7.8) holds the vault keys sealed under the own password; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) and the zoom's memory of sites (6.5) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF, and `own.json` at the cost of the own password, with no limit on tries |
 | T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); optional first-fill confirmation, off by default (D2); fill never without a click; the only fetch named by vault data is a site icon (7.9) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who chooses such an item on the wrong host loses that password |
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
 
@@ -128,7 +131,8 @@ Set in `OnBeforeCommandLineProcessing` for the browser process. Every name below
 | `disable-features=…,NetworkTimeServiceQuerying,PreconnectToSearch,LoadingPredictorPrefetch,LoadingPredictorUseOptimizationGuide,AimEnabled,AimServerEligibilityEnabled,AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement` (same switch) | Found by `idle_makes_no_network_request` on CEF 158: `clients2.google.com/time`, `www.google.com/async/folae` (AI Mode eligibility) and the translate ranker model on `www.gstatic.com`, all from an idle `about:blank` |
 
 No proxy switch: the `proxy` preference is `direct` by default, written to the global manager, to the
-global request context (the fetches of no page: filter lists, site icons, search suggestions) and to each
+global request context (the fetches of no page: filter lists, site icons, search suggestions,
+the image zoom's pictures) and to each
 profile before its first load, and then ignores the environment's proxy variables; they are read only when
 the person picks the system's proxy (11, P4; `proxy_follows_the_policy`, `fetches_follow_the_proxy`).
 
@@ -196,6 +200,15 @@ the CEF package. That is the price of the anti-goal "no background services" and
   sandbox probe (4.1) and closed on exit or a probe failure.
 - `DmabufFrame` from the GPU process: at most 4 planes, size 1 to 16384 per side, format one of `AR24`,
   `XR24`, `AB24`, `XB24`; anything else is dropped.
+- The image zoom (6.5) uses two more hidden `about:blank` views, each with a request context of its own,
+  so a renderer of its own: the resolver, which runs third-party rules over one address, and the picture
+  view, which decodes pictures a page chose. Neither is the icon decoder's. The main process reads only a
+  picture's header, for its size. Their process messages: `berilo-confined-load` (which script) and
+  `berilo-confined-loaded` (whether it was read, and how long it took); `berilo-resolver-ask` (number,
+  address) and `berilo-resolver-answer` (number, at most 16 addresses of 4096 B each);
+  `berilo-sample-look` (number, the picture's bytes) and `berilo-sample-seen` (number, width, height, and
+  32 × 32 greys as characters U+0100 to U+01FF). Every answer is hostile input: one of another view, or
+  for a number not waiting, is dropped.
 
 ### 4.5 Profile isolation
 
@@ -204,7 +217,8 @@ the CEF package. That is the price of the anti-goal "no background services" and
   they come from.
 - Nothing but a URL crosses profiles ("open in the other profile"). Permissions, history, downloads,
   blocker switches and package storage are per profile. The vault and its first-fill record are one for
-  both.
+  both. The zoom's two views (6.5) are one per engine, so both profiles' picture addresses and bytes pass
+  through them.
 - Tests: `profiles_isolated_cookies` extended to local storage, HTTP cache and a permission decision.
 - Cookies at rest: Chromium encrypts them with a key from the session's Secret Service when one exists
   (`password-store`), otherwise with a fixed key. Chunk 3 records which case holds on Celestina. Either
@@ -426,7 +440,9 @@ a second from a frame, that frame is ignored until it navigates.
 | `form` | kind (login, signup, change), field count | Lights the key in the bar | None, ever |
 | `field` | kind (login, user, code), whether that is sure, x, y, w, h as fractions of the viewport | May open Berilo's own list under the field (7.5) | None, ever |
 | `field-gone` | nothing | Closes that frame's list | None, ever |
-| `viewer` | `ask`, `open` or `closed` | The house image viewer. Taken only with `image_zoom` on and from the view in front (`closed` also from behind); `open` only from the main frame or one whose site equals the top's. The package repeats `open` every 500 ms and Berilo forgets a viewer after 2 s without it. `open` lets Berilo take a real `+` or `−` with no Ctrl, Alt or Logo while the page or glance has the keys, to change `image_zoom_size`; a navigation, a tab switch or `closed` ends it | `viewer-size` to that frame: 0, 1 or 2 |
+| `viewer` | `ask`, `open` or `closed` | The house image viewer. Taken only with `image_zoom` on and from the view in front (`closed` also from behind); `open` only from the main frame or one whose site equals the top's. The package repeats `open` every 500 ms and Berilo forgets a viewer after 2 s without it. `open` lets Berilo take a real `+` or `−` with no Ctrl, Alt or Logo while the page or glance has the keys, or Ctrl and the wheel over it, to change `image_zoom_percent`; a navigation, a tab switch or `closed` ends it. `ask` is also answered with the zoom's switches (6.5) | To that frame: `viewer-size` (percent, 20 to 90) and, on `ask`, `zoom-settings` |
+| `zoom-find` | JSON: token, shown address, its width and height, `link` (an address or empty), `named` ≤ 8 and `page` ≤ 4 addresses | Starts a search for a sharper picture, under 6.5 | `zoom-found` |
+| `zoom-used` | JSON: token, kind of source | Taken once, for the view's last search and from its frame; goes to the site's memory | None |
 | `dirty` | bool | Tab not slept on inactivity (at most 24 h) | None |
 | `scroll` | one number | Restored on wake | None |
 | `theme` | one bool, main frame only | Whether auto dark runs on that page; the person's switch wins | None |
@@ -439,7 +455,7 @@ a second from a frame, that frame is ignored until it navigates.
 
 Berilo to page: `config` (packages and their settings), `fill`, `fill-code` and
 `fill-user` (the user name alone) (7.5, 7.6), `paste` and `clipboard-answer` (6.3), screen frames (6.4),
-`viewer-size`. Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
+`viewer-size`, `zoom-settings` and `zoom-found` (6.5). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
 
 Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; add
@@ -541,6 +557,99 @@ take those keys from the page around it.
 - While any share is active the vault menu shows no secret, the one-time code included (fill and copy still work; 7.5).
 - Tests: plan's six; add `display_media_always_prompts`, `session_lock_ends_capture`,
   `cross_site_frame_cannot_share`.
+
+### 6.5 Sharper pictures in the image zoom
+
+The house viewer asks Berilo for a larger copy of the picture it shows. Two settings, both on:
+`image_zoom_originals` (`"Buscar la imagen original"`) and `image_zoom_linked_page` (`"Mirar la página
+enlazada"`, without effect while the first is off). With `image_zoom` or the first one off, no search is
+acted on: nothing is resolved or fetched. The page hears a change at its next rest over an image.
+
+**Who may ask.** `zoom-find` and `zoom-used` are hints with no authority.
+
+- Strict JSON of at most 64 KiB: exactly the keys above; addresses `http(s)`, without credentials, at most
+  4096 B; sides 1 to 65535. The flood limit of 6.1 applies.
+- Taken only with `image_zoom` on, from a visible view (and, in the window, the one in front), from its top
+  frame or a frame of the top's site.
+- The gesture is the window's own pointer motion over that view within 2 s, not anything the page says. One
+  search per motion, and 250 ms between two of a view. A message the bridge refuses uses up no motion. One
+  it passes does, also when Berilo then drops it (the switch just turned off, the view no longer in front)
+  or answers it empty.
+- An answer goes only while the view is in front and that search is still its last one, to the frame that
+  asked. A newer search, the viewer's `closed` from that frame, or the view closing or crashing, cancels
+  the older one's fetches.
+- A source that is not `https:` is answered empty: no resolver, no fetch.
+
+**The linked page** is read by the page script, not by Berilo: only a same-origin link that names no
+image, a GET in `same-origin` mode (no redirect to another origin) without cookies or HTTP credentials
+(the author's decision, 2027-01-01), once per link, 5 s, 2 MiB, read as text and never parsed as HTML. It is a
+visit the site sees without a click, but not one in the person's session, so a link such as `/logout` does not
+act on it; a page behind a sign-in names no picture. A site that acts on a bare GET of a link still does.
+
+**Resolver.** Image Max URL (Apache-2.0, vendored, never edited; its SHA-256 is in the design, no test
+checks it) and Berilo's own generic rewrites make addresses from the shown one. The third-party code runs
+only in the resolver view, never in a page or the browser process. The view has no network, by two layers:
+
+1. A resource handler on its context and browser cancels every request; it navigates only to
+   `about:blank`, opens no window and no external program; dialogs, permissions, downloads and file
+   choosers are denied.
+2. Its proxy is `http://255.255.255.255:9`, loopback included, which the kernel refuses before any packet.
+   It is needed: WebSockets do not pass the resource handler (measured).
+
+WebRTC is taken out of every window of the view before a script runs. Limited as in 4.2 its sockets do stop
+at the proxy, but the name of a TURN server or of a candidate was first looked up by the machine's resolver
+(measured 2027-01-01), and a name carries data out. Nothing of the context is on disk, and the view gets no
+page script, package or bridge. It opens only once the sandbox is proven (4.1). At most 32 questions wait;
+one unanswered for 5 s closes the view. A search waits 1 s for it.
+
+**Fetch.** Berilo itself fetches the shown picture and at most 4 candidates that need a comparison (the
+link and `srcset` entries need none): a GET in the global context, so no cookies, credentials or cache,
+through the person's proxy and DNS choice. `https:` only, at most 5 redirects, and every hop is refused
+when it carries credentials or its host is `localhost`, a single label, `.local`, `.lan`, `.internal`,
+`.home.arpa`, `.test`, or a literal loopback, private, link-local, carrier-grade NAT, `0/8`, multicast or
+`240/4` address, also inside an IPv6 one. The same rule filters every candidate answered. 8 MiB and 5 s a
+picture; at most 10 samples at once in all windows.
+
+**Picture view.** Berilo reads the header of each picture. PNG, JPEG, GIF and WebP of at most 16 Mpx
+(16 × 1024 × 1024) go, one at a time, to the picture view, confined as the resolver is, which runs only
+Berilo's own script; AVIF, HEIC and larger ones are never decoded. It answers size and greys; Berilo takes
+them only when the size is the header's (or it turned), and computes the difference itself. A decode over
+3 s closes the view, as do 20 s with nothing to do. Measured peak of its renderer on the largest picture
+taken: 333 MB for one decode; the author accepted the cap and that peak on 2027-01-01. The whole search is
+answered within 6 s, or 3 s when a link or `srcset` entry is among the candidates. The winning picture is
+then loaded by the page itself, as any image of it, under the page's rules.
+
+**Memory per site.** `perfiles/<p>/ampliador.toml` (0600): domain of the frame's address as Berilo holds
+it, the kind of source that gave its picture and when, at most 512 sites. The kind is the page's word and
+only changes the order of candidates. A browsing trace: not written with history off, cleared and pruned
+with the history; `"clear at exit"` removes cookies and cache only, so it stays. A glance writes nothing.
+
+**Residual risks.**
+
+- A public name that resolves to a private address is fetched: no DNS check. It is a GET without cookies,
+  over `https:` with a valid certificate, and the page learns only whether the address was answered.
+- A hostile page can learn whether two public pictures, fetched without cookies, look alike.
+- The servers of the shown picture and of the guesses see requests from this machine that the page alone
+  would not have made.
+- Berilo's fetch is not passed through the blocker or the phishing and malware lists.
+- A picture that takes the decoder over can lie about later ones until the view closes; steady searches
+  keep it open. Worst case a wrong picture in the zoom: it has no network and no vault icons.
+- That removal is the renderer's. A decoder exploit that runs native code in the picture view could still ask
+  the browser process to look a name up, and so send out a few bytes at a time of the pictures it sees.
+- The resolver view stays open for the engine's life. It has no network, but rules gone hostile could put
+  what they saw, of either profile, into an address they answer, and Berilo fetches it.
+- A candidate that could not be looked at passes on the shape and the file name alone; the page checks
+  its size as it loads.
+- The page's events between the viewer and Berilo's script can be forged: a page can ask for a search
+  (under the gesture rules above), or tell its own viewer the switches are on and have it read a linked
+  page. It gains nothing it could not do itself; neither switch limits what a site can do.
+
+Tests: `a_search_without_pointer_input_is_dropped`, `a_search_of_a_foreign_frame_is_dropped`,
+`a_search_from_behind_is_dropped`, `an_oversized_search_is_dropped`, `one_search_a_resting_pointer`,
+`a_picture_is_fetched_from_public_hosts_only`, `with_originals_off_a_search_asks_and_fetches_nothing`,
+`nothing_is_noted_with_history_off`, `it_is_cleared_with_the_history`; in the CEF harness
+`resolver_runs_rules_with_no_network`, `samples_are_decoded_with_no_network`,
+`a_logo_never_replaces_the_thumbnail`.
 
 ## 7. Vault
 

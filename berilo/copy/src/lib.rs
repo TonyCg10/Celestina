@@ -937,6 +937,8 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "key_finder" "Buscador" "" [];
     "packages" "Usar paquetes en este perfil" "" [];
     "image_zoom" "Ampliador de imágenes" "De casa · todos los sitios" [];
+    "image_zoom_originals" "Buscar la imagen original" "" [];
+    "image_zoom_linked_page" "Mirar la página enlazada" "El sitio ve la visita aunque no hagas clic." [];
     "package_blocked" "Sitios donde no entran" "" ["Editar…"];
     "import_browsers" "Importar otra vez" "Zen y Floorp" ["Importar"];
 };

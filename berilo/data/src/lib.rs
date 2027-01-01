@@ -3,6 +3,7 @@
 pub mod copy;
 pub mod history;
 pub mod sites;
+pub mod zoom_memory;
 
 use std::path::PathBuf;
 

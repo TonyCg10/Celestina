@@ -202,6 +202,11 @@ settings! {
     image_zoom: bool = true,
     /// The image viewer's size, in percent of the page.
     image_zoom_percent: u32 = IMAGE_ZOOM_DEFAULT,
+    /// The image viewer looks for a sharper original.
+    image_zoom_originals: bool = true,
+    /// For that, it may read the page an image links to, which its site sees
+    /// as a visit. Without effect while `image_zoom_originals` is off.
+    image_zoom_linked_page: bool = true,
     /// Hosts no package runs on, beside the vault's own.
     package_blocked: Vec<String> = Vec::new(),
 }

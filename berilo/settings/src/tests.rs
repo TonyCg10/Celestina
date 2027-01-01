@@ -565,3 +565,19 @@ fn the_viewer_size_is_kept_and_the_old_words_are_read() {
     assert_eq!(bad.settings.image_zoom_percent, 50);
     assert_eq!(bad.bad, ["image_zoom_percent"]);
 }
+
+#[test]
+fn the_zooms_searches_are_on_until_switched_off_and_stay_so() {
+    let factory = Settings::default();
+    assert!(factory.image_zoom_originals && factory.image_zoom_linked_page);
+    let settings = Settings {
+        image_zoom_originals: false,
+        image_zoom_linked_page: false,
+        ..factory
+    };
+    let text = to_text(&settings).unwrap_or_default();
+    let loaded = parse(&text);
+    assert!(loaded.bad.is_empty(), "{text}");
+    assert!(!loaded.settings.image_zoom_originals, "{text}");
+    assert!(!loaded.settings.image_zoom_linked_page, "{text}");
+}

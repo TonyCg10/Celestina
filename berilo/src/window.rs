@@ -109,6 +109,8 @@ mod windows;
 pub enum Message {
     /// A tab under the pointer waited the label delay.
     PreviewDue,
+    /// Time passed while a zoom search waits.
+    ZoomDue,
     /// The code on show in the vault menu lost a second.
     VaultSecond,
     /// CEF asked for work after this many ms (from any CEF thread).
@@ -196,6 +198,7 @@ pub struct Library {
     pub safety: Loaded,
     /// The favicons by host.
     pub icons: IconCache,
+    pub zoom_memory: berilo_data::zoom_memory::Memory,
 }
 
 /// The files a profile keeps its history and bookmarks in, `None` for an id
@@ -222,6 +225,7 @@ fn read_library(
         history: History::load_keeping(&dir.join("historial.tsv"), now, days).unwrap_or_default(),
         bookmarks: Bookmarks::load(&dir.join("marcadores.json")).unwrap_or_default(),
         safety: Loaded::read(&dir),
+        zoom_memory: berilo_data::zoom_memory::Memory::load(&dir, now, days),
         icons: IconCache::load(&dir.join(icons::ICONS_FILE)),
     }
 }
@@ -375,6 +379,14 @@ pub struct Browser<E: Host> {
     taken: focus_list::Taken,
     /// The frame whose image viewer is up, and the size keys held on it.
     viewer: Option<viewer::Viewer>,
+    /// The zoom searches the resolver still owes an answer.
+    zoom_asked: Vec<viewer::Asked>,
+    /// The zoom searches whose guesses are being looked at.
+    zoom_compared: Vec<viewer::Compared>,
+    /// A thread is on its way to say [`Message::ZoomDue`].
+    zoom_ticking: bool,
+    /// Per loaded profile, the kind of source that won on each site.
+    zoom_memory: HashMap<berilo_core::ProfileId, berilo_data::zoom_memory::Memory>,
     /// A page waiting for a file, and how many have asked.
     file_ask: Option<page_files::FileAsk>,
     file_asks: u32,
@@ -475,6 +487,10 @@ impl<E: Host> Browser<E> {
             menu_field: None,
             taken: focus_list::Taken::default(),
             viewer: None,
+            zoom_asked: Vec::new(),
+            zoom_compared: Vec::new(),
+            zoom_ticking: false,
+            zoom_memory: HashMap::new(),
             file_ask: None,
             file_asks: 0,
             popup_views: HashMap::new(),
@@ -1156,6 +1172,8 @@ impl<E: Host> Browser<E> {
                     eprintln!("berilo: a frame of a listed host was cancelled");
                 }
                 EngineEvent::ContextMenu { view, menu } => self.open_page_menu(view, menu, cx),
+                EngineEvent::Resolved { id, urls } => self.zoom_resolved(id, urls),
+                EngineEvent::Sampled { id, look } => self.zoom_sampled(id, &look),
                 EngineEvent::ImagePng { png, .. } => {
                     self.pending_copy = Some((String::new(), String::new(), png));
                 }
@@ -1337,6 +1355,12 @@ impl<E: Host> Browser<E> {
                 }
                 Task::FieldGone { view, frame } => self.focus_field_gone(view, &frame),
                 Task::Viewer { view, frame, state } => self.viewer_heard(view, frame, state),
+                Task::ZoomFind {
+                    view,
+                    frame,
+                    search,
+                } => self.zoom_find(view, &frame, &search),
+                Task::ZoomUsed { view, frame, kind } => self.zoom_used(view, &frame, kind),
                 Task::Signup {
                     view,
                     frame,
@@ -2690,7 +2714,11 @@ impl<E: Host + 'static> Browser<E> {
                     bookmarks,
                     safety,
                     icons,
+                    zoom_memory,
                 } = *library;
+                // One already here is newer than the file.
+                let memory = self.zoom_memory.entry(profile.clone());
+                memory.or_insert(zoom_memory);
                 let back = self.live_window();
                 if self.enter_profile(&profile) {
                     for pane in self.parked.iter_mut().filter(|p| p.profile == profile) {
@@ -2739,6 +2767,7 @@ impl<E: Host + 'static> Browser<E> {
                 cx.redraw();
             }
             Message::PreviewDue => self.redraw_previews(cx),
+            Message::ZoomDue => self.zoom_due(Instant::now()),
             Message::VaultSecond => {
                 self.vault_counting = false;
                 let outs = self.vault.tick(Instant::now());
@@ -3120,6 +3149,9 @@ impl<E: Host + 'static> Browser<E> {
                 } else {
                     self.guard.input(view, Instant::now());
                 }
+            }
+            if matches!(event, InputEvent::PointerMove { .. }) {
+                self.guard.pointer(view, Instant::now());
             }
             self.engine.send(view, event);
         }

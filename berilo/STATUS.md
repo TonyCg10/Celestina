@@ -1,6 +1,6 @@
 # Berilo status
 
-- **Updated:** 2026-12-29
+- **Updated:** 2027-01-01
 - **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
   evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
 - **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
@@ -46,6 +46,9 @@
 - BER-24: the vault menu scrolls and has the compositor's glass on a surface of its own; user name
   generator; a chosen account fills at once; a card offers to save a new account. Needs the niri fork's
   plates in popups. Not seen on screen, not run against a real site or vault.
+- BER-29: the image viewer opens at no more than a picture's own size and then looks for a sharper
+  original (page names, linked page, Image Max URL in a view with no network), with two switches and a
+  memory per site (threat model 6.5). Not seen on screen, not run against a real site.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

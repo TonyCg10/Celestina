@@ -14,6 +14,15 @@ pub const MAX_PKG_VALUE: usize = 64 * 1024;
 pub const MAX_NOTIFY_TITLE: usize = 1024;
 pub const MAX_NOTIFY_BODY: usize = 4096;
 pub const MAX_NOTIFY_TAG: usize = 64;
+/// A zoom message's JSON, which the page script also cuts at.
+pub const MAX_ZOOM_TEXT: usize = 64 * 1024;
+pub const MAX_ZOOM_URL: usize = 4096;
+/// Pictures an image names for itself in its `srcset`.
+pub const MAX_ZOOM_NAMED: usize = 8;
+/// Pictures the linked page names.
+pub const MAX_ZOOM_PAGE: usize = 4;
+/// Longest side, in pixels, of a picture a page may claim to show.
+pub const MAX_ZOOM_SIDE: u32 = 65_535;
 /// A frame sending more than this per second is ignored until it navigates.
 pub const MAX_PER_SECOND: u32 = 100;
 /// Bytes a frame may send per second: one `copy` at its largest (text, HTML
@@ -86,6 +95,27 @@ pub enum ViewerState {
     Ask,
     Open,
     Closed,
+}
+
+/// How a sharper picture was found; the page knows it by [`ZoomKind::name`].
+pub use berilo_zoom::Kind as ZoomKind;
+
+/// What the image zoom shows and the sharper pictures the page names for it.
+/// Every address is `http` or `https`, without credentials, normalised and
+/// within [`MAX_ZOOM_URL`]; all of it is still the page's word.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomFind {
+    /// The page's own number for this search; the answer carries it back.
+    pub token: u32,
+    pub shown: String,
+    /// The shown picture's own pixels, 1 to [`MAX_ZOOM_SIDE`].
+    pub width: u32,
+    pub height: u32,
+    /// The image's link, when it names an image file.
+    pub link: Option<String>,
+    /// The entries of its `srcset`.
+    pub named: Vec<String>,
+    pub page: Vec<String>,
 }
 
 /// Where a field is, in fractions of the top viewport. The renderer says it,
@@ -199,6 +229,13 @@ pub enum BridgeMessage {
     FieldGone,
     /// The house image viewer; `Ask` wants its size.
     Viewer(ViewerState),
+    /// The zoom looks for a sharper picture: answered with `zoom-found`.
+    ZoomFind(Box<ZoomFind>),
+    /// The zoom now shows a picture of `kind` in the search `token`.
+    ZoomUsed {
+        token: u32,
+        kind: ZoomKind,
+    },
 }
 
 /// The frame a message came from, as CEF attributes it.
@@ -226,6 +263,53 @@ fn number(arg: Option<Arg>) -> Option<f64> {
         Some(Arg::Num(n)) if n.is_finite() => Some(n),
         _ => None,
     }
+}
+
+/// A JSON object with exactly `keys` keys, from a page's text.
+fn object(arg: Option<Arg>, keys: usize) -> Option<serde_json::Map<String, serde_json::Value>> {
+    let text = text(arg, MAX_ZOOM_TEXT)?;
+    match serde_json::from_str(&text).ok()? {
+        serde_json::Value::Object(map) if map.len() == keys => Some(map),
+        _ => None,
+    }
+}
+
+fn whole(value: Option<&serde_json::Value>) -> Option<u32> {
+    value?.as_u64()?.try_into().ok()
+}
+
+fn web_address(value: &serde_json::Value) -> Option<String> {
+    let text = value.as_str().filter(|s| s.len() <= MAX_ZOOM_URL)?;
+    let url = url::Url::parse(text).ok()?;
+    let web = matches!(url.scheme(), "http" | "https")
+        && url.username().is_empty()
+        && url.password().is_none();
+    let url = String::from(url);
+    (web && url.len() <= MAX_ZOOM_URL).then_some(url)
+}
+
+fn web_addresses(value: Option<&serde_json::Value>, max: usize) -> Option<Vec<String>> {
+    let list = value?.as_array().filter(|list| list.len() <= max)?;
+    list.iter().map(web_address).collect()
+}
+
+fn zoom_find(arg: Option<Arg>) -> Option<ZoomFind> {
+    let map = object(arg, 7)?;
+    // Empty: the image has no such link.
+    let link = match map.get("link")? {
+        none if none.as_str() == Some("") => None,
+        link => Some(web_address(link)?),
+    };
+    let side = |key| whole(map.get(key)).filter(|n| (1..=MAX_ZOOM_SIDE).contains(n));
+    Some(ZoomFind {
+        token: whole(map.get("token"))?,
+        shown: web_address(map.get("shown")?)?,
+        width: side("width")?,
+        height: side("height")?,
+        link,
+        named: web_addresses(map.get("named"), MAX_ZOOM_NAMED)?,
+        page: web_addresses(map.get("page"), MAX_ZOOM_PAGE)?,
+    })
 }
 
 /// The message `kind` with `args`, if it is one of the closed set with the
@@ -370,6 +454,19 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
                 "closed" => ViewerState::Closed,
                 _ => return None,
             })
+        }
+        "zoom-find" => {
+            exact(1)?;
+            BridgeMessage::ZoomFind(Box::new(zoom_find(it.next())?))
+        }
+        "zoom-used" => {
+            exact(1)?;
+            let map = object(it.next(), 2)?;
+            let name = map.get("kind")?.as_str()?;
+            BridgeMessage::ZoomUsed {
+                token: whole(map.get("token"))?,
+                kind: ZoomKind::ALL.into_iter().find(|k| k.name() == name)?,
+            }
         }
         _ => return None,
     };
@@ -538,6 +635,145 @@ mod tests {
         assert_eq!(parse("viewer", vec![s("large")]), None);
         assert_eq!(parse("viewer", vec![]), None);
         assert_eq!(parse("viewer", vec![s("ask"), Arg::Num(2.0)]), None);
+    }
+
+    fn search() -> serde_json::Value {
+        serde_json::json!({
+            "token": u32::MAX, "shown": "https://a.example/f-800x450.jpg",
+            "width": 800, "height": 450,
+            "link": "https://a.example/big.jpg",
+            "named": ["http://a.example/f.jpg"], "page": [],
+        })
+    }
+
+    fn finds(detail: &serde_json::Value) -> Option<BridgeMessage> {
+        parse("zoom-find", vec![s(&detail.to_string())])
+    }
+
+    #[test]
+    fn a_zoom_search_is_read_whole() {
+        let expected = ZoomFind {
+            token: u32::MAX,
+            shown: "https://a.example/f-800x450.jpg".into(),
+            width: 800,
+            height: 450,
+            link: Some("https://a.example/big.jpg".into()),
+            named: vec!["http://a.example/f.jpg".into()],
+            page: Vec::new(),
+        };
+        assert_eq!(
+            finds(&search()),
+            Some(BridgeMessage::ZoomFind(Box::new(expected.clone())))
+        );
+        let mut unlinked = search();
+        unlinked["link"] = "".into();
+        let expected = ZoomFind {
+            link: None,
+            ..expected
+        };
+        assert_eq!(
+            finds(&unlinked),
+            Some(BridgeMessage::ZoomFind(Box::new(expected)))
+        );
+    }
+
+    #[test]
+    fn an_oversized_search_is_dropped() {
+        let address = |len: usize| {
+            let base = "https://a.example/";
+            format!("{base}{}", "a".repeat(len - base.len()))
+        };
+        let with = |key: &str, value: serde_json::Value| {
+            let mut detail = search();
+            detail[key] = value;
+            finds(&detail)
+        };
+        let fits = address(MAX_ZOOM_URL);
+        let over = address(MAX_ZOOM_URL + 1);
+        // It fits as sent, and no more once written out.
+        let grows = format!("{}\u{e1}", address(MAX_ZOOM_URL - 2));
+        assert!(with("shown", fits.clone().into()).is_some());
+        for long in [over, grows] {
+            assert_eq!(with("shown", long.clone().into()), None);
+            assert_eq!(with("link", long.clone().into()), None);
+            assert_eq!(with("named", vec![long.clone()].into()), None);
+            assert_eq!(with("page", vec![long].into()), None);
+        }
+        for (key, max) in [("named", MAX_ZOOM_NAMED), ("page", MAX_ZOOM_PAGE)] {
+            assert!(with(key, vec![fits.clone(); max].into()).is_some());
+            assert_eq!(with(key, vec!["https://a.example/"; max + 1].into()), None);
+        }
+        for side in ["width", "height"] {
+            assert!(with(side, MAX_ZOOM_SIDE.into()).is_some());
+            assert_eq!(with(side, (MAX_ZOOM_SIDE + 1).into()), None);
+        }
+        assert_eq!(with("token", (u64::from(u32::MAX) + 1).into()), None);
+        let padded = format!("{}{}", search(), " ".repeat(MAX_ZOOM_TEXT));
+        assert_eq!(parse("zoom-find", vec![s(&padded)]), None);
+        let deep = "[".repeat(MAX_ZOOM_TEXT);
+        assert_eq!(parse("zoom-find", vec![s(&deep)]), None);
+    }
+
+    #[test]
+    fn a_search_out_of_shape_is_dropped() {
+        for shown in [
+            "data:image/png;base64,AAAA",
+            "blob:https://a.example/1",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://ana:clave@a.example/f.jpg",
+            "https://ana@a.example/f.jpg",
+            "/f.jpg",
+            "https://",
+            "",
+        ] {
+            for key in ["shown", "named", "page"] {
+                let mut detail = search();
+                detail[key] = match key {
+                    "shown" => shown.into(),
+                    _ => vec![shown].into(),
+                };
+                assert_eq!(finds(&detail), None, "{key} {shown}");
+            }
+        }
+        for (key, value) in [
+            ("token", serde_json::json!("1")),
+            ("token", serde_json::json!(-1)),
+            ("width", serde_json::json!(0)),
+            ("height", serde_json::json!(1.5)),
+            ("link", serde_json::json!("file:///etc/passwd")),
+            ("link", serde_json::json!("https://ana@a.example/f.jpg")),
+            ("link", serde_json::json!(null)),
+            ("named", serde_json::json!("https://a.example/")),
+            ("page", serde_json::json!([1])),
+            ("more", serde_json::json!(true)),
+        ] {
+            let mut detail = search();
+            detail[key] = value;
+            assert_eq!(finds(&detail), None, "{key}");
+        }
+        for text in ["", "null", "[]", "{}", "{"] {
+            assert_eq!(parse("zoom-find", vec![s(text)]), None, "{text}");
+            assert_eq!(parse("zoom-used", vec![s(text)]), None, "{text}");
+        }
+        assert_eq!(parse("zoom-find", vec![]), None);
+        assert_eq!(parse("zoom-find", vec![Arg::Num(1.0)]), None);
+    }
+
+    #[test]
+    fn a_used_picture_has_a_known_kind() {
+        let used = |kind: &str| {
+            let detail = serde_json::json!({ "token": 3, "kind": kind });
+            parse("zoom-used", vec![s(&detail.to_string())])
+        };
+        for kind in ZoomKind::ALL {
+            assert_eq!(
+                used(kind.name()),
+                Some(BridgeMessage::ZoomUsed { token: 3, kind })
+            );
+        }
+        assert_eq!(used("Link"), None);
+        assert_eq!(used("best"), None);
     }
 
     #[test]

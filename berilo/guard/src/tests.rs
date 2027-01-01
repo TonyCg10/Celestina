@@ -7,7 +7,7 @@ use berilo_core::{
     permissions::{Decision, Kind},
 };
 use berilo_engine::{
-    bridge::{FieldKind, FieldRect},
+    bridge::{FieldKind, FieldRect, ZoomFind, ZoomKind},
     DialogKind, PermissionKind,
 };
 use berilo_settings::{Guarded, Permission};
@@ -1353,4 +1353,133 @@ fn a_signup_on_a_certificate_exception_is_dropped() {
         };
         assert_eq!(says(&mut guard, &main, signup, now).len(), taken, "{error}");
     }
+}
+
+const ZOOM_PAGE: &str = "https://a.example/";
+
+fn zoom_find(token: u32) -> BridgeMessage {
+    BridgeMessage::ZoomFind(Box::new(ZoomFind {
+        token,
+        shown: "https://a.example/f-800x450.jpg".into(),
+        width: 800,
+        height: 450,
+        link: None,
+        named: Vec::new(),
+        page: Vec::new(),
+    }))
+}
+
+fn searches(tasks: &[Task], token: u32) -> bool {
+    matches!(tasks, [Task::ZoomFind { view: A, search, .. }] if search.token == token)
+}
+
+#[test]
+fn a_search_without_pointer_input_is_dropped() {
+    let (mut guard, now) = steered(ZOOM_PAGE, |_| {});
+    let main = a_frame("m", ZOOM_PAGE, true);
+    // A press and a key are not motion, nor is motion over another view.
+    guard.pointer(B, now);
+    for n in 0..50 {
+        assert_eq!(says(&mut guard, &main, zoom_find(n), now), []);
+    }
+    guard.pointer(A, now);
+    let late = now + Duration::from_millis(2001);
+    assert_eq!(says(&mut guard, &main, zoom_find(1), late), []);
+    // Motion over the document before this one.
+    commits(&mut guard, ZOOM_PAGE, now);
+    assert_eq!(says(&mut guard, &main, zoom_find(1), now), []);
+
+    guard.pointer(A, now);
+    let soon = now + Duration::from_secs(2);
+    assert!(searches(&says(&mut guard, &main, zoom_find(1), soon), 1));
+}
+
+#[test]
+fn a_search_of_a_foreign_frame_is_dropped() {
+    let (mut guard, now) = steered(ZOOM_PAGE, |_| {});
+    guard.pointer(A, now);
+    for url in [
+        "https://ads.example/",
+        "http://a.example/",
+        "about:blank",
+        "",
+    ] {
+        let ad = a_frame("ad", url, false);
+        assert_eq!(says(&mut guard, &ad, zoom_find(1), now), [], "{url}");
+    }
+    // They used up nothing.
+    let inner = a_frame("i", "https://fotos.a.example/", false);
+    assert!(searches(&says(&mut guard, &inner, zoom_find(1), now), 1));
+}
+
+#[test]
+fn a_search_from_behind_is_dropped() {
+    let (mut guard, now) = steered(ZOOM_PAGE, |_| {});
+    let main = a_frame("m", ZOOM_PAGE, true);
+    guard.pointer(A, now);
+    guard.set_visible(&[B]);
+    assert_eq!(says(&mut guard, &main, zoom_find(1), now), []);
+    guard.set_visible(&[A]);
+    assert!(searches(&says(&mut guard, &main, zoom_find(1), now), 1));
+}
+
+#[test]
+fn one_search_a_resting_pointer() {
+    let (mut guard, now) = steered(ZOOM_PAGE, |_| {});
+    let main = a_frame("m", ZOOM_PAGE, true);
+    guard.pointer(A, now);
+    assert!(searches(&says(&mut guard, &main, zoom_find(1), now), 1));
+    for n in 2..1000 {
+        let at = now + Duration::from_millis(u64::from(n));
+        assert_eq!(says(&mut guard, &main, zoom_find(n), at), []);
+    }
+    // A pointer that never stops is no flood either.
+    let taken = (0..1000u32)
+        .filter(|ms| {
+            let at = now + Duration::from_secs(5) + Duration::from_millis(u64::from(*ms));
+            guard.pointer(A, at);
+            !says(&mut guard, &main, zoom_find(*ms), at).is_empty()
+        })
+        .count();
+    assert_eq!(taken, 4);
+}
+
+#[test]
+fn a_used_picture_is_of_the_last_search_and_told_once() {
+    let (mut guard, now) = steered(ZOOM_PAGE, |_| {});
+    let main = a_frame("m", ZOOM_PAGE, true);
+    let inner = a_frame("i", ZOOM_PAGE, false);
+    let kind = ZoomKind::Rewrite;
+    let used = |token| BridgeMessage::ZoomUsed { token, kind };
+    assert_eq!(says(&mut guard, &main, used(0), now), []);
+    guard.pointer(A, now);
+    says(&mut guard, &main, zoom_find(7), now);
+    assert!(guard.zoom_searching(A, "m", 7));
+    assert_eq!(says(&mut guard, &main, used(6), now), []);
+    assert_eq!(says(&mut guard, &inner, used(7), now), []);
+    let frame = main.clone();
+    assert_eq!(
+        says(&mut guard, &main, used(7), now),
+        [Task::ZoomUsed {
+            view: A,
+            frame,
+            kind
+        }]
+    );
+    assert_eq!(says(&mut guard, &main, used(7), now), []);
+
+    let later = now + Duration::from_secs(1);
+    guard.pointer(A, later);
+    says(&mut guard, &main, zoom_find(8), later);
+    commits(&mut guard, ZOOM_PAGE, later);
+    assert!(!guard.zoom_searching(A, "m", 8), "another document");
+    assert_eq!(says(&mut guard, &main, used(8), later), []);
+}
+
+#[test]
+fn a_zoom_that_is_off_searches_nothing() {
+    let (mut guard, now) = steered(ZOOM_PAGE, |s| s.image_zoom = false);
+    guard.pointer(A, now);
+    let main = a_frame("m", ZOOM_PAGE, true);
+    assert_eq!(says(&mut guard, &main, zoom_find(1), now), []);
 }

@@ -58,6 +58,8 @@ pub struct Shared {
     pub downloads: super::downloads::Downloads,
     /// Hosts a person passed the phishing warning for, per browser.
     pub fetches: super::fetch::Fetches,
+    pub resolver: super::resolver::Resolver,
+    pub samples: super::samples::Samples,
     pub flood: crate::bridge::Flood,
     /// The browser the person holds the left button on: only its page may
     /// start a drag.

@@ -1150,3 +1150,48 @@ None yet.
 - **Pass condition:** the image grows and shrinks in small steps, the page neither zooms nor scrolls, and the next image opens at the last size.
 - **Result:** not run
 - **Evidence:** [BER-28](../docs/evidence/2026-12-31-ber-28.md)
+
+## VAL-BER-29-1 — The zoom finds the largest of the page's own sizes
+- **Status:** pending
+- **Related implementation:** BER-29
+- **Requires:** BER-29 landed and Berilo restarted
+- **Procedure:** on a page whose images carry `srcset`, rest the pointer on one shown small.
+- **Pass condition:** the picture opens at once and then turns sharper, up to the chosen size.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-29.md)
+
+## VAL-BER-29-2 — A thumbnail shows the photo of the page it links to
+- **Status:** pending
+- **Related implementation:** BER-29
+- **Requires:** BER-29 landed and Berilo restarted
+- **Procedure:** rest the pointer on a thumbnail that links to a photo's page of the same site, not to an image file.
+- **Pass condition:** the picture turns into the large photo of that page, never into a logo or another picture.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-29.md)
+
+## VAL-BER-29-3 — The zoom finds originals on X or Reddit
+- **Status:** pending
+- **Related implementation:** BER-29
+- **Requires:** BER-29 landed and Berilo restarted
+- **Procedure:** rest the pointer on a photo in a timeline of X or a post list of Reddit.
+- **Pass condition:** the picture turns sharper than the one in the list, and it is the same photo.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-29.md)
+
+## VAL-BER-29-4 — A small image stays at its real size
+- **Status:** pending
+- **Related implementation:** BER-29
+- **Requires:** BER-29 landed and Berilo restarted
+- **Procedure:** rest the pointer on a small icon or image that has no larger copy.
+- **Pass condition:** the picture is not stretched and its badge names the real size in place of a percentage.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-29.md)
+
+## VAL-BER-29-5 — The two switches stop the search and the linked page
+- **Status:** pending
+- **Related implementation:** BER-29
+- **Requires:** BER-29 landed and Berilo restarted
+- **Procedure:** in the settings, beside the image viewer, turn off the switch for the linked page and repeat VAL-BER-29-2; then turn off the switch that looks for the original and repeat VAL-BER-29-1.
+- **Pass condition:** after each change, without reloading the page, the next rest shows no sharper picture.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-29.md)

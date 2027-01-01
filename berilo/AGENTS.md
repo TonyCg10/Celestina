@@ -40,6 +40,7 @@ that weakens one of its rules needs the author's decision first:
 - `berilo/page/src/{notify,suggest}.rs`, `berilo/page/src/clipboard/**`
 - `berilo/{guard,vault-io,prompts,bridge,blocker,share,downloads,packages,dark}/**` (own packages)
 - `berilo/pinentry/**`
+- `berilo/zoom/**` (which hosts the image zoom may fetch, the header parser, vendored third-party rules)
 - `berilo/rbw/**` (the suite's `rbw` build and its patches)
 - `celestina-rs/crates/berilo-core/src/{url_display,confusables,site,secret,instance,permissions}.rs`,
   `celestina-rs/crates/berilo-core/src/{package,import}/**`

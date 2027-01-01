@@ -2,19 +2,54 @@
 
 use std::time::{Duration, Instant};
 
+use berilo_data::zoom_memory::{self, Memory};
 use berilo_engine::{
-    bridge::{BridgeMessage, FrameRef, ViewerState},
-    EngineEvent, InputEvent, ViewId,
+    bridge::{BridgeMessage, FrameRef, ViewerState, ZoomFind, ZoomKind},
+    EngineEvent, InputEvent, Look, Sample, Unseen, ViewId,
 };
-use celestina_app::{App, AreaInput, Modifiers, TickCx};
+use celestina_app::{App, AreaInput, Modifiers, PointerPhase, TickCx};
 use celestina_ui::Interaction;
 
-use super::{bench::*, page_key, viewer::LEASE};
+use super::{
+    bench::*,
+    page_key,
+    viewer::{COMPARE_WAIT, COMPARE_WAIT_NAMED, LEASE, RESOLVE_WAIT},
+    Message,
+};
 use crate::{guard::Loaded, prefs::Settings};
+use berilo_settings::History;
 
 const PLUS: u32 = 0x2b;
 const MINUS: u32 = 0x2d;
 const KP_ADD: u32 = 0xffab;
+
+const SHOWN: &str = "https://banco.example/f-800x450.jpg";
+const GUESS: &str = r#"{"kind":"rewrite","url":"https://banco.example/f.jpg"}"#;
+const RULED: &str = r#"{"kind":"rules","url":"https://cdn.example/o.jpg"}"#;
+
+fn search_of(token: u32) -> ZoomFind {
+    ZoomFind {
+        token,
+        shown: SHOWN.into(),
+        width: 800,
+        height: 450,
+        link: None,
+        named: Vec::new(),
+        page: Vec::new(),
+    }
+}
+
+/// A picture of one grey, 16:9 as the one on show.
+fn seen(width: u32, grey: u8) -> Look {
+    let grey = Box::new([grey; berilo_zoom::GREY_LEN]);
+    let size = (width, width * 9 / 16);
+    Ok(Sample { size, grey })
+}
+
+/// The answer to search `token`.
+fn found(token: u32, urls: &[&str]) -> String {
+    format!(r#"{{"token":{token},"urls":[{}]}}"#, urls.join(","))
+}
 
 struct Desk {
     b: Bench,
@@ -61,12 +96,15 @@ impl Desk {
     }
 
     fn viewer_in(&mut self, url: &str, main: bool, state: ViewerState) {
+        self.says(url, main, BridgeMessage::Viewer(state));
+    }
+
+    fn says(&mut self, url: &str, main: bool, message: BridgeMessage) {
         let frame = FrameRef {
             id: "f".into(),
             url: url.into(),
             main,
         };
-        let message = BridgeMessage::Viewer(state);
         let view = self.view();
         self.events(vec![EngineEvent::Bridge {
             view,
@@ -113,8 +151,86 @@ impl Desk {
 
     /// The sizes told to the page.
     fn told(&self) -> Vec<&str> {
+        self.sent("viewer-size")
+    }
+
+    fn search(&mut self, token: u32) {
+        let search = search_of(token);
+        self.says(URL, true, BridgeMessage::ZoomFind(Box::new(search)));
+    }
+
+    /// A second search, once the guard takes one again.
+    fn search_again(&mut self, token: u32) {
+        self.moves();
+        let later = Instant::now() + Duration::from_millis(300);
+        let message = BridgeMessage::ZoomFind(Box::new(search_of(token)));
+        let frame = FrameRef {
+            id: "f".into(),
+            url: URL.into(),
+            main: true,
+        };
+        let view = self.view();
+        let event = EngineEvent::Bridge {
+            view,
+            frame,
+            message,
+        };
+        let mut cx = self.b.main.cx();
+        self.b.browser.pump_window(vec![event], later, &mut cx);
+    }
+
+    fn resolved(&mut self, id: u32, urls: &[&str]) {
+        let urls = urls.iter().map(|u| (*u).to_owned()).collect();
+        self.events(vec![EngineEvent::Resolved { id, urls }]);
+    }
+
+    fn sampled(&mut self, id: u32, look: Look) {
+        self.events(vec![EngineEvent::Sampled { id, look }]);
+    }
+
+    /// A search answered by the resolver with [`RULED`]'s address, whose
+    /// three samples the engine was asked for.
+    fn comparing() -> Self {
+        let mut desk = Self::new();
+        desk.b.browser.engine.resolves = true;
+        desk.b.browser.engine.samples = true;
+        desk.moves();
+        desk.search(1);
+        desk.resolved(1, &["https://cdn.example/o.jpg"]);
+        desk
+    }
+
+    /// Every search being looked at has waited `wait`.
+    fn looks_take(&mut self, wait: Duration) {
+        for compared in &mut self.b.browser.zoom_compared {
+            compared.due -= wait;
+        }
+        self.b.say(Message::ZoomDue);
+    }
+
+    /// Every waiting search has waited its time.
+    fn time_passes(&mut self) {
+        for asked in &mut self.b.browser.zoom_asked {
+            asked.due -= RESOLVE_WAIT;
+        }
+        self.b.say(Message::ZoomDue);
+    }
+
+    /// The window's own pointer moves over the page.
+    fn moves(&mut self) {
+        let motion = AreaInput::Pointer {
+            phase: PointerPhase::Motion,
+            x: 5.0,
+            y: 5.0,
+        };
+        let cx = &mut self.b.main.cx();
+        App::area_input(&mut self.b.browser, page_key(), motion, cx);
+    }
+
+    /// The payloads of `kind` sent to the page.
+    fn sent(&self, kind: &str) -> Vec<&str> {
         let sent = self.b.browser.engine.sent.iter();
-        sent.filter(|(_, frame, kind, _)| frame.as_deref() == Some("f") && kind == "viewer-size")
+        sent.filter(|(_, frame, of, _)| frame.as_deref() == Some("f") && of == kind)
             .map(|(.., payload)| payload.as_str())
             .collect()
     }
@@ -328,4 +444,330 @@ fn ctrl_wheel_sizes_the_open_image_and_not_the_page() {
     App::area_input(&mut desk.b.browser, page_key(), turn, &mut desk.b.main.cx());
     assert_ne!(desk.size(), 50);
     assert!(desk.b.browser.engine.inputs.is_empty());
+}
+
+#[test]
+fn a_search_is_answered_after_the_pointer_moved_over_the_page() {
+    let mut desk = Desk::new();
+    desk.search(1);
+    assert!(desk.sent("zoom-found").is_empty());
+    desk.moves();
+    desk.search(2);
+    desk.search(3);
+    // The engine asks nothing (question 0): answered at once.
+    assert_eq!(desk.sent("zoom-found"), [found(2, &[GUESS])]);
+    assert!(desk.b.browser.zoom_asked.is_empty());
+}
+
+#[test]
+fn the_resolvers_answer_is_added_to_the_rewrites() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.resolves = true;
+    desk.b.browser.engine.samples = true;
+    desk.moves();
+    desk.search(1);
+    assert_eq!(desk.b.browser.engine.resolved, [SHOWN]);
+    assert!(desk.sent("zoom-found").is_empty());
+    desk.resolved(
+        1,
+        &["http://cdn.example/n.jpg", "https://cdn.example/o.jpg"],
+    );
+    assert_eq!(
+        desk.b.browser.engine.sampled,
+        [
+            SHOWN,
+            "https://banco.example/f.jpg",
+            "https://cdn.example/o.jpg"
+        ]
+    );
+    for (id, width) in [(1, 800), (2, 1600), (3, 3200)] {
+        assert!(desk.sent("zoom-found").is_empty());
+        desk.sampled(id, seen(width, 90));
+    }
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[GUESS, RULED])]);
+    desk.resolved(1, &["https://cdn.example/o.jpg"]);
+    assert_eq!(desk.sent("zoom-found").len(), 1);
+}
+
+#[test]
+fn a_silent_resolver_is_not_waited_for_and_its_late_answer_is_dropped() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.resolves = true;
+    desk.moves();
+    desk.search(1);
+    desk.b.say(Message::ZoomDue);
+    assert!(desk.sent("zoom-found").is_empty());
+    desk.time_passes();
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[GUESS])]);
+    desk.resolved(1, &["https://cdn.example/o.jpg"]);
+    assert_eq!(desk.sent("zoom-found").len(), 1);
+}
+
+#[test]
+fn a_newer_search_replaces_the_one_waiting() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.resolves = true;
+    desk.moves();
+    desk.search(1);
+    desk.search_again(2);
+    assert_eq!(desk.b.browser.zoom_asked.len(), 1);
+    desk.resolved(1, &["https://cdn.example/o.jpg"]);
+    assert!(desk.sent("zoom-found").is_empty());
+    desk.resolved(2, &[]);
+    assert_eq!(desk.sent("zoom-found"), [found(2, &[GUESS])]);
+}
+
+#[test]
+fn a_guess_that_is_another_picture_is_not_answered() {
+    let mut desk = Desk::comparing();
+    desk.sampled(1, seen(800, 90));
+    desk.sampled(3, seen(3200, 200));
+    desk.sampled(2, Err(Unseen::NoPicture));
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[])]);
+}
+
+#[test]
+fn samples_that_never_come_are_not_waited_for() {
+    let mut desk = Desk::comparing();
+    desk.sampled(1, seen(800, 90));
+    desk.sampled(3, seen(3200, 90));
+    desk.looks_take(COMPARE_WAIT_NAMED);
+    assert!(desk.sent("zoom-found").is_empty());
+    desk.looks_take(COMPARE_WAIT - COMPARE_WAIT_NAMED);
+    // The one not seen goes by its name.
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[GUESS, RULED])]);
+    assert_eq!(desk.b.browser.engine.forgotten, [2]);
+    desk.sampled(2, seen(1600, 200));
+    assert_eq!(desk.sent("zoom-found").len(), 1);
+}
+
+#[test]
+fn what_the_page_names_waits_less_and_needs_no_sample() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.samples = true;
+    desk.moves();
+    let mut search = search_of(1);
+    search.link = Some("https://banco.example/big.jpg".into());
+    let message = BridgeMessage::ZoomFind(Box::new(search));
+    desk.says(URL, true, message);
+    assert_eq!(desk.b.browser.engine.sampled.len(), 2);
+    desk.looks_take(COMPARE_WAIT_NAMED);
+    let named = r#"{"kind":"link","url":"https://banco.example/big.jpg"}"#;
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[named, GUESS])]);
+}
+
+#[test]
+fn a_newer_search_stops_the_samples_of_the_older() {
+    let mut desk = Desk::comparing();
+    desk.sampled(1, seen(800, 90));
+    desk.search_again(2);
+    assert_eq!(desk.b.browser.engine.forgotten, [2, 3]);
+    assert!(desk.b.browser.zoom_compared.is_empty());
+    desk.sampled(2, seen(1600, 90));
+    desk.sampled(3, seen(1600, 90));
+    assert!(desk.sent("zoom-found").is_empty());
+    let view = desk.view();
+    desk.resolved(2, &[]);
+    assert_eq!(desk.b.browser.zoom_compared.len(), 1);
+    desk.events(vec![EngineEvent::Closed { view }]);
+    assert!(desk.b.browser.zoom_compared.is_empty());
+}
+
+/// The pointer left the picture: nobody waits for what is still on its way.
+#[test]
+fn a_closed_viewer_stops_its_search() {
+    let mut desk = Desk::comparing();
+    // Of another frame, it stops nothing.
+    let view = desk.view();
+    let frame = FrameRef {
+        id: "g".into(),
+        url: URL.into(),
+        main: false,
+    };
+    desk.events(vec![EngineEvent::Bridge {
+        view,
+        frame,
+        message: BridgeMessage::Viewer(ViewerState::Closed),
+    }]);
+    assert_eq!(desk.b.browser.zoom_compared.len(), 1);
+    desk.viewer(ViewerState::Closed);
+    assert!(desk.b.browser.zoom_compared.is_empty());
+    assert_eq!(desk.b.browser.engine.forgotten, [1, 2, 3]);
+    desk.search_again(2);
+    desk.viewer(ViewerState::Closed);
+    assert!(desk.b.browser.zoom_asked.is_empty());
+    assert!(desk.sent("zoom-found").is_empty());
+}
+
+/// Tokens start again in each document: an older search must not outlive a
+/// newer one that was refused.
+#[test]
+fn a_refused_search_still_ends_the_older() {
+    let mut desk = Desk::comparing();
+    desk.b.browser.settings.image_zoom_originals = false;
+    desk.search_again(1);
+    assert_eq!(desk.b.browser.engine.forgotten, [1, 2, 3]);
+    assert!(desk.b.browser.zoom_compared.is_empty());
+}
+
+#[test]
+fn a_source_that_is_not_https_finds_nothing() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.resolves = true;
+    desk.b.browser.engine.samples = true;
+    desk.moves();
+    let mut search = search_of(1);
+    search.shown = "http://banco.example/f-800x450.jpg".into();
+    search.named = vec!["https://banco.example/big.jpg".into()];
+    let message = BridgeMessage::ZoomFind(Box::new(search));
+    desk.says(URL, true, message);
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[])]);
+    let engine = &desk.b.browser.engine;
+    assert!(engine.resolved.is_empty() && engine.sampled.is_empty());
+}
+
+/// Neither the resolver's answer nor a sample has a view, so it arrives at
+/// whichever window is being handled.
+#[test]
+fn an_answer_reaches_the_window_that_asked() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.resolves = true;
+    desk.b.browser.engine.samples = true;
+    desk.moves();
+    desk.search(1);
+    let profile = desk.b.browser.profile().id.clone();
+    desk.b
+        .browser
+        .open_window_with(profile, vec![URL.to_owned()], &mut desk.b.main.cx());
+    let second = desk.b.browser.live_window();
+    assert!(second.is_some());
+    desk.resolved(1, &[]);
+    assert_eq!(desk.b.browser.live_window(), second);
+    desk.sampled(1, seen(800, 90));
+    desk.sampled(2, seen(1600, 90));
+    assert_eq!(desk.sent("zoom-found"), [found(1, &[GUESS])]);
+    assert_eq!(desk.b.browser.live_window(), second);
+}
+
+/// An ad's searches are dropped, so it is told not to make any.
+#[test]
+fn only_the_pages_own_frames_are_told_to_search() {
+    let mut desk = Desk::new();
+    desk.viewer(ViewerState::Ask);
+    desk.viewer_in("https://ads.example/", false, ViewerState::Ask);
+    assert_eq!(
+        desk.sent("zoom-settings"),
+        [
+            r#"{"linked_page":true,"originals":true}"#,
+            r#"{"linked_page":false,"originals":false}"#
+        ]
+    );
+}
+
+/// The page asks again at the next rest over an image, so a switch reaches it
+/// then.
+#[test]
+fn the_switches_reach_an_open_page_at_the_next_hover() {
+    let mut desk = Desk::new();
+    desk.viewer(ViewerState::Ask);
+    for (originals, linked_page) in [(true, false), (false, true)] {
+        let mut values = desk.b.browser.settings.clone();
+        values.image_zoom_originals = originals;
+        values.image_zoom_linked_page = linked_page;
+        desk.b.browser.apply_settings(values, false);
+        desk.viewer(ViewerState::Ask);
+    }
+    assert_eq!(
+        desk.sent("zoom-settings"),
+        [
+            r#"{"linked_page":true,"originals":true}"#,
+            r#"{"linked_page":false,"originals":true}"#,
+            r#"{"linked_page":false,"originals":false}"#
+        ]
+    );
+}
+
+#[test]
+fn with_originals_off_a_search_asks_and_fetches_nothing() {
+    let mut desk = Desk::new();
+    desk.b.browser.engine.resolves = true;
+    desk.b.browser.engine.samples = true;
+    desk.b.browser.settings.image_zoom_originals = false;
+    desk.moves();
+    desk.search(1);
+    let engine = &desk.b.browser.engine;
+    assert!(engine.resolved.is_empty() && engine.sampled.is_empty());
+    assert!(desk.b.browser.zoom_asked.is_empty() && desk.b.browser.zoom_compared.is_empty());
+    assert!(desk.sent("zoom-found").is_empty());
+}
+
+#[test]
+fn a_page_under_a_glance_gets_no_answer() {
+    let mut desk = Desk::new();
+    desk.moves();
+    let cx = &mut desk.b.main.cx();
+    desk.b.browser.open_glance(URL, cx);
+    assert!(desk.b.browser.tabs.glance().is_some());
+    desk.search(1);
+    assert!(desk.sent("zoom-found").is_empty());
+}
+
+/// A desk whose profile has its memory of sites read.
+fn remembering() -> Desk {
+    let mut desk = Desk::new();
+    let id = desk.b.browser.profile.id.clone();
+    desk.b.browser.zoom_memory.insert(id, Memory::default());
+    desk
+}
+
+fn memory(desk: &Desk) -> &Memory {
+    let id = &desk.b.browser.profile.id;
+    match desk.b.browser.zoom_memory.get(id) {
+        Some(memory) => memory,
+        None => unreachable!("no memory"),
+    }
+}
+
+/// The page says it shows the picture of `kind` that search `token` found.
+fn used(desk: &mut Desk, token: u32, kind: ZoomKind) {
+    desk.says(URL, true, BridgeMessage::ZoomUsed { token, kind });
+}
+
+#[test]
+fn the_remembered_kind_goes_first_and_is_still_compared() {
+    let mut desk = remembering();
+    desk.b.browser.engine.resolves = true;
+    desk.b.browser.engine.samples = true;
+    desk.moves();
+    desk.search(1);
+    used(&mut desk, 1, ZoomKind::Rules);
+    let site = zoom_memory::site(URL);
+    let kept = site.as_deref().and_then(|s| memory(&desk).kind(s));
+    assert_eq!(kept, Some(berilo_zoom::Kind::Rules));
+
+    desk.search_again(2);
+    desk.resolved(2, &["https://cdn.example/o.jpg"]);
+    assert_eq!(
+        desk.b.browser.engine.sampled,
+        [
+            SHOWN,
+            "https://cdn.example/o.jpg",
+            "https://banco.example/f.jpg"
+        ]
+    );
+    assert!(desk.sent("zoom-found").is_empty());
+    for (id, width) in [(1, 800), (2, 3200), (3, 1600)] {
+        desk.sampled(id, seen(width, 90));
+    }
+    assert_eq!(desk.sent("zoom-found"), [found(2, &[RULED, GUESS])]);
+}
+
+#[test]
+fn history_off_remembers_no_site() {
+    let mut desk = remembering();
+    desk.b.browser.settings.history = History::Off;
+    desk.moves();
+    desk.search(1);
+    used(&mut desk, 1, ZoomKind::Rules);
+    assert!(memory(&desk).is_empty());
 }

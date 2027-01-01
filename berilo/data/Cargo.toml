@@ -16,4 +16,5 @@ berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 berilo-session-io = { path = "../session-io" }
 berilo-settings = { path = "../settings" }
+berilo-zoom = { path = "../zoom" }
 url = "2.5.9"

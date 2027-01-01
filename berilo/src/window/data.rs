@@ -50,6 +50,13 @@ impl<E: Host> Browser<E> {
         self.parked
             .iter_mut()
             .for_each(|p| p.ui.forget_older(cutoff));
+        let mut pruned = Vec::new();
+        for (profile, memory) in &mut self.zoom_memory {
+            if memory.prune(cutoff) {
+                pruned.push(profile.clone());
+            }
+        }
+        pruned.iter().for_each(|p| self.save_zoom_memory(p));
         self.data_job(Job::Prune {
             data: self.data.clone(),
             now,
@@ -156,6 +163,12 @@ impl<E: Host> Browser<E> {
                 }
                 for pane in self.parked.iter_mut().filter(|p| p.profile == profile) {
                     pane.ui.forget_history(since, (*left).clone());
+                }
+                // Saved again: a save made meanwhile may have put back what
+                // the worker removed.
+                let memory = self.zoom_memory.get_mut(&profile);
+                if memory.is_some_and(|m| m.forget_since(since)) {
+                    self.save_zoom_memory(&profile);
                 }
                 self.notice(if icons {
                     copy::HISTORY_CLEARED

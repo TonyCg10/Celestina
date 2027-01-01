@@ -338,6 +338,7 @@ impl<E: Host> Browser<E> {
     pub(super) fn profile_deleted(&mut self, id: &ProfileId, name: &str, done: bool) {
         if done {
             self.known.retain(|k| k.id != *id);
+            self.zoom_memory.remove(id);
             self.ui.profile_notice(crate::copy::profile_deleted(name));
         } else {
             self.ui

@@ -1,0 +1,109 @@
+# BER-29 exact change inventory
+
+Base revision	0d939dc1c3d5c582dbada14818bf9d3f60aee6d3
+Pathspec	berilo/AGENTS.md
+Pathspec	berilo/Cargo.lock
+Pathspec	berilo/Cargo.toml
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/bridge/src/lib.rs
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/data/Cargo.toml
+Pathspec	berilo/data/src/history.rs
+Pathspec	berilo/data/src/lib.rs
+Pathspec	berilo/data/src/zoom_memory.rs
+Pathspec	berilo/engine/Cargo.toml
+Pathspec	berilo/engine/src/bridge.rs
+Pathspec	berilo/engine/src/cef/confined.rs
+Pathspec	berilo/engine/src/cef/fetch.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/page_script.rs
+Pathspec	berilo/engine/src/cef/resolver.rs
+Pathspec	berilo/engine/src/cef/samples.rs
+Pathspec	berilo/engine/src/cef/state.rs
+Pathspec	berilo/engine/src/seam.rs
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/resolver.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/samples.rs
+Pathspec	berilo/guard/src/lib.rs
+Pathspec	berilo/guard/src/tests.rs
+Pathspec	berilo/paquetes/ampliador/ampliador.js
+Pathspec	berilo/settings/src/lib.rs
+Pathspec	berilo/settings/src/registry.rs
+Pathspec	berilo/settings/src/tests.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/bench.rs
+Pathspec	berilo/src/window/data.rs
+Pathspec	berilo/src/window/profiles.rs
+Pathspec	berilo/src/window/viewer.rs
+Pathspec	berilo/src/window/viewer_tests.rs
+Pathspec	berilo/zoom/Cargo.toml
+Pathspec	berilo/zoom/src/compare.rs
+Pathspec	berilo/zoom/src/compare_tests.rs
+Pathspec	berilo/zoom/src/header.rs
+Pathspec	berilo/zoom/src/lib.rs
+Pathspec	berilo/zoom/src/tests.rs
+Pathspec	berilo/zoom/third-party/maxurl/LICENSE.txt
+Pathspec	berilo/zoom/third-party/maxurl/userscript_smaller.user.js
+Pathspec	docs/evidence/2027-01-01-ber-29.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-29.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2027-01-01-berilo-zoom-original-plan.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Pathspec	docs/superpowers/specs/2027-01-01-berilo-zoom-original-design.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+1	0	90236ba0155c7adaa1ef60bb0887bc29c2b188fd2e27d2e1ea7c912f6817bfea	berilo/AGENTS.md
+11	0	c13f55115193913d94b6a55efafe786a328ed85e261fe0ec066c9f96bdeccb35	berilo/Cargo.lock
+2	0	1d533a2439ce9eefdb71143ec33999e2c3f81d584714252bebaf549095f19ea2	berilo/Cargo.toml
+4	1	cc4568a03cbf1d2b0130ac2d95aa1439ab7adaa0de0f8501cccb6421fc5d19af	berilo/STATUS.md
+45	0	6dc61baa52db7b6ed1290163aa319bae00a56b818a445e9a2a003cfdc04d552c	berilo/VALIDATION.md
+79	1	3b11314eca9902f956f9521871e1066047381c2a71df2ccffdfdfeb10c85db96	berilo/bridge/src/lib.rs
+2	0	8546f24ca788752dd60c728251f0f80e197c026cbd8c61562c34c1aeb1808254	berilo/copy/src/lib.rs
+1	0	cdb3dddb62418bde06d28da1730909cbfa2ef120bff72ec386e25b4508e29c4d	berilo/data/Cargo.toml
+6	0	f89b0fac235c195f2da02197de30fc5ace1ad27d2ff77f39e7ed956229b9c2de	berilo/data/src/history.rs
+1	0	2515c82837d54b04b960abafa01ddc6dfd4b2a8cd8500dd08086850e678c7009	berilo/data/src/lib.rs
+288	0	e7701bc28c3315b5caadf7f451aac8558465d0f1f2a6e9a6a7f9484732986b8d	berilo/data/src/zoom_memory.rs
+6	4	68630d6820b28287d966a1e4a415a7ef0fa8a83dbdaf3b981f3c5243860e3dd1	berilo/engine/Cargo.toml
+236	0	8f7ffd904dbded87d1abc77fa87ee427e3a8de265fc77eda297440831afa6059	berilo/engine/src/bridge.rs
+610	0	9276651c59d9f48c0572d50c468dc1d0f28f849691e1424d4a1bb1d7928a7655	berilo/engine/src/cef/confined.rs
+100	22	4d52fb15bf9f480f97e2b15bba6cc6def2118281fedff07014bb79f50d7f63ee	berilo/engine/src/cef/fetch.rs
+47	5	7e3d191dc3f6ff3ae4318b4c16d192f5ceb0d0bfd03691ed603c9931efc72d5a	berilo/engine/src/cef/mod.rs
+10	0	8875bbd7451f000e8f38987f8b5631119f34a8a81ae0d2cbfa8c0ef03c15ab75	berilo/engine/src/cef/page_script.rs
+260	0	ed66cd934f1e0726d64e9236fc94fbf534578d90700138ab2ff8a4a3e43a94eb	berilo/engine/src/cef/resolver.rs
+389	0	335a296f6977477094eea1aea5db8423e7dcc4f6b853e8d92ce2648e10bd36cc	berilo/engine/src/cef/samples.rs
+2	0	c8d32aafd014c0776e5a8e0c4115f05d4fb80f27b6695da1a7490487a4fda80d	berilo/engine/src/cef/state.rs
+43	0	bdeb2928a1978fabee697fff27f77c3950d150b0fbc9801ac0bd6920e0ef7a44	berilo/engine/src/seam.rs
+24	0	033098a28e2598c33164ded8866013685896eaee53424912f941cd40637c75c7	berilo/engine/tests/cef_harness.rs
+402	0	77070b44aa70e10ec26aaa79508fd3717206b0d68a240571b9d4d4496e149724	berilo/engine/tests/cef_harness_cases/resolver.rs
+356	0	52ea9c43268c80ee16580240ab0369909026ce7e2f327c2a197fcf02a4f8fbfb	berilo/engine/tests/cef_harness_cases/samples.rs
+40	2	06ba130d74ecf8df5a845ab1d22a36b4c3100b897c923bbeb8034ebefcaf6134	berilo/guard/src/lib.rs
+130	1	dcb95174a81fed02408f4ce7644a59850ed6b2507068853c8eaaad9327876655	berilo/guard/src/tests.rs
+301	21	75179c7f5f0f6be78126bed20223da5771c6d3f676bcf2fc8f957c5be65f718b	berilo/paquetes/ampliador/ampliador.js
+5	0	952fbba1b55b8bfc72ee67753f93ba3d5cc17451615137472f2cbdededb59a95	berilo/settings/src/lib.rs
+2	0	288300490ccb2d16b14c96e48bc9477e410b92de5d14012e23881d81dd831bcd	berilo/settings/src/registry.rs
+16	0	cf8cfcfbc16e3f51d041b8674eba8bb44c7fc71541ab6301a9638ec8c6ebade1	berilo/settings/src/tests.rs
+32	0	5ed0af44cc1457804a195550134247ad61ff0587c9a3f44ef9b2c22ea302a9f6	berilo/src/window.rs
+28	0	0fa5a06cb3e5a2c9527f8f049ea4beea196ad5a4b7eac110c0d3592af1b6df49	berilo/src/window/bench.rs
+13	0	50dfe889fb14740018db0aadaeda772051422bde55e46936b2099ba8760b8512	berilo/src/window/data.rs
+1	0	40921844d1e1ccbcabe31723182a5af20c94b07150bdfedcad5bb72ed0938874	berilo/src/window/profiles.rs
+285	5	ca74f8909bb26200878f64f26a9ff623eb8a73fed0422aafc7b865b8ceb863b0	berilo/src/window/viewer.rs
+448	6	6474eac30c7b3d258408b73abd0856d3c20dbab40c760fc194ea8a6fe80d0cbb	berilo/src/window/viewer_tests.rs
+17	0	06fd7b030e4cc8ef43154654d37ed0f1dd0cdde234feb9798bc0d8854fcdb5db	berilo/zoom/Cargo.toml
+173	0	e0ce9147af192175cee06617f045f944ec9b6cc50cb23d027d3136a59f3cbc6b	berilo/zoom/src/compare.rs
+164	0	45a7a79bb1f09c97675aa6fcccadcff173136489b36b0ee9a589f75c7d813a9b	berilo/zoom/src/compare_tests.rs
+175	0	c350c53443163e7ea5713632db45e73ceec9a3e597cbcad82aba5d4b2fcd0013	berilo/zoom/src/header.rs
+317	0	8aaa091c17de18edc208b86ef6ca405310c0f6050f6d07d55096638713493e5a	berilo/zoom/src/lib.rs
+317	0	5e807b47475831fc258f3b276c055d93fe31d682cfdf4678b8e377fe8d8eef17	berilo/zoom/src/tests.rs
+202	0	0cf1d5527289cc92e6b07e535f5a8c6d2aa9ee5754fc1bffce9d70e9ce5449c3	berilo/zoom/third-party/maxurl/LICENSE.txt
+93690	0	b520b9e4304c6f126419800233cf47dcd1e23e565bd01f23bc80d0ab104ebf2c	berilo/zoom/third-party/maxurl/userscript_smaller.user.js
+47	0	46ce881cc5a44d28c1f02de3d7bae491a914635420236a513c3d4a42b0e8cf14	docs/evidence/2027-01-01-ber-29.md
+109	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-29.numstat.tsv
+1	0	0f83ab9234bf94c3ba9e46b6765910ea949c17afa4cb6010f164b8c0571300c0	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	5b3d25eb78c9dfd2513ecbdbc421de3ce00f8917b60832a2f6683fe701dd3b43	docs/projects.toml
+131	0	0c6b41435a6a9c4416f08f33d75afa8618e2a289b2f0debedb16a7018dc467b3	docs/superpowers/plans/2027-01-01-berilo-zoom-original-plan.md
+114	5	7930810014db486f62d6214a06b533aa25ac223a60388cea95a2a48bf93b2783	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+70	0	66391c58e8580861ee2bff1aa72539840b3acb211276870526493ebef973806f	docs/superpowers/specs/2027-01-01-berilo-zoom-original-design.md

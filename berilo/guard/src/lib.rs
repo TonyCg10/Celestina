@@ -11,7 +11,7 @@ use std::{
 
 use berilo_core::{permissions::Permissions, site};
 use berilo_engine::bridge::{
-    BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState,
+    BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState, ZoomFind, ZoomKind,
 };
 use berilo_engine::{
     Answer, CdpCall, ChooserMode, DownloadId, DownloadState, EngineEvent, PermissionKind, Request,
@@ -179,6 +179,20 @@ pub enum Task {
         view: ViewId,
         frame: FrameRef,
         state: ViewerState,
+    },
+    /// The image zoom of the frame looks for a sharper picture, after the
+    /// pointer moved over the view. Every address in it is the page's word.
+    ZoomFind {
+        view: ViewId,
+        frame: FrameRef,
+        search: Box<ZoomFind>,
+    },
+    /// The frame's last [`Task::ZoomFind`] ended with a picture of `kind`, as
+    /// the page says.
+    ZoomUsed {
+        view: ViewId,
+        frame: FrameRef,
+        kind: ZoomKind,
     },
     /// The field `frame` reported lost the focus or went away.
     FieldGone {
@@ -752,8 +766,18 @@ impl Guard {
         self.downloads.input(view);
     }
 
+    /// The window's own pointer moved over the page of `view`.
+    pub fn pointer(&mut self, view: ViewId, now: Instant) {
+        self.bridge.pointer(view, now);
+    }
+
+    /// See [`Bridge::searching`]: asked again before a late answer goes out.
+    pub fn zoom_searching(&self, view: ViewId, frame: &str, token: u32) -> bool {
+        self.bridge.searching(view, frame, token)
+    }
+
     /// Whether `frame` is the top one of `view` or of the same site.
-    fn own_frame(&self, view: ViewId, frame: &FrameRef) -> bool {
+    pub fn own_frame(&self, view: ViewId, frame: &FrameRef) -> bool {
         let top = || self.urls.get(&view).and_then(|u| site_of_url(u));
         frame.main || site_of_url(&frame.url).is_some_and(|site| Some(site) == top())
     }
@@ -1026,6 +1050,14 @@ impl Guard {
         {
             return Vec::new();
         }
+        // Nor does a frame that gets no search use up the pointer's motion.
+        if matches!(
+            message,
+            BridgeMessage::ZoomFind(_) | BridgeMessage::ZoomUsed { .. }
+        ) && !(self.image_zoom && self.visible.contains(&view) && self.own_frame(view, &frame))
+        {
+            return Vec::new();
+        }
         let from = frame.clone();
         match self.bridge.message(view, frame, message, now) {
             Outcome::Key { view, form } => {
@@ -1127,6 +1159,12 @@ impl Guard {
             {
                 vec![Task::Viewer { view, frame, state }]
             }
+            Outcome::ZoomFind { frame, search } => vec![Task::ZoomFind {
+                view,
+                frame,
+                search,
+            }],
+            Outcome::ZoomUsed { frame, kind } => vec![Task::ZoomUsed { view, frame, kind }],
             Outcome::Signup {
                 view,
                 frame,

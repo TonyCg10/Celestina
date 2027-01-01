@@ -63,6 +63,15 @@ pub(super) struct Fake {
     pub(super) pictures: HashMap<ViewId, (NonZeroU32, (u32, u32), u64)>,
     /// What the next `drain` hands over.
     pub(super) events: Vec<EngineEvent>,
+    /// `resolve` asks a question; else it returns 0, as one that cannot.
+    pub(super) resolves: bool,
+    /// What `resolve` was asked; the n-th is question n.
+    pub(super) resolved: Vec<String>,
+    /// `sample` takes one; else it returns 0, as one that cannot.
+    pub(super) samples: bool,
+    /// What `sample` was asked; the n-th is sample n.
+    pub(super) sampled: Vec<String>,
+    pub(super) forgotten: Vec<u32>,
 }
 
 impl Engine for Fake {
@@ -103,6 +112,25 @@ impl Engine for Fake {
     }
     fn cdp(&mut self, _: ViewId, _: CdpCall) -> u32 {
         0
+    }
+    fn resolve(&mut self, url: &str) -> u32 {
+        self.resolved.push(url.to_owned());
+        if self.resolves {
+            self.resolved.len() as u32
+        } else {
+            0
+        }
+    }
+    fn sample(&mut self, url: &str, _: Duration) -> u32 {
+        self.sampled.push(url.to_owned());
+        if self.samples {
+            self.sampled.len() as u32
+        } else {
+            0
+        }
+    }
+    fn forget_sample(&mut self, id: u32) {
+        self.forgotten.push(id);
     }
     fn answer(&mut self, id: RequestId, answer: Answer) {
         if let Answer::Files(paths) = answer {

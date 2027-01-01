@@ -327,6 +327,7 @@ dependencies = [
  "berilo-ui",
  "berilo-vault-io",
  "berilo-web",
+ "berilo-zoom",
  "celestina-app",
  "celestina-app-contract",
  "celestina-paint",
@@ -416,6 +417,7 @@ dependencies = [
  "berilo-engine",
  "berilo-session-io",
  "berilo-settings",
+ "berilo-zoom",
  "url",
 ]
 
@@ -434,6 +436,7 @@ name = "berilo-engine"
 version = "0.1.0"
 dependencies = [
  "berilo-core",
+ "berilo-zoom",
  "cef",
  "celestina-wayland",
  "rustix",
@@ -671,6 +674,14 @@ dependencies = [
  "taffy",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "berilo-zoom"
+version = "0.1.0"
+dependencies = [
+ "berilo-core",
+ "url",
 ]
 
 [[package]]

@@ -280,6 +280,14 @@ pub const BRIDGE: &str = concat!(
     if (state === "ask" || state === "open" || state === "closed") post("viewer", state);
   });
 
+  // The zoom's own messages: text alone, read by Berilo and not here.
+  for (const kind of ["zoom-find", "zoom-used"]) {
+    document.addEventListener("berilo-" + kind, (e) => {
+      const detail = e.detail;
+      if (typeof detail === "string" && detail.length <= 65536) post(kind, detail);
+    });
+  }
+
   // Fill targets: visible fields only, never a new-password field (7.5).
   const shown = (el) => !!el && !el.disabled && !el.readOnly && onScreen(el);
   const onScreen = (el) => {
@@ -527,6 +535,8 @@ pub const BRIDGE: &str = concat!(
       }
     } else if (kind === "viewer-size" && data !== null) {
       document.dispatchEvent(new CustomEvent("berilo-viewer-size", { detail: data }));
+    } else if ((kind === "zoom-settings" || kind === "zoom-found") && data) {
+      document.dispatchEvent(new CustomEvent("berilo-" + kind, { detail: payload }));
     } else if (kind === "fill-user" && data) {
       setValue(userField(), String(data.user || ""));
     } else if (kind === "fill-code" && data) {

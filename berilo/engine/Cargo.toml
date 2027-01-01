@@ -28,6 +28,9 @@ undocumented_unsafe_blocks = "deny"
 [dependencies]
 # Which hosts are local (HTTPS only) and a page's site (its zoom).
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+# The zoom's pure rules: which address a picture is fetched from, a picture's
+# size by its header, and the sample two pictures are compared by.
+berilo-zoom = { path = "../zoom" }
 # The host of a navigation for the per-tab phishing pass; the version
 # berilo-core already locks (approved).
 url = "2.5.9"
@@ -50,6 +53,9 @@ sha2 = "0.10"
 # What a page typed for a new account is wiped on drop (threat model 6.1);
 # plan-approved for vault text and already locked.
 zeroize = "1"
+# The zoom's messages are JSON a page wrote, read here and not in the page
+# (threat model 6.1); already locked through the workspace.
+serde_json = "1"
 
 [features]
 # The security harness's extra switches (`CefEngine::start_for_harness`);
@@ -57,10 +63,6 @@ zeroize = "1"
 harness = []
 # `DataSession::fake`, so other crates can test against a fake `Engine`.
 fake-session = []
-
-[dev-dependencies]
-# The tests check that every DevTools call's parameters are valid JSON.
-serde_json = "1"
 
 # One CEF per process: the harness is its own `main` and its own helper.
 [[test]]

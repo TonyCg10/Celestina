@@ -5,6 +5,10 @@
 //! A site icon of the vault ([`icon`]) is such a GET that only follows
 //! redirects of its own origin; its bytes are decoded by a view's renderer
 //! and answered as `EngineEvent::Icon`.
+//!
+//! A picture of the image zoom ([`picture`]) is one whose address a page
+//! chose: every hop must be one Berilo may fetch, and its bytes go to
+//! [`samples`].
 
 use std::{
     collections::HashMap,
@@ -13,8 +17,18 @@ use std::{
 
 use cef::*;
 
-use super::state;
+use super::{samples, state};
 use crate::seam::{EngineEvent, FetchError, FetchId};
+
+/// What a fetch is for, which says where it may go and who takes its bytes.
+#[derive(Clone)]
+enum Purpose {
+    Data,
+    /// A site icon, and the view's browser that decodes it.
+    Icon(BrowserHost),
+    /// The sample of this number.
+    Picture(u32),
+}
 
 /// A fetch in flight: its bytes so far and how to stop it.
 pub struct Fetch {
@@ -25,8 +39,7 @@ pub struct Fetch {
     deadline: Instant,
     too_large: bool,
     request: Option<Urlrequest>,
-    /// For an icon: the view's browser that decodes it.
-    icon: Option<BrowserHost>,
+    purpose: Purpose,
 }
 
 #[derive(Default)]
@@ -56,9 +69,16 @@ fn allowed(url: &str) -> bool {
     }
 }
 
+/// Whether a picture's fetch may go to `url`: [`allowed`], and by `https`
+/// only where the zoom's own rule lets Berilo go.
+fn picture_allowed(url: &str) -> bool {
+    let secure = url::Url::parse(url).is_ok_and(|url| url.scheme() == "https");
+    allowed(url) && (!secure || berilo_zoom::fetchable(url))
+}
+
 /// Starts a GET of `url`; the answer comes as `EngineEvent::Fetched`.
 pub fn start(url: &str, max: usize, timeout: Duration) -> FetchId {
-    begin(url, max, timeout, None)
+    begin(url, max, timeout, Purpose::Data)
 }
 
 /// Starts a GET of the site icon at `url`, decoded by `decoder`'s renderer
@@ -66,12 +86,32 @@ pub fn start(url: &str, max: usize, timeout: Duration) -> FetchId {
 /// nothing is asked.
 pub fn icon(url: &str, decoder: Option<BrowserHost>) -> FetchId {
     match decoder {
-        Some(host) => begin(url, ICON_MAX_BYTES, ICON_TIMEOUT, Some(host)),
+        Some(host) => begin(url, ICON_MAX_BYTES, ICON_TIMEOUT, Purpose::Icon(host)),
         None => {
             let id = next_id();
             state::with(|s| s.events.push(no_icon(id)));
             FetchId(id)
         }
+    }
+}
+
+/// Starts a GET of the picture of sample `sample`; the answer goes to
+/// [`samples::fetched`].
+pub(super) fn picture(sample: u32, url: &str, max: usize, timeout: Duration) {
+    begin(url, max, timeout, Purpose::Picture(sample));
+}
+
+/// Stops the fetch of sample `sample`, which then answers nothing.
+pub(super) fn stop_picture(sample: u32) {
+    let request = state::with(|s| {
+        let live = &mut s.fetches.live;
+        let mut ids = live.iter();
+        let (id, _) = ids.find(|(_, f)| matches!(f.purpose, Purpose::Picture(n) if n == sample))?;
+        let id = *id;
+        live.remove(&id)?.request
+    });
+    if let Some(request) = request.flatten() {
+        request.cancel();
     }
 }
 
@@ -83,11 +123,15 @@ fn next_id() -> u32 {
     .unwrap_or(0)
 }
 
-fn begin(url: &str, max: usize, timeout: Duration, icon: Option<BrowserHost>) -> FetchId {
+fn begin(url: &str, max: usize, timeout: Duration, purpose: Purpose) -> FetchId {
     let id = next_id();
     let fetch_id = FetchId(id);
-    if !allowed(url) {
-        answer(id, icon, Err(FetchError::NotHttps));
+    let goes = match purpose {
+        Purpose::Picture(_) => picture_allowed(url),
+        Purpose::Data | Purpose::Icon(_) => allowed(url),
+    };
+    if !goes {
+        answer(id, purpose, Err(FetchError::NotHttps));
         return fetch_id;
     }
     state::with(|s| {
@@ -101,7 +145,7 @@ fn begin(url: &str, max: usize, timeout: Duration, icon: Option<BrowserHost>) ->
                 deadline: Instant::now() + timeout,
                 too_large: false,
                 request: None,
-                icon,
+                purpose,
             },
         )
     });
@@ -122,6 +166,15 @@ fn send(id: u32, url: &str) {
         (sys::cef_urlrequest_flags_t::UR_FLAG_DISABLE_CACHE.0
             | sys::cef_urlrequest_flags_t::UR_FLAG_STOP_ON_REDIRECT.0) as _,
     );
+    let picture = state::with(|s| {
+        let fetch = s.fetches.live.get(&id)?;
+        matches!(fetch.purpose, Purpose::Picture(_)).then_some(())
+    });
+    if picture.flatten().is_some() {
+        // The kinds whose size is read before they are decoded.
+        let kinds = "image/webp,image/png,image/jpeg,image/gif;q=0.9,*/*;q=0.1";
+        request.set_header_by_name(Some(&"Accept".into()), Some(&kinds.into()), 1);
+    }
     let mut client = Fetcher::new(id);
     let mut request = request;
     match urlrequest_create(Some(&mut request), Some(&mut client), None) {
@@ -159,8 +212,9 @@ pub fn expire(now: Instant) {
 
 /// Reports the fetch; `on_request_complete` then finds nothing to report.
 fn finish(id: u32, result: Result<Vec<u8>, FetchError>) {
-    let icon = state::with(|s| s.fetches.live.remove(&id).and_then(|f| f.icon)).flatten();
-    answer(id, icon, result);
+    if let Some(fetch) = state::with(|s| s.fetches.live.remove(&id)).flatten() {
+        answer(id, fetch.purpose, result);
+    }
 }
 
 fn no_icon(id: u32) -> EngineEvent {
@@ -170,17 +224,19 @@ fn no_icon(id: u32) -> EngineEvent {
     }
 }
 
-/// The event a finished fetch gives, or the icon's decode.
-fn answer(id: u32, icon: Option<BrowserHost>, result: Result<Vec<u8>, FetchError>) {
-    let event = match (icon, result) {
-        (None, result) => EngineEvent::Fetched {
+/// The event a finished fetch gives, or its next step: an icon's decode, a
+/// picture's sample.
+fn answer(id: u32, purpose: Purpose, result: Result<Vec<u8>, FetchError>) {
+    let event = match (purpose, result) {
+        (Purpose::Picture(sample), result) => return samples::fetched(sample, result),
+        (Purpose::Data, result) => EngineEvent::Fetched {
             id: FetchId(id),
             result,
         },
-        (Some(host), Ok(bytes)) if !bytes.is_empty() => {
+        (Purpose::Icon(host), Ok(bytes)) if !bytes.is_empty() => {
             return super::client::decode_icon(&host, FetchId(id), &bytes);
         }
-        (Some(_), _) => no_icon(id),
+        (Purpose::Icon(_), _) => no_icon(id),
     };
     state::with(|s| s.events.push(event));
 }
@@ -229,9 +285,9 @@ wrap_urlrequest_client! {
                 }
                 Err(fetch) => fetch,
             };
-            let icon = fetch.icon.clone();
+            let purpose = fetch.purpose.clone();
             let result = outcome(fetch, request.as_deref());
-            answer(self.id, icon, result);
+            answer(self.id, purpose, result);
         }
 
         fn auth_credentials(
@@ -264,9 +320,12 @@ fn follow(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Fetch, Fetch> {
     match next {
         Ok(next)
             if fetch.hops < MAX_HOPS
-                && allowed(&next)
                 && !fetch.too_large
-                && (fetch.icon.is_none() || same_origin(&fetch.url, &next)) =>
+                && match fetch.purpose {
+                    Purpose::Data => allowed(&next),
+                    Purpose::Icon(_) => allowed(&next) && same_origin(&fetch.url, &next),
+                    Purpose::Picture(_) => picture_allowed(&next),
+                } =>
         {
             Ok(Fetch {
                 url: next,
@@ -310,7 +369,7 @@ fn outcome(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Vec<u8>, FetchE
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, picture_allowed};
 
     #[test]
     fn fetches_are_https_or_loopback() {
@@ -320,5 +379,24 @@ mod tests {
         assert!(!allowed("http://easylist.to/easylist/easylist.txt"));
         assert!(!allowed("file:///etc/passwd"));
         assert!(!allowed("ftp://example.org/list"));
+    }
+
+    #[test]
+    fn a_picture_is_fetched_from_public_hosts_only() {
+        assert!(picture_allowed("https://cdn.example/o.jpg"));
+        for url in [
+            "http://cdn.example/o.jpg",
+            "https://127.0.0.1/o.jpg",
+            "https://192.168.1.1/o.jpg",
+            "https://[::ffff:10.0.0.1]/o.jpg",
+            "https://nas.local/o.jpg",
+            "https://u:p@cdn.example/o.jpg",
+            "HTTPS://127.0.0.1/o.jpg",
+            " https://127.0.0.1/o.jpg",
+            "ht\ttps://127.0.0.1/o.jpg",
+            "data:image/png;base64,AA",
+        ] {
+            assert!(!picture_allowed(url), "{url}");
+        }
     }
 }

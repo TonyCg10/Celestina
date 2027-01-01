@@ -41,6 +41,10 @@ mod permissions;
 mod policy;
 #[path = "cef_harness_cases/popups.rs"]
 mod popups;
+#[path = "cef_harness_cases/resolver.rs"]
+mod resolver;
+#[path = "cef_harness_cases/samples.rs"]
+mod samples;
 #[path = "cef_harness_cases/servers.rs"]
 mod servers;
 #[path = "cef_harness_cases/signup.rs"]
@@ -2676,6 +2680,26 @@ fn main() -> ExitCode {
         (
             "site_icons_are_fetched_bare_and_bounded",
             icons::site_icons_are_fetched_bare_and_bounded,
+        ),
+        (
+            "resolver_runs_rules_with_no_network",
+            resolver::resolver_runs_rules_with_no_network,
+        ),
+        (
+            "resolver_runs_rules_after_a_failure",
+            resolver::resolver_runs_rules_after_a_failure,
+        ),
+        (
+            "a_logo_never_replaces_the_thumbnail",
+            samples::a_logo_never_replaces_the_thumbnail,
+        ),
+        (
+            "samples_are_decoded_with_no_network",
+            samples::samples_are_decoded_with_no_network,
+        ),
+        (
+            "samples_leave_the_resolver_small",
+            samples::samples_leave_the_resolver_small,
         ),
         ("bridge_reports_login_form", bridge_reports_login_form),
         ("bridge_sender_is_cef_frame", bridge_sender_is_cef_frame),

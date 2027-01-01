@@ -5,6 +5,8 @@ use std::{collections::BTreeMap, path::PathBuf};
 
 use crate::policy::Policy;
 
+pub use berilo_zoom::{Look, Sample, Unseen};
+
 /// One browser view (a tab's page, a glance, DevTools). Never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ViewId(pub u64);
@@ -12,6 +14,14 @@ pub struct ViewId(pub u64);
 /// The most characters of a hovered address and of a tooltip taken from a page.
 pub const STATUS_MAX: usize = 2048;
 pub const TOOLTIP_MAX: usize = 1024;
+
+/// The longest address [`Engine::resolve`] takes or answers, in bytes, and
+/// the most addresses of one answer.
+pub const RESOLVE_URL_MAX: usize = 4096;
+pub const RESOLVED_MAX: usize = 16;
+
+/// The samples taken at once, in every window: two of the zoom's searches.
+pub const SAMPLES_MAX: usize = 10;
 
 /// `text` cut to `max` characters; `None` when empty.
 pub fn page_text(text: &str, max: usize) -> Option<String> {
@@ -430,6 +440,20 @@ pub enum EngineEvent {
         id: FetchId,
         picture: Option<(Vec<u8>, (u32, u32))>,
     },
+    /// What [`Engine::resolve`] found: addresses that may hold a larger copy
+    /// of the picture, best first, at most [`RESOLVED_MAX`]; empty when there
+    /// is none or the resolver failed. Third-party rules made them out of an
+    /// address a page chose: of any scheme and host, never to be trusted.
+    Resolved {
+        id: u32,
+        urls: Vec<String>,
+    },
+    /// What [`Engine::sample`] saw. The picture, or what stands for it, is a
+    /// stranger's: the size agrees with its header, the greys are its word.
+    Sampled {
+        id: u32,
+        look: Look,
+    },
     /// A page bridge message (a hint; see `bridge`), from the frame CEF
     /// attributes it to.
     Bridge {
@@ -810,6 +834,25 @@ pub trait Engine {
     fn save(&mut self, _view: ViewId, _url: &str) {}
     /// Fetches the image at `url` for the clipboard ([`EngineEvent::ImagePng`]).
     fn copy_image(&mut self, _view: ViewId, _url: &str) {}
+    /// Asks the resolver for the originals of the picture at `url`; the
+    /// answer comes as one [`EngineEvent::Resolved`] with the returned number.
+    /// It always comes, but from a resolver that hangs or cannot open only
+    /// after 5 to 20 s: a caller in a hurry keeps its own clock. 0 is no
+    /// question: nothing will come (an engine without a resolver).
+    fn resolve(&mut self, _url: &str) -> u32 {
+        0
+    }
+    /// Fetches the picture at `url`, which a page may have chosen, and has a
+    /// confined renderer decode it: `https` and public hosts only, redirects
+    /// too, without cookies. The answer comes as one
+    /// [`EngineEvent::Sampled`] with the returned number, `within` the time
+    /// given while the engine is drained. 0: nothing will come (an engine
+    /// that samples nothing).
+    fn sample(&mut self, _url: &str, _within: std::time::Duration) -> u32 {
+        0
+    }
+    /// Stops sample `id`, which then gives no event.
+    fn forget_sample(&mut self, _id: u32) {}
     /// What happened since the last call, oldest first.
     fn drain(&mut self) -> Vec<EngineEvent>;
 }

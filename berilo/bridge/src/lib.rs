@@ -11,7 +11,8 @@ use std::{
 use berilo_core::site;
 use berilo_engine::{
     bridge::{
-        BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState, MAX_CREDENTIAL,
+        BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState, ZoomFind,
+        ZoomKind, MAX_CREDENTIAL,
     },
     ViewId,
 };
@@ -25,6 +26,12 @@ pub const FIELD_INPUT: Duration = Duration::from_secs(1);
 pub const SIGNUP_INPUT: Duration = Duration::from_secs(2);
 /// A frame reports one new account in this time.
 pub const SIGNUP_EVERY: Duration = Duration::from_secs(1);
+/// The image zoom searches only this soon after the pointer moved over the
+/// view (6.1).
+pub const SEARCH_MOTION: Duration = Duration::from_secs(2);
+/// A view searches once in this time, however much the pointer moves: a bit
+/// under the 300 ms the zoom itself waits over an image.
+pub const SEARCH_EVERY: Duration = Duration::from_millis(250);
 /// Frames whose report is remembered, per view: past it, the oldest goes.
 const MAX_SIGNUPS: usize = 16;
 /// A dirty tab stays awake at most this long.
@@ -108,6 +115,16 @@ pub enum Outcome {
         state: ViewerState,
         frame: FrameRef,
     },
+    /// The image zoom looks for a sharper picture, after real motion.
+    ZoomFind {
+        frame: FrameRef,
+        search: Box<ZoomFind>,
+    },
+    /// The frame's last search ended with a picture of this kind.
+    ZoomUsed {
+        frame: FrameRef,
+        kind: ZoomKind,
+    },
 }
 
 #[derive(Debug, Default)]
@@ -124,6 +141,12 @@ struct ViewBridge {
     /// Real input to the document on show, for a new account.
     signup_input: Option<Instant>,
     signups: HashMap<String, Reported>,
+    /// Real pointer motion over the document on show that no search used yet.
+    motion: Option<Instant>,
+    searched_at: Option<Instant>,
+    /// The frame and token of the last search, until its picture is used or
+    /// its document goes.
+    search: Option<(String, u32)>,
 }
 
 /// A frame's last new account; never what it carried.
@@ -153,6 +176,18 @@ impl Bridge {
         let state = self.views.entry(view).or_default();
         state.input_at = Some(now);
         state.signup_input = Some(now);
+    }
+
+    /// The window's own pointer moved over the view.
+    pub fn pointer(&mut self, view: ViewId, now: Instant) {
+        self.views.entry(view).or_default().motion = Some(now);
+    }
+
+    /// Whether the last search of the view is this one, still without a
+    /// picture and in the document that asked: an answer may go to it.
+    pub fn searching(&self, view: ViewId, frame: &str, token: u32) -> bool {
+        let search = self.views.get(&view).and_then(|v| v.search.as_ref());
+        search.is_some_and(|(id, n)| id == frame && *n == token)
     }
 
     /// When real input last reached the view.
@@ -186,6 +221,12 @@ impl Bridge {
         let Some(state) = self.views.get_mut(&view) else {
             return Vec::new();
         };
+        if frame.is_none() {
+            state.motion = None;
+        }
+        state
+            .search
+            .take_if(|(id, _)| frame.is_none_or(|f| f == id));
         let left: Vec<_> = state
             .signups
             .extract_if(|id, _| frame.is_none_or(|f| f == id))
@@ -336,6 +377,28 @@ impl Bridge {
             }
             BridgeMessage::FieldGone => Outcome::FieldGone { frame },
             BridgeMessage::Viewer(state) => Outcome::Viewer { state, frame },
+            BridgeMessage::ZoomFind(search) => {
+                let since = |at: Instant| now.saturating_duration_since(at);
+                let moved = state.motion.is_some_and(|at| since(at) <= SEARCH_MOTION);
+                let again = state.searched_at.is_some_and(|at| since(at) < SEARCH_EVERY);
+                if !moved || again {
+                    return Outcome::Nothing;
+                }
+                // One search a resting pointer: the next needs new motion.
+                state.motion = None;
+                state.searched_at = Some(now);
+                state.search = Some((frame.id.clone(), search.token));
+                Outcome::ZoomFind { frame, search }
+            }
+            BridgeMessage::ZoomUsed { token, kind } => {
+                let own = state
+                    .search
+                    .take_if(|(id, n)| *id == frame.id && *n == token);
+                match own {
+                    Some(_) => Outcome::ZoomUsed { frame, kind },
+                    None => Outcome::Nothing,
+                }
+            }
             // No package stores anything yet; the reply would be the
             // package's own value for this site only (6.2).
             BridgeMessage::PkgStorage { .. } => Outcome::Nothing,
@@ -403,6 +466,21 @@ pub fn config(css: &str, procedural: &[String], notify: Option<bool>) -> String 
 /// The answer to `notify-ask`.
 pub fn notify_answer(granted: bool) -> String {
     serde_json::json!(if granted { "granted" } else { "denied" }).to_string()
+}
+
+/// `zoom-settings`: whether the image zoom looks for originals, and whether
+/// it may read the linked page for them.
+pub fn zoom_settings(originals: bool, linked_page: bool) -> String {
+    serde_json::json!({ "originals": originals, "linked_page": linked_page }).to_string()
+}
+
+/// `zoom-found`: the answer to the search `token`, best first.
+pub fn zoom_found(token: u32, urls: &[(String, ZoomKind)]) -> String {
+    let urls: Vec<_> = urls
+        .iter()
+        .map(|(url, kind)| serde_json::json!({ "url": url, "kind": kind.name() }))
+        .collect();
+    serde_json::json!({ "token": token, "urls": urls }).to_string()
 }
 
 #[cfg(test)]
