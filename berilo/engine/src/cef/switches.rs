@@ -25,6 +25,8 @@ pub const PRODUCTION: &[(&str, Option<&str>)] = &[
     // `about:blank`. `FedCm` and digital credentials are off because their
     // dialogs need a Chrome window: asked for by a page, they ended the
     // browser process.
+    // `FileChooserMinWindowSize` cancels a page's file dialog in a view without
+    // a window before Berilo hears of it.
     (
         "disable-features",
         Some(
@@ -33,7 +35,7 @@ pub const PRODUCTION: &[(&str, Option<&str>)] = &[
              NetworkTimeServiceQuerying,PreconnectToSearch,LoadingPredictorPrefetch,\
              LoadingPredictorUseOptimizationGuide,AimEnabled,AimServerEligibilityEnabled,\
              AimServerRequestOnStartupEnabled,TranslateRankerQuery,TranslateRankerEnforcement,\
-             FedCm,WebIdentityDigitalCredentials,WebIdentityDigitalCredentialsCreation",
+             FedCm,WebIdentityDigitalCredentials,WebIdentityDigitalCredentialsCreation,FileChooserMinWindowSize",
         ),
     ),
 ];

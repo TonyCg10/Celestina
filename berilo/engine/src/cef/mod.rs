@@ -13,6 +13,7 @@ pub mod keys;
 pub mod page_rules;
 mod page_script;
 mod policy;
+mod popups;
 pub mod pump;
 mod requests;
 mod share;
@@ -588,7 +589,10 @@ impl CefEngine {
             policy: start_policy,
             root: options.root.clone(),
             pump: pump::Pump::default(),
-            cpu_frames: options.cpu_frames,
+            cpu_frames: {
+                state::with(|s| s.cpu_frames = options.cpu_frames);
+                options.cpu_frames
+            },
             held: 0,
             sandbox: Sandbox {
                 results,
@@ -1099,6 +1103,23 @@ impl Engine for CefEngine {
         })
     }
 
+    fn take_popup(&mut self, opener: ViewId, url: &str) -> Option<ViewId> {
+        popups::take(opener, url)
+    }
+
+    fn close_unclaimed_popups(&mut self) {
+        for view in popups::unclaimed() {
+            match self.views.get(&view) {
+                Some(live) => popups::shut(&live.browser),
+                None => popups::refuse(view),
+            }
+        }
+    }
+
+    fn set_popups(&mut self, allowed: bool) {
+        state::with(|s| s.popups_blocked = !allowed);
+    }
+
     fn create_view(
         &mut self,
         session: &DataSession,
@@ -1139,6 +1160,9 @@ impl Engine for CefEngine {
             if let Some(host) = live.browser.host() {
                 host.close_browser(1);
             }
+        } else if popups::is_popup(view) {
+            // Taken before CEF finished making it.
+            popups::refuse(view);
         }
     }
 
@@ -1428,22 +1452,41 @@ impl Engine for CefEngine {
         fetch::expire(std::time::Instant::now());
         for (id, browser) in state::with(|s| std::mem::take(&mut s.adopt)).unwrap_or_default() {
             let browser_id = browser.identifier();
+            if popups::was_refused(id) || self.sandbox.failed.is_some() {
+                popups::shut(&browser);
+                continue;
+            }
             if let Some(host) = browser.host() {
                 host.was_hidden(0);
                 host.was_resized();
                 host.invalidate(PaintElementType::VIEW);
             }
+            // A pop-up prints and gets its sandbox check like any view; the
+            // tools do neither.
+            let observer = popups::is_popup(id).then(|| {
+                spawn_probe(self.sandbox.sender.clone(), false);
+                browser.host().and_then(|h| {
+                    h.add_dev_tools_message_observer(Some(&mut client::DevToolsResults::new()))
+                })
+            });
             self.views.insert(
                 id,
                 LiveView {
                     browser,
                     browser_id,
                     hidden: false,
-                    _observer: None,
+                    _observer: observer.flatten(),
                 },
             );
         }
-        state::with(|s| std::mem::take(&mut s.events)).unwrap_or_default()
+        let events = state::with(|s| std::mem::take(&mut s.events)).unwrap_or_default();
+        // A page that closed itself: its browser is gone.
+        for event in &events {
+            if let EngineEvent::Closed { view } = event {
+                self.views.remove(view);
+            }
+        }
+        events
     }
 }
 

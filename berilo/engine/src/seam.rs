@@ -755,6 +755,15 @@ pub trait Engine {
     }
     /// The data session of the profile kept in `profile_dir`.
     fn data_session(&mut self, profile_dir: &std::path::Path) -> Result<DataSession, EngineError>;
+    /// The pop-up `opener`'s page just made, still joined to it, for the tab
+    /// that shows it. `None` when the engine made none.
+    fn take_popup(&mut self, _opener: ViewId, _url: &str) -> Option<ViewId> {
+        None
+    }
+    /// Closes every pop-up nobody took: Berilo refused it.
+    fn close_unclaimed_popups(&mut self) {}
+    /// Whether a click may make a joined pop-up at all (the settings).
+    fn set_popups(&mut self, _allowed: bool) {}
     /// A new view of `session` loading `url`.
     fn create_view(
         &mut self,

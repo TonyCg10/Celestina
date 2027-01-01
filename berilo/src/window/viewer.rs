@@ -47,6 +47,7 @@ impl<E: Host> Browser<E> {
             }
         } else if self.front_view() == Some(view) {
             if state == ViewerState::Open {
+                self.ui.web.hover.tooltip(view, None, Instant::now());
                 self.viewer = Some(Viewer {
                     view,
                     frame,
@@ -56,6 +57,13 @@ impl<E: Host> Browser<E> {
                 self.send_viewer_size(view, &frame.id);
             }
         }
+    }
+
+    /// Whether `view` has an image viewer open and still saying so.
+    pub(super) fn viewer_up(&self, view: ViewId) -> bool {
+        self.viewer
+            .as_ref()
+            .is_some_and(|v| v.view == view && v.heard.elapsed() <= LEASE)
     }
 
     fn send_viewer_size(&mut self, view: ViewId, frame: &str) {

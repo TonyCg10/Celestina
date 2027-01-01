@@ -14,8 +14,8 @@ use berilo_engine::bridge::{
     BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, ViewerState,
 };
 use berilo_engine::{
-    Answer, CdpCall, DownloadId, DownloadState, EngineEvent, PermissionKind, Request, RequestId,
-    ViewId,
+    Answer, CdpCall, ChooserMode, DownloadId, DownloadState, EngineEvent, PermissionKind, Request,
+    RequestId, ViewId,
 };
 use url::Url;
 
@@ -29,8 +29,8 @@ use berilo_prompts::{
     ARM_AFTER, EXPIRE_AFTER,
 };
 use berilo_settings::{
-    DangerousFiles, DarkMode, DownloadFolder, ManyDownloads, MiddleClick, Print, ScreenShare,
-    Settings, VaultServer,
+    DangerousFiles, DarkMode, DownloadFolder, ManyDownloads, MiddleClick, Popups, Print,
+    ScreenShare, Settings, VaultServer,
 };
 use berilo_vault_io::fill;
 
@@ -92,6 +92,12 @@ pub struct ReserveJob {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Task {
     Answer(RequestId, Answer),
+    /// A page wants a file; the window's dialog answers the request.
+    ChooseFile {
+        id: RequestId,
+        mode: ChooserMode,
+        accept: Vec<String>,
+    },
     OpenTab {
         view: ViewId,
         url: String,
@@ -1155,6 +1161,11 @@ impl Guard {
         tasks
     }
 
+    /// Whether the settings let a page open a window at all.
+    pub fn popups_allowed(&self) -> bool {
+        self.rules.popups != Popups::Block
+    }
+
     /// The views on screen now (a share needs its tab visible).
     pub fn set_visible(&mut self, views: &[ViewId]) {
         self.visible = views.iter().copied().collect();
@@ -1290,8 +1301,9 @@ impl Guard {
                     }
                 }
             }
-            // The system portal's chooser is not wired yet: nothing is picked.
-            Request::FileChooser { .. } => vec![Task::Answer(id, Answer::Files(Vec::new()))],
+            Request::FileChooser { mode, accept, .. } => {
+                vec![Task::ChooseFile { id, mode, accept }]
+            }
             _ => vec![Task::Answer(id, Answer::Deny)],
         }
     }

@@ -160,5 +160,9 @@ Keeping it small:
   (V8 `FromJust`). Lock a global only in a document that is not
   `about:blank`.
 - A Chromium prompt that draws in Chrome's own window (FedCM's account chooser,
-  digital credentials) ends the browser process in a windowless view. Turn
-  its feature off, or prove it in the harness, before a page can reach it.
+  digital credentials) ends the browser process in a windowless view.
+  Turn its feature off, or prove it in the harness, before a page can reach it.
+- A windowless view has no window size: `FileChooserMinWindowSize` cancels
+  every file dialog before `CefDialogHandler` hears of it.
+- Cancelling a pop-up in `on_before_popup` and loading its address in another
+  view loses `window.opener`; sign-in pages then stay blank.

@@ -606,19 +606,31 @@ wrap_life_span_handler! {
             target_disposition: WindowOpenDisposition,
             user_gesture: c_int,
             _popup_features: Option<&PopupFeatures>,
-            _window_info: Option<&mut WindowInfo>,
-            _client: Option<&mut Option<Client>>,
+            window_info: Option<&mut WindowInfo>,
+            client: Option<&mut Option<Client>>,
             _settings: Option<&mut BrowserSettings>,
-            _extra_info: Option<&mut Option<DictionaryValue>>,
+            extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut c_int>,
         ) -> c_int {
-            // Berilo opens every new window itself, as a tab of the same
-            // profile, after its own checks: the engine's popup is cancelled.
+            // A new window is always a tab of the same profile, never an OS
+            // window. A clicked one is made here, windowless, so the page keeps
+            // its opener; Berilo still decides and closes the refused. Any other
+            // is cancelled, and Berilo opens its address itself.
             let url = target_url.map(CefString::to_string).unwrap_or_default();
             let gesture = user_gesture != 0;
             let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
-            requests::hold(id(browser), Request::NewWindow { url, gesture, background, popup: true }, Held::Nothing);
-            1
+            let opener = id(browser);
+            let joined = gesture
+                && !background
+                && super::popups::adoptable(&url)
+                && match (window_info, client, extra_info) {
+                    (Some(info), Some(client), Some(extra)) => {
+                        super::popups::prepare(opener, &url, info, client, extra)
+                    }
+                    _ => false,
+                };
+            requests::hold(opener, Request::NewWindow { url, gesture, background, popup: true }, Held::Nothing);
+            c_int::from(!joined)
         }
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {

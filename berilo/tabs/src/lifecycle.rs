@@ -192,6 +192,23 @@ impl Lifecycle {
         Ok(())
     }
 
+    /// Gives `id` a view that already exists: a pop-up the engine made.
+    pub fn adopt<E: Engine>(
+        &mut self,
+        engine: &mut E,
+        profile: &mut Profile,
+        id: TabId,
+        view: ViewId,
+    ) {
+        if let Some(tab) = find_mut(profile, id) {
+            tab.state = TabState::Live;
+            self.views.insert(id, view);
+            self.by_view.insert(view, id);
+            // It was made at its opener's size.
+            engine.resize(view, self.size);
+        }
+    }
+
     /// Makes `id` live: a sleeping tab gets a new view loading its URL, a
     /// crashed one reloads. Counts as activity.
     pub fn wake<E: Engine>(

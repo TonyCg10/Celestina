@@ -1105,3 +1105,39 @@ None yet.
 - **Pass condition:** Berilo stays open, and the button still signs in through its window or redirect.
 - **Result:** not run
 - **Evidence:** [BER-26](../docs/evidence/2026-12-31-ber-26.md)
+
+## VAL-BER-27-1 — A sign-in in a pop-up finishes
+- **Status:** pending
+- **Related implementation:** BER-27
+- **Requires:** BER-27 landed and Berilo restarted
+- **Procedure:** sign in to Canva with Google.
+- **Pass condition:** the pop-up closes by itself and Canva shows the account.
+- **Result:** not run
+- **Evidence:** [BER-27](../docs/evidence/2026-12-31-ber-27.md)
+
+## VAL-BER-27-2 — A page opens the file chooser
+- **Status:** pending
+- **Related implementation:** BER-27
+- **Requires:** BER-27 landed and Berilo restarted
+- **Procedure:** on a site with an upload button, press it and pick a file.
+- **Pass condition:** the system chooser opens and the page gets the file.
+- **Result:** not run
+- **Evidence:** [BER-27](../docs/evidence/2026-12-31-ber-27.md)
+
+## VAL-BER-27-3 — The side buttons work on the home page
+- **Status:** pending
+- **Related implementation:** BER-27
+- **Requires:** BER-27 landed and Berilo restarted
+- **Procedure:** go from a site to the home page and press the mouse back button.
+- **Pass condition:** the site comes back.
+- **Result:** not run
+- **Evidence:** [BER-27](../docs/evidence/2026-12-31-ber-27.md)
+
+## VAL-BER-27-4 — An enlarged image has no tooltip over it
+- **Status:** pending
+- **Related implementation:** BER-27
+- **Requires:** BER-27 landed and Berilo restarted
+- **Procedure:** rest the pointer on a thumbnail that has a file name as title.
+- **Pass condition:** only the large image and its size badge show.
+- **Result:** not run
+- **Evidence:** [BER-27](../docs/evidence/2026-12-31-ber-27.md)

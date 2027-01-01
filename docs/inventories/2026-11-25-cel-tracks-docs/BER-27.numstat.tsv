@@ -1,0 +1,57 @@
+# BER-27 exact change inventory
+
+Base revision	8e78eb0a57fdfbd15e5935a3dbf0ebe5bddcb951
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/engine/src/cef/client.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/popups.rs
+Pathspec	berilo/engine/src/cef/state.rs
+Pathspec	berilo/engine/src/cef/switches.rs
+Pathspec	berilo/engine/src/seam.rs
+Pathspec	berilo/engine/tests/cef_harness.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/files.rs
+Pathspec	berilo/engine/tests/cef_harness_cases/popups.rs
+Pathspec	berilo/guard/src/lib.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/bench.rs
+Pathspec	berilo/src/window/page_files.rs
+Pathspec	berilo/src/window/page_files_tests.rs
+Pathspec	berilo/src/window/popups.rs
+Pathspec	berilo/src/window/popups_tests.rs
+Pathspec	berilo/src/window/viewer.rs
+Pathspec	berilo/src/window/viewer_tests.rs
+Pathspec	berilo/tabs/src/lifecycle.rs
+Pathspec	docs/evidence/2026-12-31-ber-27.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-27.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/standards/traps.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+36	0	627a4726f44e10940e43c2ba6f6344056754f28266a8829fe419b16600cd6097	berilo/VALIDATION.md
+19	7	99477de603640c3197d449308ab10a2ac1f05c5a081d0c5b8ca4306cf5639eda	berilo/engine/src/cef/client.rs
+46	3	0d153e9d7e9deb3b80ec169998b6e7a5dd1005507c0995f75478e3ac7b88b184	berilo/engine/src/cef/mod.rs
+106	0	e3060b8d7aac3a3a351c0c18ecd3d16fc401d168f802911105731697c6adb469	berilo/engine/src/cef/popups.rs
+10	0	94304a25d7cd99046f4316503c9089d40d80b79ba579b74904018fc70ce02c61	berilo/engine/src/cef/state.rs
+3	1	2f2e207542141ba5edb3901c784d6b42bacfb16b4db199ca12f7a82e916b3c1d	berilo/engine/src/cef/switches.rs
+9	0	bf32c24e3584b2f0a2b9da9d970634eca678ec190ba2c33bcc5992f2e4f4dbce	berilo/engine/src/seam.rs
+6	0	8f54fad2c4a284d23013e85f42bc9ff9247d6761faff21e514f378839c2cb15b	berilo/engine/tests/cef_harness.rs
+30	0	9c3669454c3562c501916f6ba11bb40ae002fe2a9429e887780df43139c61259	berilo/engine/tests/cef_harness_cases/files.rs
+44	0	0ab04cc443afde653caea3a3ffa917832476551efb6df2c9195e3e7d55142bc1	berilo/engine/tests/cef_harness_cases/popups.rs
+18	6	bd75d56de24d380d8ca17bc01d6f5f77d4345710e18c835f6cb79f67d8b4e865	berilo/guard/src/lib.rs
+55	3	ab7e52d8f3102049bbfd4aecfa75307aed12d2479b155687658121eb7d764df1	berilo/src/window.rs
+21	3	c1282491350382b4cf89ef1d3ff7567672e3a1b8112802b39ed6dcef0e43b6d1	berilo/src/window/bench.rs
+101	0	e42fd38c5bfc7a923833d1039c306cf1329cb7d55f57ed3f5ae5a2c4c05809f6	berilo/src/window/page_files.rs
+73	0	649233a5a115096d3b321f1a22f6e3e65adbba219a6aea82e76227e5d2aef333	berilo/src/window/page_files_tests.rs
+73	0	3bf63bd07d47187f9f460749c8440fb0bfb77b2e53b02ae2f3be6fceedc8302a	berilo/src/window/popups.rs
+77	0	b0f954b084395db61a3c36accb2fe41eeab143f6acc575abb875d7a4563f0562	berilo/src/window/popups_tests.rs
+8	0	22f9b3af00992d7bfadb52ac25faaf211ebc3cab331fab2d127ca3cf11ee31ef	berilo/src/window/viewer.rs
+36	0	12306a7d94fa033f47cacb4bf54686f40669ae2b410d372937148f34950d3d9e	berilo/src/window/viewer_tests.rs
+17	0	f25e3ae8dd1be1e02dbbd590058548d73836a837725e5fd615b9b69de1551e5b	berilo/tabs/src/lifecycle.rs
+49	0	db11ac3fed468914fec357dcb29785e8abf30646bc67eb621f1f0fe9fd61c2e3	docs/evidence/2026-12-31-ber-27.md
+57	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-27.numstat.tsv
+1	0	e436d30b6a8dc3fcfcfb56140ff2f9e4c997675970cc6aa9020c9c4e74d313d5	docs/plans/active/2026-11-25-cel-tracks-docs.md
+6	2	93809a2635b01765df134b44d4f2290d4676e0a2220ddc4be7d44891b61b82f1	docs/standards/traps.md
+7	0	50d905e1f85ae69bd7c95da984847f515463fc7dfedc798d53d57ef76c835f7b	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

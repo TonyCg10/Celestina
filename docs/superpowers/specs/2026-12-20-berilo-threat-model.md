@@ -319,6 +319,13 @@ request: a camera already on stays on until its page lets it go; a notification 
   without it (11, R6): then at most 20 a minute per tab and 60 per profile, `http:` or `https:` only. A link
   the person opens in a tab (middle or Ctrl click) is not a pop-up.
 - Redirect guard and phishing check run on every top-level and frame navigation, redirects included.
+- A pop-up a click opens is made by the engine, windowless, and shown as that tab, so the page keeps
+  `window.opener` and its `window.close()` closes the tab: sign-ins need both (BER-27). It is made only when
+  the settings do not block pop-ups and the address is `http(s):` or blank; Berilo still decides and closes
+  the refused. Its first request may leave before that decision. Every other pop-up is cancelled and opened
+  by address, without an opener.
+- A page's file dialog opens the system's (portal), one at a time; only what the person picks there reaches
+  the page. A page's save dialog is answered with nothing: it would skip 5.6.
 - JavaScript dialogs: sheet on the tab, naming the site; a background tab queues its dialog and marks
   the tab, it never takes focus; mute after three.
 - HTTP authentication: native sheet with site and realm; nothing stored; a request from a cross-site

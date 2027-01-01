@@ -68,6 +68,16 @@ pub struct Shared {
     pub dropped: std::collections::HashSet<i32>,
     /// DevTools browsers CEF created, for the engine to adopt.
     pub adopt: Vec<(crate::seam::ViewId, cef::Browser)>,
+    /// Pop-ups made and not yet taken: opener, pop-up, address asked.
+    pub popups: Vec<(crate::seam::ViewId, crate::seam::ViewId, String)>,
+    /// Pop-ups refused before CEF finished making them.
+    pub refused: Vec<crate::seam::ViewId>,
+    /// How many pop-ups have been made, for their ids.
+    pub popup_count: u32,
+    /// Frames come by copy, not as dmabuf.
+    pub cpu_frames: bool,
+    /// The settings block pop-ups.
+    pub popups_blocked: bool,
     /// Bridge messages dropped as malformed or unknown.
     pub bridge_dropped: u64,
     pub phishing_passed: Passed,

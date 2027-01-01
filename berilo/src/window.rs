@@ -78,9 +78,15 @@ mod glance;
 #[cfg(test)]
 mod glance_tests;
 mod live;
+mod page_files;
+#[cfg(test)]
+mod page_files_tests;
 mod page_menu;
 mod page_read;
 mod panes;
+mod popups;
+#[cfg(test)]
+mod popups_tests;
 mod profiles;
 mod save_offer;
 #[cfg(test)]
@@ -369,6 +375,13 @@ pub struct Browser<E: Host> {
     taken: focus_list::Taken,
     /// The frame whose image viewer is up, and the size keys held on it.
     viewer: Option<viewer::Viewer>,
+    /// A page waiting for a file, and how many have asked.
+    file_ask: Option<page_files::FileAsk>,
+    file_asks: u32,
+    /// Tabs' views that are pop-ups, with the tab that opened each.
+    popup_views: HashMap<ViewId, Option<TabId>>,
+    /// The views this pump says are gone, whichever window hears of them.
+    just_closed: Vec<ViewId>,
     viewer_taken: focus_list::Taken,
     /// The windows told they lost the keyboard.
     inactive: HashSet<Option<WindowId>>,
@@ -462,6 +475,10 @@ impl<E: Host> Browser<E> {
             menu_field: None,
             taken: focus_list::Taken::default(),
             viewer: None,
+            file_ask: None,
+            file_asks: 0,
+            popup_views: HashMap::new(),
+            just_closed: Vec::new(),
             viewer_taken: focus_list::Taken::default(),
             inactive: HashSet::new(),
             captures: HashMap::new(),
@@ -958,6 +975,8 @@ impl<E: Host> Browser<E> {
                 (owner.unwrap_or(back), event)
             })
             .collect();
+        // A pop-up closed before it had its tab belongs to no window yet.
+        self.just_closed = popups::closed_views(events.iter().map(|(_, e)| e));
         for window in self.windows() {
             let (mine, rest) = events.into_iter().partition(|(w, _)| *w == window);
             events = rest;
@@ -965,6 +984,9 @@ impl<E: Host> Browser<E> {
                 self.pump_window(mine.into_iter().map(|(_, e)| e).collect(), now, cx);
             }
         }
+        // Every window has taken its pop-ups: the rest were refused.
+        self.engine.close_unclaimed_popups();
+        self.engine.set_popups(self.guard.popups_allowed());
         self.enter(back);
         self.arm();
     }
@@ -975,6 +997,9 @@ impl<E: Host> Browser<E> {
         self.guard.set_glances(self.glance_views());
         let mut redraw = false;
         let mut tasks = self.guard.expire(now);
+        let mut closed = popups::closed_views(&events);
+        closed.extend_from_slice(&self.just_closed);
+        let mut gone = self.popups_gone(&closed);
         for event in &events {
             self.tabs.apply(&mut self.profile, event);
         }
@@ -1064,8 +1089,10 @@ impl<E: Host> Browser<E> {
                     redraw = true;
                 }
                 EngineEvent::Tooltip { view, text } => {
-                    // A view behind has nothing to show, only to take back.
-                    if text.is_none() || self.front_view() == Some(view) {
+                    // A view behind has nothing to show, only to take back; over an
+                    // open image viewer the page's title would cover the picture.
+                    if text.is_none() || (self.front_view() == Some(view) && !self.viewer_up(view))
+                    {
                         let (text, now) = (text.as_deref(), Instant::now());
                         self.ui.web.hover.tooltip(view, text, now);
                     }
@@ -1154,6 +1181,9 @@ impl<E: Host> Browser<E> {
         let mut effects = self.run_tasks(tasks);
         effects.extend(self.ui.home_arrived(&self.profile));
         self.apply(effects, cx);
+        // One that closed before it had its tab has it now.
+        gone.extend(self.popups_gone(&closed));
+        self.close_popup_tabs(gone, cx);
         self.flush_sheet(cx);
         if let Some((text, html, png)) = self.pending_copy.take() {
             let offers = crate::clipboard::copy_offers(text, html, png);
@@ -1194,6 +1224,7 @@ impl<E: Host> Browser<E> {
         for task in tasks {
             match task {
                 Task::Answer(id, answer) => self.engine.answer(id, answer),
+                Task::ChooseFile { id, mode, accept } => self.page_wants_file(id, mode, accept),
                 Task::Share(out) => self.share_out(out),
                 Task::OpenTab {
                     view,
@@ -1204,7 +1235,10 @@ impl<E: Host> Browser<E> {
                     let space = opener
                         .and_then(|tab| self.profile.space_of(tab))
                         .unwrap_or_else(|| self.ui.space());
-                    if background {
+                    let popup = opener.and_then(|_| self.engine.take_popup(view, &url));
+                    if let Some(popup) = popup {
+                        effects.extend(self.open_popup_tab(space, opener, &url, popup));
+                    } else if background {
                         self.open_behind(space, opener, &url);
                     } else {
                         effects.extend(self.ui.open_url_tab_in(
@@ -2316,8 +2350,25 @@ impl<E: Host + 'static> App for Browser<E> {
         }
     }
 
+    /// The mouse's side buttons over the window's own pages; over a web page
+    /// they reach the engine with the rest of the pointer.
+    fn navigate(&mut self, forward: bool, cx: &mut AppCx<'_>) {
+        self.enter(cx.window());
+        self.navigate(|engine, view| {
+            if forward {
+                engine.forward(view);
+            } else {
+                engine.back(view);
+            }
+        });
+        cx.redraw();
+    }
+
     fn chosen(&mut self, tag: u32, paths: Vec<PathBuf>, cx: &mut AppCx<'_>) {
         self.enter(cx.window());
+        if self.page_file_chosen(tag, &paths) {
+            return;
+        }
         if matches!(
             tag,
             settings_flow::CHOOSE_PACKAGE_FILE | settings_flow::CHOOSE_PACKAGE_FOLDER
@@ -2449,6 +2500,7 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn message(&mut self, msg: Message, cx: &mut AppCx<'_>) {
         self.message_here(msg, cx);
+        self.open_page_chooser(cx);
         self.reconcile_windows(cx);
     }
 

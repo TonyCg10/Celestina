@@ -1,5 +1,6 @@
 //! The window tests' fake engine and bench: a `Browser` on a login page and the windows that draw it, no compositor.
 
+use std::path::PathBuf;
 use std::{
     cell::Cell,
     collections::HashMap,
@@ -52,6 +53,12 @@ pub(super) struct Fake {
     pub(super) sent: Vec<(ViewId, Option<String>, String, String)>,
     /// `send`: the input forwarded to the page.
     pub(super) inputs: Vec<InputEvent>,
+    /// `back` and `forward`, in order (`true`: forward).
+    pub(super) history: Vec<bool>,
+    /// What `take_popup` hands over: opener, pop-up.
+    pub(super) popup: Option<(ViewId, ViewId)>,
+    /// `answer` of files: the request and the paths.
+    pub(super) answers: Vec<(RequestId, Vec<PathBuf>)>,
     /// What `picture` answers: each view's page from its creation on.
     pub(super) pictures: HashMap<ViewId, (NonZeroU32, (u32, u32), u64)>,
     /// What the next `drain` hands over.
@@ -78,8 +85,15 @@ impl Engine for Fake {
         self.pictures.remove(&view);
     }
     fn navigate(&mut self, _: ViewId, _: &str) {}
-    fn back(&mut self, _: ViewId) {}
-    fn forward(&mut self, _: ViewId) {}
+    fn take_popup(&mut self, opener: ViewId, _: &str) -> Option<ViewId> {
+        self.popup.take_if(|(from, _)| *from == opener).map(|p| p.1)
+    }
+    fn back(&mut self, _: ViewId) {
+        self.history.push(false);
+    }
+    fn forward(&mut self, _: ViewId) {
+        self.history.push(true);
+    }
     fn reload(&mut self, _: ViewId) {}
     fn stop(&mut self, _: ViewId) {}
     fn resize(&mut self, _: ViewId, _: ViewSize) {}
@@ -90,7 +104,11 @@ impl Engine for Fake {
     fn cdp(&mut self, _: ViewId, _: CdpCall) -> u32 {
         0
     }
-    fn answer(&mut self, _: RequestId, _: Answer) {}
+    fn answer(&mut self, id: RequestId, answer: Answer) {
+        if let Answer::Files(paths) = answer {
+            self.answers.push((id, paths));
+        }
+    }
     fn drain(&mut self) -> Vec<EngineEvent> {
         std::mem::take(&mut self.events)
     }

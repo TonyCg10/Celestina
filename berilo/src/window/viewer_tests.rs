@@ -273,3 +273,39 @@ fn a_window_that_loses_the_keyboard_holds_no_key() {
     desk.release(PLUS);
     assert_eq!(desk.page_got_keys(), 2);
 }
+
+#[test]
+fn the_page_tooltip_stays_off_an_open_viewer() {
+    let mut desk = Desk::new();
+    let view = desk.view();
+    let tip = |desk: &mut Desk, text: &str| {
+        let text = Some(text.to_owned());
+        desk.events(vec![EngineEvent::Tooltip { view, text }]);
+    };
+    let later = || Instant::now() + Duration::from_secs(10);
+    desk.b
+        .browser
+        .ui
+        .web
+        .hover
+        .moved(100.0, 100.0, Instant::now());
+    // Asked before the viewer opened: taken back by it.
+    tip(&mut desk, "foto.jpg");
+    desk.viewer(ViewerState::Open);
+    assert!(!desk.b.browser.ui.web.hover.ripen(later()));
+    // Asked while it is up: never set.
+    tip(&mut desk, "otra.jpg");
+    assert!(!desk.b.browser.ui.web.hover.ripen(later()));
+    desk.viewer(ViewerState::Closed);
+    tip(&mut desk, "foto.jpg");
+    assert!(desk.b.browser.ui.web.hover.ripen(later()));
+}
+
+#[test]
+fn the_side_buttons_move_through_history() {
+    let mut desk = Desk::new();
+    for forward in [false, true] {
+        App::navigate(&mut desk.b.browser, forward, &mut desk.b.main.cx());
+    }
+    assert_eq!(desk.b.browser.engine.history, [false, true]);
+}

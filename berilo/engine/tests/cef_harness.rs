@@ -31,12 +31,16 @@ use berilo_engine::{
 mod fedcm;
 #[path = "cef_harness_cases/fields.rs"]
 mod fields;
+#[path = "cef_harness_cases/files.rs"]
+mod files;
 #[path = "cef_harness_cases/icons.rs"]
 mod icons;
 #[path = "cef_harness_cases/permissions.rs"]
 mod permissions;
 #[path = "cef_harness_cases/policy.rs"]
 mod policy;
+#[path = "cef_harness_cases/popups.rs"]
+mod popups;
 #[path = "cef_harness_cases/servers.rs"]
 mod servers;
 #[path = "cef_harness_cases/signup.rs"]
@@ -2603,6 +2607,8 @@ fn main() -> ExitCode {
             singleton_relaunch_opens_nothing,
         ),
         ("webauthn_fails_fast", webauthn_fails_fast),
+        ("popup_reaches_its_opener", popups::popup_reaches_its_opener),
+        ("file_input_asks_berilo", files::file_input_asks_berilo),
         ("fedcm_asks_no_provider", fedcm::fedcm_asks_no_provider),
         (
             "digital_credentials_open_no_dialog",
