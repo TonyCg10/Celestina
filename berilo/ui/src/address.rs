@@ -469,7 +469,7 @@ fn lead_of(kind: &Kind, excepted: bool) -> &'static str {
 
 /// The width the resting bar leaves its text in a column `inner` px wide.
 fn resting_room(ui: &Ui, inner: f32, stop: bool, theme: &Theme) -> f32 {
-    let buttons = 2 + usize::from(stop);
+    let buttons = 2 + usize::from(stop) + ui.reader_buttons();
     // The recording mark is one more child before the buttons.
     let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
     let mark_px = mark.map_or(0.0, |_| LEAD + theme.spacing.sm);
@@ -727,8 +727,9 @@ fn trailing(ui: &Ui, key: bool, stop: bool, cx: &ViewCx<'_>) -> Vec<View> {
     if let Some(icon) = ui.active.and_then(|tab| ui.recording_icon(tab)) {
         out.push(glyph(k_recording(), icon, LEAD, Role::Accent));
     }
+    out.extend(super::reader::address_buttons(ui, cx));
     out.extend(key.then(|| super::vault::key_button(cx)));
-    out.push(shield_button(cx));
+    out.push(super::shield::shield_button(ui, cx));
     out
 }
 
@@ -742,11 +743,6 @@ pub(super) fn share_stop_button(cx: &ViewCx<'_>) -> View {
         cx,
     )
     .size(BUTTON, BUTTON)
-}
-
-/// The blocker's shield.
-pub(super) fn shield_button(cx: &ViewCx<'_>) -> View {
-    icon_button(k_shield(), "shield", Label::new(copy::BLOCKER), true, cx).size(BUTTON, BUTTON)
 }
 
 /// Where the suggestions card hangs in a window `window_w` wide: under the

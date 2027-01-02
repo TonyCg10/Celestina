@@ -36,6 +36,13 @@ pub trait Host: Engine {
         max: usize,
         timeout: std::time::Duration,
     ) -> berilo_engine::FetchId;
+    /// [`Host::fetch`] that no other origin may answer.
+    fn fetch_pinned(
+        &mut self,
+        url: &str,
+        max: usize,
+        timeout: std::time::Duration,
+    ) -> berilo_engine::FetchId;
     /// Starts a vault site icon's fetch.
     fn fetch_icon(&mut self, url: &str) -> berilo_engine::FetchId;
     /// One screen-share frame (RGBA) to a frame; false when dropped.
@@ -80,6 +87,15 @@ impl Host for CefEngine {
         timeout: std::time::Duration,
     ) -> berilo_engine::FetchId {
         CefEngine::fetch(self, url, max, timeout)
+    }
+
+    fn fetch_pinned(
+        &mut self,
+        url: &str,
+        max: usize,
+        timeout: std::time::Duration,
+    ) -> berilo_engine::FetchId {
+        CefEngine::fetch_pinned(self, url, max, timeout)
     }
 
     fn fetch_icon(&mut self, url: &str) -> berilo_engine::FetchId {

@@ -312,6 +312,7 @@ dependencies = [
  "berilo-downloads",
  "berilo-engine",
  "berilo-gallery",
+ "berilo-gesture",
  "berilo-guard",
  "berilo-packages",
  "berilo-page",
@@ -319,11 +320,13 @@ dependencies = [
  "berilo-print",
  "berilo-profiles",
  "berilo-prompts",
+ "berilo-reader",
  "berilo-session-io",
  "berilo-settings",
  "berilo-settings-io",
  "berilo-settings-ui",
  "berilo-share",
+ "berilo-sponsor",
  "berilo-tabs",
  "berilo-ui",
  "berilo-vault-io",
@@ -368,6 +371,19 @@ dependencies = [
  "berilo-core",
  "berilo-engine",
  "serde_json",
+ "url",
+]
+
+[[package]]
+name = "berilo-consent"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "berilo-core",
+ "berilo-world",
+ "percent-encoding",
+ "serde_json",
+ "sha2",
  "url",
 ]
 
@@ -428,15 +444,19 @@ version = "0.1.0"
 dependencies = [
  "berilo-core",
  "berilo-engine",
+ "berilo-print",
  "celestina-core",
  "rustix",
+ "selenita-core",
 ]
 
 [[package]]
 name = "berilo-engine"
 version = "0.1.0"
 dependencies = [
+ "berilo-consent",
  "berilo-core",
+ "berilo-world",
  "berilo-zoom",
  "cef",
  "celestina-wayland",
@@ -453,9 +473,13 @@ dependencies = [
 name = "berilo-engine-harness"
 version = "0.1.0"
 dependencies = [
+ "berilo-consent",
  "berilo-engine",
  "berilo-packages",
+ "berilo-print",
+ "berilo-reader",
  "berilo-zoom",
+ "png",
  "rustix",
 ]
 
@@ -468,6 +492,10 @@ dependencies = [
  "serde_json",
  "url",
 ]
+
+[[package]]
+name = "berilo-gesture"
+version = "0.1.0"
 
 [[package]]
 name = "berilo-guard"
@@ -563,6 +591,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-reader"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "berilo-session-io"
 version = "0.1.0"
 dependencies = [
@@ -575,6 +611,7 @@ name = "berilo-settings"
 version = "0.1.0"
 dependencies = [
  "berilo-core",
+ "berilo-reader",
  "toml",
  "url",
 ]
@@ -609,6 +646,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "berilo-sponsor"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "url",
+]
+
+[[package]]
 name = "berilo-tabs"
 version = "0.1.0"
 dependencies = [
@@ -633,6 +679,7 @@ dependencies = [
  "berilo-page",
  "berilo-profiles",
  "berilo-prompts",
+ "berilo-reader",
  "berilo-session-io",
  "berilo-settings",
  "berilo-settings-ui",
@@ -685,6 +732,7 @@ dependencies = [
  "berilo-core",
  "berilo-engine",
  "berilo-gallery",
+ "berilo-gesture",
  "berilo-settings",
  "berilo-settings-ui",
  "berilo-vault-io",
@@ -699,6 +747,14 @@ dependencies = [
  "taffy",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "berilo-world"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

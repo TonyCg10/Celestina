@@ -1240,3 +1240,48 @@ None yet.
 - **Pass condition:** only the chosen ones land in Descargas/<site>; the progress bar moves and Abrir carpeta opens the folder; nothing downloads before the press.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-30.md)
+
+## VAL-BER-31-1 — Cookie notices are rejected
+- **Status:** pending
+- **Related implementation:** BER-31
+- **Requires:** BER-31 landed and Berilo restarted
+- **Procedure:** open three sites with a consent notice and look at the shield; on one of them use the card button that leaves the site to you, then reload.
+- **Pass condition:** the notice closes without accepting; the shield says what came of it; an orange dot and one capsule appear only when the site stored acceptance; nothing is touched on a site left to you.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-31.md)
+
+## VAL-BER-31-2 — Reading mode
+- **Status:** pending
+- **Related implementation:** BER-31
+- **Requires:** BER-31 landed and Berilo restarted
+- **Procedure:** on a news article press the book button or Ctrl+Alt+R, change the appearance, press Esc.
+- **Pass condition:** the article is drawn over the page with the chosen look, kept after a restart; leaving shows the page as it was.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-31.md)
+
+## VAL-BER-31-3 — SponsorBlock skips sponsored parts
+- **Status:** pending
+- **Related implementation:** BER-31
+- **Requires:** BER-31 landed and Berilo restarted
+- **Procedure:** turn it on in `Ajustes`, play a YouTube video with a sponsor segment, press `Deshacer` once.
+- **Pass condition:** the part is skipped and the capsule offers `Deshacer`; with the switch off nothing is skipped.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-31.md)
+
+## VAL-BER-31-4 — Mouse gestures
+- **Status:** pending
+- **Related implementation:** BER-31
+- **Requires:** BER-31 landed and Berilo restarted
+- **Procedure:** hold the right button and draw left, right, up then down, down, and down then right; then right-click without moving.
+- **Pass condition:** back, forward, reload, new tab and close tab, with the trail and its name; a plain right-click opens the menu on release.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-31.md)
+
+## VAL-BER-31-5 — Full-page capture
+- **Status:** pending
+- **Related implementation:** BER-31
+- **Requires:** BER-31 landed and Berilo restarted
+- **Procedure:** on a long page open the page menu and take the full-page capture, at your usual scale; try one with a full-window hero.
+- **Pass condition:** Selenita opens the PNG with the whole page painted; the view returns to its size and scroll; the card says so when the page grew.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-31.md)

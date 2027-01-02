@@ -197,7 +197,7 @@ fn a_key_launch_records_without_the_window() {
         (selenita_engine::flags::Launch::RecordFocused, What::Focused),
         (selenita_engine::flags::Launch::RecordWindow, What::Window),
     ] {
-        let mut app = app().launched(launch);
+        let mut app = app().launched(launch.clone());
         let effects = app.react(Message::Launch(launch));
         assert!(toggled(&effects).is_some_and(|request| request.what == what));
         assert!(!effects

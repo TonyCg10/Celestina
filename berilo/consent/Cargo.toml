@@ -1,0 +1,29 @@
+# Berilo's answer to cookie notices: the script that rejects them and what the site stored afterwards. A pure package, apart so the rules for hostile input sit in one place and the browser crate stays under the crate size cap.
+[package]
+name = "berilo-consent"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's cookie notice rejection: pinned rules, click guard, stored-consent parsers and states"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# Which registrable domain a host belongs to: the owner of that rule, with no
+# window.
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+# The stored consents that are base64 (Didomi, TCF), JSON and percent-encoded;
+# the versions the workspace already locks.
+base64 = "0.23"
+percent-encoding = "2"
+serde_json = "1"
+url = "2.5.9"
+# The world of its own the script runs in.
+berilo-world = { path = "../world" }
+
+[dev-dependencies]
+# The vendored files against the hashes upstream has.
+sha2 = "0.10"

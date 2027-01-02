@@ -27,6 +27,10 @@ use berilo_engine::{
     PermissionKind, Request, RequestId, ResourceVerdict, ViewId, ViewSize,
 };
 
+#[path = "cef_harness_cases/capture.rs"]
+mod capture;
+#[path = "cef_harness_cases/consent.rs"]
+mod consent;
 #[path = "cef_harness_cases/fedcm.rs"]
 mod fedcm;
 #[path = "cef_harness_cases/fields.rs"]
@@ -41,6 +45,8 @@ mod permissions;
 mod policy;
 #[path = "cef_harness_cases/popups.rs"]
 mod popups;
+#[path = "cef_harness_cases/reader.rs"]
+mod reader;
 #[path = "cef_harness_cases/resolver.rs"]
 mod resolver;
 #[path = "cef_harness_cases/samples.rs"]
@@ -53,6 +59,8 @@ mod signup;
 mod site_data;
 #[path = "cef_harness_cases/video.rs"]
 mod video;
+#[path = "cef_harness_cases/world.rs"]
+mod world;
 
 use servers::accept_each;
 
@@ -2762,7 +2770,79 @@ fn main() -> ExitCode {
         ),
         ("typing_keeps_its_letters", video::typing_keeps_its_letters),
         ("no_video_keeps_the_key", video::no_video_keeps_the_key),
+        (
+            "page_sees_neither_world_nor_binding",
+            world::page_sees_neither_world_nor_binding,
+        ),
+        (
+            "patched_prototypes_do_not_reach_it",
+            world::patched_prototypes_do_not_reach_it,
+        ),
+        (
+            "a_cross_site_and_nested_frame_are_armed",
+            world::a_cross_site_and_nested_frame_are_armed,
+        ),
+        (
+            "an_attached_frame_never_hangs",
+            world::an_attached_frame_never_hangs,
+        ),
+        (
+            "a_main_world_message_is_dropped",
+            world::a_main_world_message_is_dropped,
+        ),
+        (
+            "runtime_enable_is_never_noticed",
+            world::runtime_enable_is_never_noticed,
+        ),
+        (
+            "a_document_answers_for_as_long_as_it_stays",
+            world::a_document_answers_for_as_long_as_it_stays,
+        ),
+        (
+            "a_page_already_open_gets_the_script",
+            world::a_page_already_open_gets_the_script,
+        ),
+        (
+            "a_frame_gets_the_script_by_its_address",
+            world::a_frame_gets_the_script_by_its_address,
+        ),
+        (
+            "the_real_scripts_share_the_world",
+            world::the_real_scripts_share_the_world,
+        ),
+        (
+            "reading_mode_draws_an_article_and_leaves",
+            reader::reading_mode_draws_an_article_and_leaves,
+        ),
+        (
+            "each_platform_ends_rejected_or_failed",
+            consent::each_platform_ends_rejected_or_failed,
+        ),
+        (
+            "a_notice_that_only_accepts_is_left",
+            consent::a_notice_that_only_accepts_is_left,
+        ),
+        (
+            "a_site_left_to_the_person_is_not_touched",
+            consent::a_site_left_to_the_person_is_not_touched,
+        ),
+        (
+            "the_scripts_cost_is_measured",
+            consent::the_scripts_cost_is_measured,
+        ),
         ("notification_through_bridge", notification_through_bridge),
+        (
+            "a_tall_page_is_captured_whole",
+            capture::a_tall_page_is_captured_whole,
+        ),
+        (
+            "a_shot_given_up_leaves_the_view_as_it_was",
+            capture::a_shot_given_up_leaves_the_view_as_it_was,
+        ),
+        (
+            "a_page_that_closes_itself_ends_its_shot",
+            capture::a_page_that_closes_itself_ends_its_shot,
+        ),
         (
             "empty_frame_keeps_its_interfaces",
             empty_frame_keeps_its_interfaces,

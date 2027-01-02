@@ -82,18 +82,20 @@ impl<E: Host> Browser<E> {
         ok
     }
 
-    /// Deletes one site's cookies and storage.
-    pub(super) fn clear_site(&mut self, name: &str) {
+    /// Deletes one site's cookies and storage; whether all of it went.
+    pub(super) fn clear_site(&mut self, name: &str) -> bool {
         let Some(session) = self.session() else {
-            return;
+            return false;
         };
         let open = self.profile.spaces.iter().flat_map(|s| &s.tabs);
         let open = open.chain(&self.profile.pinned).map(|t| t.url.as_str());
         let visited = self.ui.library().0.entries().iter().map(|e| e.url.as_str());
-        if !sites::clear(&mut self.engine, &session, name, visited.chain(open)) {
+        let cleared = sites::clear(&mut self.engine, &session, name, visited.chain(open));
+        if !cleared {
             self.notice(copy::SITE_FAILED);
         }
         self.read_sites();
+        cleared
     }
 
     /// A button of the history, import or factory sheet.

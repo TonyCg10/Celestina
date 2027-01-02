@@ -120,6 +120,7 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
     let mut facts = Facts {
         notes: vec![
             ("never_sleep", copy::sites_count(values.never_sleep.len())),
+            ("cookie_sites", copy::sites_count(values.cookie_sites.len())),
             ("vault_never", copy::sites_count(ui.settings.vault_never)),
             (
                 "permission_sites",

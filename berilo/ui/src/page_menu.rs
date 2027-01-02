@@ -26,6 +26,8 @@ pub enum PageAction {
     Print,
     /// List the page's images to download them.
     Images,
+    /// Take a picture of the whole page and show it in Selenita.
+    Capture,
     /// Open in a new tab behind the shown one.
     Open(String),
     OpenInSpace(String, SpaceId),
@@ -243,6 +245,7 @@ impl Ui {
         rows.menu.inert(MenuItem::separator());
         if self.active_url(profile).is_some_and(is_web) {
             rows.push(item(copy::PAGE_IMAGES, "images"), PageAction::Images);
+            rows.push(item(copy::PAGE_CAPTURE, "camera"), PageAction::Capture);
         }
         let mut print = item(copy::PAGE_PRINT, "printer");
         print.key = self.key_label(ShortcutId::Print);

@@ -21,7 +21,7 @@ fn main() -> ExitCode {
         Ok(args) => args,
         Err(problem) => {
             eprintln!(
-                "selenita: {problem}\nusage: selenita [--screenshot screen|window|region] [--record] [--record-focused] [--stop] [--exit-after SECONDS] [--metrics] [--log-sections]"
+                "selenita: {problem}\nusage: selenita [--screenshot screen|window|region] [--record] [--record-focused] [--stop] [--open-capture PATH] [--exit-after SECONDS] [--metrics] [--log-sections]"
             );
             return ExitCode::from(2);
         }
@@ -49,7 +49,9 @@ fn main() -> ExitCode {
     }
     // A key binding's request goes to the running instance when there is
     // one; otherwise this launch becomes the instance and does it itself.
-    if app::meeting(args.launch) == app::Meeting::Forward && app::forward(args.launch) {
+    if app::meeting(args.launch.clone()) == app::Meeting::Forward
+        && app::forward(args.launch.clone())
+    {
         return ExitCode::SUCCESS;
     }
     // Claim the name before any window exists: a second launch hands over to
@@ -69,12 +71,16 @@ fn main() -> ExitCode {
     let app = Selenita::new(mode)
         .accented(accent)
         .logging_sections(args.common.log_sections)
-        .launched(args.launch)
+        .launched(args.launch.clone())
         .publishing(publisher);
     let queue = app.capture_queue();
     let pictures = app.picture_wake();
     let record_queue = app.record_queue();
-    let options = app::window_options(args.launch, args.common.exit_after, args.common.metrics);
+    let options = app::window_options(
+        args.launch.clone(),
+        args.common.exit_after,
+        args.common.metrics,
+    );
     let launch = args.launch;
     let outcome = run(app, options, |sender| {
         raise.connect_sender(sender.clone());

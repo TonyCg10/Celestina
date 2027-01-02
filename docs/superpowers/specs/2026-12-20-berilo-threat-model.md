@@ -11,6 +11,9 @@ manages every item type, adds an own password and fetches site icons; 4.4 and 7 
 Amended by BER-29 (2027-01-01, design
 [`2027-01-01-berilo-zoom-original-design.md`](2027-01-01-berilo-zoom-original-design.md)): the image
 zoom looks for a sharper original; 6.5 holds the whole of it, and 3, 4.4, 4.5 and 6.1 point there.
+Amended by BER-31 (2027-01-01, design
+[`2027-01-01-berilo-extras-design.md`](2027-01-01-berilo-extras-design.md), 3.2): Berilo has an isolated world
+of its own in pages; 6.7 holds the whole of it, and 3, 4.4 and 6.1 point there.
 
 Inputs: the spec and the plan; engine study §12–§14 and the spike report with its probes
 (`/home/toni/CODIGO/docs/estudios/2026-12-20-navegador-motores.md`,
@@ -88,6 +91,8 @@ Terms used below:
 | T5 | Stolen disk | Read everything at rest | Nothing decrypted from the vault is ever written; `rbw`'s cache holds only ciphertext and tokens; `own.json` (7.8) holds the vault keys sealed under the own password; state files 0600; no crash dumps, no core files; logs carry no URL beyond the origin (8.3) | Site sessions, history and the icon cache (`iconos.bin`, up to 512 visited hosts; neither is written with history off) and the zoom's memory of sites (6.5) of both profiles are readable unless the disk is encrypted. The encrypted vault can be attacked offline at the cost of the account's KDF, and `own.json` at the cost of the own password, with no limit on tries |
 | T6 | Compromised Bitwarden server | Serve any ciphertext, keys and KDF parameters; see sync times and the address | MAC required and KDF floor in the suite's `rbw` build (D1); optional first-fill confirmation, off by default (D2); fill never without a click; the only fetch named by vault data is a site icon (7.9) | Items the server invents (audit F4) and swapped fields (F5) reach the panel; a person who chooses such an item on the wrong host loses that password |
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
+| T8 | Page abusing the messages of Berilo's world | A page that took its renderer over can say anything the world's scripts can, as often as it likes | Closed set, caps, gestures as 6.1 (6.7) | It can trigger its own function, on its own tab |
+| T9 | Vendored cookie rules or engine gone bad | A pinned version can look at and click what the pages that run it show | Pinned commit checked by hash, diff read at update, isolated world, every click judged by house code (6.8) | It clicks or reads what those pages show, and could send it only through the page |
 
 ## 4. Engine
 
@@ -189,8 +194,14 @@ the CEF package. That is the price of the anti-goal "no background services" and
 - `Engine::cdp` takes a closed enum, not a method string. v1 set: `Emulation.setEmulatedMedia`,
   `Emulation.setAutoDarkModeOverride`, `Page.printToPDF`; BER-11 adds `Storage.clearDataForOrigin`, only
   for an origin of Berilo's own list, sent to a hidden blank view. Adding one is a change to a sensitive file.
-  Never in production: `Runtime.evaluate`, `WebAuthn.*`, `Browser.grantPermissions`,
-  `Security.setIgnoreCertificateErrors`, `Network.setCookie`, `Target.*`, `Page.setBypassCSP`.
+  It has no `Runtime.*` and no `Target.*`.
+- The isolated world (6.7) has a second closed list, built in `berilo-world` and sent only by
+  `engine/src/cef/world.rs`, each call within the bounds of 6.7: `Page.enable`, `Runtime.addBinding`,
+  `Page.addScriptToEvaluateOnNewDocument`, `Page.removeScriptToEvaluateOnNewDocument`,
+  `Target.setAutoAttach`, `Runtime.runIfWaitingForDebugger`, `Runtime.evaluate`, and for the full-page
+  capture alone (6.11) `Page.getLayoutMetrics` and `Page.captureScreenshot`.
+- Never in production: `Runtime.enable`, `Runtime.evaluate` meant for a page's main world, any other
+  `Runtime.*` or `Target.*`, `WebAuthn.*`, `Browser.*`, `Security.*`, `Network.*`, `Page.setBypassCSP`.
 - The main process never decodes an image, font or media file that a page supplied. Favicons and "copy
   image" come from `CefBrowserHost::DownloadImage` as bitmaps (favicons capped at 256×256) and are
   re-encoded by Berilo.
@@ -428,7 +439,8 @@ Transport and worlds (amends chunk 12 and the probes' proposal of CDP bindings):
   closure. There is no global name. Messages go as CEF process messages; in the browser process the
   sender is the `CefFrame` CEF attributes the message to, and its committed URL.
 - The script runs in the page's main world. No rule here depends on a page being unable to read, change
-  or imitate it. Isolated worlds were not proven in CEF 158 and are not needed.
+  or imitate it. It stays there: isolated worlds were proven in CEF 158 later (BER-31), and only the
+  functions of 6.7 use one.
 - Every message is a hint from an attacker. None grants anything. Authority comes from native gestures,
   real input to the view and committed URLs.
 
@@ -734,6 +746,210 @@ Tests: `only_http_images`, `five_hundred_at_most`, `folder_from_site`, `a_non_im
 `a_refused_save_tells_the_viewer`, `a_long_name_keeps_the_image_extension`,
 `a_stopped_gallery_s_late_answers_are_dropped_after_the_next_press`,
 `a_gallery_stopped_while_a_file_is_reserved_leaves_no_row`.
+
+### 6.7 Berilo's isolated world
+
+The scripts of cookie notices, reading mode, and later SponsorBlock and translation run in one isolated world
+of Berilo's own in the page's renderer. They share its one binding (world to Berilo) and its one receiver
+(Berilo to world). No debugging port or pipe (4.2); DevTools messages go in process.
+
+| Call | Bound |
+|---|---|
+| `Page.enable` | none |
+| `Runtime.addBinding` | one name, `executionContextName` the world's; sent again at each navigation |
+| `Page.addScriptToEvaluateOnNewDocument`, `Page.removeScriptToEvaluateOnNewDocument` | `worldName` the world's; source compiled into Berilo. One of them is a line that has the documents there say hello, added after each binding and removed at once |
+| `Target.setAutoAttach` | `flatten`, `waitForDebuggerOnStart`, iframes only; only while a script runs in frames |
+| `Runtime.runIfWaitingForDebugger` | each attached frame, after its arming and waiting for none of its answers, so a failed arming holds no frame. Sent once the message that told of the frame has returned: inside it the frame does not wait yet, and would then wait for ever (measured) |
+| `Runtime.evaluate` | `contextId` a hello carried since the last navigation; the expression is one call of the receiver with a `serde_json` string. Never page text as code |
+
+- **`Runtime.enable` is never sent** (the author's decision, 2027-01-01): a page notices it. Without it CEF
+  announces no context and puts the binding in no new document, so Berilo sends `addBinding` again after
+  each navigation and has every document of that session say hello.
+- **Sender.** A message is taken because it came on the binding in that session: CEF puts it only in contexts
+  with the world's name, and a page has no way to make one. The session says which view, and whether it is
+  its top process. Everything inside a message, the address and "I am the top frame" included, is the
+  renderer's word.
+- **Messages.** Strict JSON of at most 256 KiB in a closed set: `hello` (document token, top, address of at
+  most 4096 B) and `say` (feature, text). `say` counts only from a document that said hello and for a feature
+  that is on in that view; each feature reads its text against its own closed set. Over 100 a second from a
+  document, it is ignored until it navigates; a new token on the same context number keeps the old one's
+  count. At most 256 frames' sessions a view and 256 documents each.
+- **None grants anything**, as 6.1. A script's click is no input of the person (5.5).
+- **To the world.** Context numbers are integers that start again when a page changes process. So: every
+  number is dropped at each navigation of its frame, and all of the session's when it is not known which
+  frame it was; a message goes only to a document that said hello since, and waits for that, at most 8 of
+  them; no secret ever goes in one; the receiver's name is 128 random bits of each run.
+- **Frames.** A script says where it goes: the top page alone, or also the inner frames whose address it
+  names. A cross-site frame gets a script only once it has committed such an address; the others get none.
+  Nothing but `http(s)` documents run one.
+
+Residual risks:
+
+- A message sent just as the page changes process can reach another context with the same number, a page's
+  main world included. Inferred from the numbering (measured: world 8 and main 7, then main 1 and world 2
+  after another site), not reproduced. There it is a call of an unknown name, and it fails.
+- The random name is cheap, not a full control: a page can trap the lookup of an unknown global through
+  its prototype chain, learn the name then and read that message. Hence no secret in any.
+- A renderer that was taken over can forge every DevTools event and message of its frames: it gets calls of
+  the table above sent to itself, and the function of T8.
+- Each cross-site frame waits, while a script runs in frames, for one answer of Berilo before it loads. A page
+  could time that; not measured.
+
+Tests: `no_call_outside_the_table`, `a_navigation_drops_every_number`,
+`a_message_waits_for_the_next_hello`, `an_oversized_message_is_dropped`,
+`a_reused_number_is_another_document`, `a_flooding_document_is_ignored_until_it_navigates`,
+`a_feature_that_is_off_is_not_heard`, `a_text_is_never_code`, `an_attached_frame_is_always_resumed`; in the CEF harness `page_sees_neither_world_nor_binding`,
+`patched_prototypes_do_not_reach_it`, `a_cross_site_and_nested_frame_are_armed`,
+`an_attached_frame_never_hangs`, `a_main_world_message_is_dropped`, `runtime_enable_is_never_noticed`,
+`a_frame_gets_the_script_by_its_address`, `a_document_answers_for_as_long_as_it_stays`,
+`a_page_already_open_gets_the_script`, `the_real_scripts_share_the_world`, `no_remote_debugging`.
+
+### 6.8 Cookie notices
+
+The script rejects a page's cookie notice: each platform's own reject button first, then the rules and engine
+of Consent-O-Matic, vendored at a pinned commit and never edited. On by default, with one switch, and off for
+each site the person chooses.
+
+- **Where.** The tab's page and the `https` frames of a house list of consent platforms (`runs_in`). A frame
+  of the page's own site also gets the source, and its first lines end it there.
+- **Who decides.** At its start the script only says `ready` and waits. Berilo answers `go` or `stop` by the
+  person's rule for the host the browser process says the tab committed, never for one the page names: a top
+  document that claims another host waits. Turned off while it runs, it is told `stop`, which ends it for
+  that document. Before `go` nothing of the page is looked at.
+- **Which button.** A platform's own ids and classes. A name any page could use (`#declineButton`,
+  `.rejectAll`) counts only inside that platform's container or frame.
+- **Clicks.** One function clicks, and house code judges each target: one that reads as accepting is refused;
+  a save needs every optional switch to read as off first. A refused click ends the run as failed.
+  Pay-or-accept walls are left. A click of the script is no input of the person (5.5): it grants no gesture,
+  pop-up or permission.
+- **The script's word is a hint.** `rejecting`, `sent`, `refused` and `pay` are the closed set, and count only
+  from a document that was told to go. None says that anything was rejected.
+- **The result is read** in the browser process, from the cookies the committed address of the top page gets
+  (`HttpOnly` included), at most 512. Of those only the named cookies of OneTrust, Cookiebot, Didomi,
+  CookieInformation and TCF are copied, each parsed within 4096 B; the engine hands over one of four words
+  and no cookie. At most 4 reads a hint and 12 a document. An answer for an earlier document is dropped.
+- **What is said.** Rejected takes two reads that agree. One stored optional consent is a failure: an orange
+  dot, the shield's card, and one capsule of 6 s. Nothing known stored, or unclear, is "not checked". A run
+  that goes quiet is read after 15 s.
+- **Ways out.** The card leaves the site to the person, or deletes its cookies and storage by the same path
+  as the settings. The result it showed goes only if the deletion did.
+
+Residual risks:
+
+- A changed site can still store an acceptance. It is shown when its storage is one Berilo reads, and is "not
+  checked" otherwise. Nothing is shown when no reject button and no rule matched: the notice stays there.
+- A page can imitate a platform, have its own elements clicked, and store a cookie that reads as rejected.
+  It deceives about itself only.
+- An acceptance kept elsewhere (`localStorage`, the platform's own domain, its server) is not read.
+
+Tests: `an_accept_click_is_refused`, `a_bare_button_of_a_page_is_left`,
+`documents_left_to_the_person_leave_room_for_the_next_site`, `save_with_a_toggle_on_is_refused`, `pay_wall_is_left`,
+`ad_frames_get_no_script`, `nothing_runs_before_berilo_says_so`, `a_stop_ends_the_run`,
+`the_engine_clicks_only_where_the_adapter_judges`, `the_vendored_files_are_upstreams_bytes`,
+`done_is_not_a_result`, `stored_acceptance_is_failed`, `rejected_needs_two_reads_that_agree`,
+`damaged_and_endless_cookies_say_nothing_clear`, `a_page_that_speaks_before_its_commit_waits_for_it`,
+`an_earlier_documents_answer_is_nothing`, `a_page_of_endless_frames_and_hints_asks_for_little`,
+`a_site_left_to_the_person_is_never_told_to_go`, `rejected_is_said_only_after_the_storage_was_read`,
+`a_failure_stays_until_the_storage_is_gone`; in the CEF harness `each_platform_ends_rejected_or_failed`,
+`a_notice_that_only_accepts_is_left`, `a_site_left_to_the_person_is_not_touched`.
+
+### 6.9 Reading mode
+
+Readability, vendored at a pinned commit and never edited, reads a clone of the page in the isolated world; the
+same world draws the article over the page in a closed shadow root. The address does not change.
+
+- **Where.** The tab's own `http(s)` page; no inner frame.
+- **What is drawn.** Every element is made anew from a closed list of names and attributes: no handler,
+  script, style, form or frame of the page comes along, no HTML text is parsed, and links and pictures keep
+  only `http(s)` addresses.
+- **Words.** To the script: `check`, `enter`, `look`, `leave`, with the look's closed values. From it:
+  `readable`, `unreadable`, `reading`, `left`, `failed`, taken only from the top frame. After each check
+  the script looks again four times within 10 s, and speaks only if the answer changed.
+- **Who decides.** A page has the button only while the address the browser process committed is `http(s)`.
+  A change of that address, its fragment aside, leaves the article and asks again.
+- **The words are hints.** None does more than move the button or show that there is no article.
+- **Look.** Face, size, width and background are kept as one word of `ajustes.toml`, read back only if each
+  part is one of the card's.
+
+Residual risks:
+
+- A page can hide or cover the reader's element with its own styles or scripts, and can show a fake reader.
+  It deceives about itself only.
+- The article's pictures are fetched again if the page had not loaded them.
+
+Tests: `only_the_closed_words_are_messages`, `a_command_is_one_json_object`,
+`handlers_and_scripts_are_stripped`, `leaving_restores_the_page`, `button_only_with_an_article`,
+`a_page_its_script_draws_is_looked_at_again`,
+`a_change_of_address_leaves_and_asks_again`, `the_vendored_files_are_upstreams_bytes`; in the CEF harness
+`reading_mode_draws_an_article_and_leaves`.
+
+### 6.10 SponsorBlock
+
+Skips the sponsored parts of a watched video with the SponsorBlock service. Off from the factory; off, there is
+no request and no script.
+
+- **Where.** YouTube watch pages. The video id is read from the address the browser process committed, never
+  from the page: a script that names another video is not asked about.
+- **The request.** `GET https://sponsor.ajay.app/api/skipSegments/<first 5 hex of SHA-256(id)>` for the
+  `sponsor` category and `skip` action, made by the browser process in the global context: no cookies or
+  credentials, the person's proxy and DNS, 5 s, 1 MiB, no redirect off the host.
+- **The answer** is hostile input: only the exact id is read, times are finite, ordered and inside the video,
+  at most 64 segments. Only those numbers reach the page.
+- **Memory.** Answers are kept by id for the run, at most 128; a failed request counts as no segments, so a
+  page cannot make Berilo ask again. Nothing goes to disk.
+- **The script** runs in the isolated world of the top page of the video site. Its words, `video` and
+  `skipped`, are hints: the first only says a length, the second only shows the capsule with its undo, over
+  the tab in front while it is on a watch page.
+
+Residual risks:
+
+- The service learns this address, the time and a 5-character prefix. It can make a video skip.
+- The page can fake the video's length, its player state and the jump. It deceives about itself only.
+- An advert is told apart by the player's own class; a site change could let a jump land in an advert.
+
+Tests: `off_fetches_nothing`, `only_the_exact_id`, `bad_times_are_dropped`, `prefix_is_five_hex`,
+`only_the_closed_words_are_reports`, `it_skips_and_goes_back`, `an_advert_and_another_video_are_left`,
+`another_site_gets_nothing`, `off_there_is_no_script_and_no_request`,
+`the_committed_video_is_asked_once_skipped_and_undone`.
+
+### 6.11 Full-page capture
+
+The page menu's full-page capture row: one PNG of the whole page, opened in Selenita.
+
+- **The way.** `Page.captureScreenshot` past the view (`captureBeyondViewport`) repeats the visible part down
+  the picture (measured, CEF 158). So Berilo makes its off-screen view as tall as the page for the shot:
+  `Page.getLayoutMetrics`, the view's height, 500 ms for the page to lay out, the metrics again, then
+  `Page.captureScreenshot` of the view as it is. Then the view and the scroll go back.
+- **Bounds.** At most 16 000 pixels of the picture tall, whatever the screen's scale (under the 16 384 of
+  4.4); the width is the window's. One capture at a time in all windows, 30 s at most. The answer is read up
+  to the base64 of 64 MiB, checked again after decoding; it must start as a PNG.
+- **Meanwhile.** The screen keeps the last frame: no frame of the tall view is imported into Berilo. New
+  input to the page waits (releases and focus pass). A resize, a hidden view, a navigation, a crash, a
+  closed tab (by its own page too), the cancel button or Esc gives the capture up and restores the size.
+- **Scroll.** A fixed line with two numbers, `window.scrollTo`, runs in the page's main world: to the top
+  before the shot, back after it. Not a DevTools call.
+- **The file.** Chromium's bytes untouched, into Selenita's captures folder, `O_EXCL | O_NOFOLLOW`, mode
+  0644, its name from the date alone: nothing of the page is in it. A page taller than the picture is said
+  before anything is written.
+- **Selenita.** `selenita --open-capture <path>`, absolute, no shell; `/usr/bin` first, then
+  `~/.local/bin`. Without it the file stays and the card says where.
+- **No decoding** in Berilo: base64 to bytes only.
+
+Residual risks:
+
+- The page notices: it is resized to its own height, so it can load what was out of sight, count it as seen,
+  or draw something else for the picture.
+- A part sized to the view (`100vh`) grows with it, and what that pushes down is cut; the card says so.
+- GPU memory for the shot is the renderer's and the GPU process's: width × height × 4 bytes a buffer, about
+  250 MB at 3840 × 16 000.
+- Measured with the CPU paint of the headless harness only; the GPU path is not verified.
+
+Tests: `the_view_grows_to_the_page_within_the_cap`, `the_picture_is_asked_once_the_view_is_tall`,
+`a_screenshot_longer_than_other_messages_is_read_up_to_its_bound`,
+`a_screenshot_that_cannot_come_says_so`, `a_capture_is_written_as_it_came_and_overwrites_nothing`,
+`what_is_no_png_or_too_long_leaves_nothing`, `a_link_where_the_name_would_go_is_not_followed`; in the CEF
+harness `a_tall_page_is_captured_whole`, `a_shot_given_up_leaves_the_view_as_it_was`,
+`a_page_that_closes_itself_ends_its_shot`.
 
 ## 7. Vault
 

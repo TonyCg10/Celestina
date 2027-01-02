@@ -23,6 +23,7 @@ pub use text::TextRule;
 pub use video::VideoKey;
 
 use berilo_core::omnibox::{DEFAULT_ENGINE, ENGINES};
+pub use berilo_reader::Appearance;
 
 /// Most entries of each list a person edits.
 pub const MAX_LIST: usize = 500;
@@ -96,6 +97,9 @@ settings! {
     window_size: WindowSize = WindowSize::default(),
     external_links: ExternalLinks = ExternalLinks::default(),
     print: Print = Print::default(),
+    /// The right button drawn over a page goes back, forward, reloads and
+    /// opens or closes tabs; off, the press is the page's at once.
+    mouse_gestures: bool = true,
 
     sidebar_side: Side = Side::default(),
     density: Density = Density::default(),
@@ -166,6 +170,15 @@ settings! {
     own_lists: Vec<String> = Vec::new(),
     own_rules: Vec<String> = Vec::new(),
     lists_every: ListsEvery = ListsEvery::default(),
+    /// Answer the cookie notices of sites by rejecting them.
+    reject_cookies: bool = true,
+    /// Hosts whose notices, and those of their subdomains, are left to the
+    /// person.
+    cookie_sites: Vec<String> = Vec::new(),
+    /// Ask SponsorBlock for the sponsored parts of a watched video and skip
+    /// them; off from the factory, since the service sees part of what is
+    /// watched.
+    skip_sponsors: bool = false,
 
     download_folder: DownloadFolder = DownloadFolder::default(),
     download_dir: String = String::new(),
@@ -201,6 +214,9 @@ settings! {
     /// Combinations that differ from the factory's; `None` turns one off.
     shortcuts: BTreeMap<ShortcutId, Option<Combo>> = BTreeMap::new(),
 
+    /// How reading mode looks, as its own card left it; no row of the page.
+    reader_look: Appearance = Appearance::default(),
+
     image_zoom: bool = true,
     /// The image viewer's size, in percent of the page.
     image_zoom_percent: u32 = IMAGE_ZOOM_DEFAULT,
@@ -224,10 +240,11 @@ impl Settings {
     pub fn combo(&self, id: ShortcutId) -> Option<Combo> {
         self.shortcuts.get(&id).copied().unwrap_or_else(|| {
             let factory = id.factory();
-            // The finder came after people had keys of their own: one of
-            // theirs on its factory keys stays, and it has none.
-            let taken =
-                id == ShortcutId::Finder && self.shortcuts.values().any(|c| *c == Some(factory));
+            // The finder and reading mode came after people had keys of their
+            // own: one of theirs on these factory keys stays, and they have
+            // none.
+            let late = matches!(id, ShortcutId::Finder | ShortcutId::Reader);
+            let taken = late && self.shortcuts.values().any(|c| *c == Some(factory));
             (!taken).then_some(factory)
         })
     }
@@ -255,6 +272,16 @@ impl Settings {
             self.shortcuts.insert(id, combo);
         }
         Ok(())
+    }
+
+    /// Whether the cookie notices of a page on `host` are rejected.
+    pub fn rejects_cookies_on(&self, host: &str) -> bool {
+        let host = host.trim_end_matches('.');
+        self.reject_cookies
+            && !self.cookie_sites.iter().any(|site| {
+                host.strip_suffix(site.trim_end_matches('.'))
+                    .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+            })
     }
 
     /// The character of a video key, or none.

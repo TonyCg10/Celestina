@@ -7,7 +7,9 @@
 //! `StopRecording()`, `Pause()`, `Resume()` and `Discard()` drive the
 //! recording; `Adopt(s key)` hands back a file another application wrote,
 //! whose `pathkey` key goes on to the capture worker, which keeps it only
-//! under the `history::adopted` rule. Two properties say the recording:
+//! under the `history::adopted` rule; `OpenCapture(s key)` asks for the
+//! corner preview of a capture (`--open-capture`), under the rule of
+//! `selenita_engine::preview::open_capture`. Two properties say the recording:
 //! `State` (`record::State::as_str`) and `Elapsed` (whole seconds, pauses
 //! excluded), each with its change signal, emitted by a thread of its own so
 //! the loop never writes to the bus.
@@ -53,6 +55,8 @@ pub enum Request {
     Discard,
     /// A file handed back, by its `pathkey` key.
     Adopt(String),
+    /// A capture to show in the corner preview, by its `pathkey` key.
+    OpenCapture(String),
 }
 
 impl Request {
@@ -65,6 +69,7 @@ impl Request {
             Launch::RecordWindow => Some(Request::RecordWindow),
             Launch::RecordRegion => Some(Request::RecordRegion),
             Launch::Stop => Some(Request::StopRecording),
+            Launch::OpenCapture(path) => Some(Request::OpenCapture(pathkey::encode(&path))),
             Launch::Window | Launch::PickOutput => None,
         }
     }
@@ -82,6 +87,7 @@ impl Request {
             Request::Resume => "Resume",
             Request::Discard => "Discard",
             Request::Adopt(_) => "Adopt",
+            Request::OpenCapture(_) => "OpenCapture",
         }
     }
 }
@@ -161,8 +167,12 @@ impl Selenita1 {
     /// Hands on a key that names a path; anything else is ignored, so a
     /// stray caller learns nothing and changes nothing.
     fn hand_back(&self, key: &str) {
+        self.hand_key(key, Request::Adopt);
+    }
+
+    fn hand_key(&self, key: &str, request: fn(String) -> Request) {
         if pathkey::decode(key).is_ok() {
-            self.inbox.hand(Request::Adopt(key.to_owned()));
+            self.inbox.hand(request(key.to_owned()));
         }
     }
 }
@@ -211,6 +221,10 @@ impl Selenita1 {
 
     fn adopt(&self, key: &str) {
         self.hand_back(key);
+    }
+
+    fn open_capture(&self, key: &str) {
+        self.hand_key(key, Request::OpenCapture);
     }
 
     #[zbus(property)]
@@ -343,7 +357,9 @@ pub fn send(request: &Request) -> Result<bool, ActivationError> {
     let proxy = zbus::blocking::Proxy::new(&connection, BUS_NAME, path.as_str(), INTERFACE)?;
     match request {
         Request::Capture(kind) => proxy.call::<_, _, ()>(request.method(), &(kind.as_str(),))?,
-        Request::Adopt(key) => proxy.call::<_, _, ()>(request.method(), &(key.as_str(),))?,
+        Request::Adopt(key) | Request::OpenCapture(key) => {
+            proxy.call::<_, _, ()>(request.method(), &(key.as_str(),))?
+        }
         _ => proxy.call::<_, _, ()>(request.method(), &())?,
     }
     Ok(true)

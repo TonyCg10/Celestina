@@ -9,5 +9,7 @@ pub mod policy;
 pub mod probe;
 pub mod seam;
 
+pub use berilo_consent as consent;
+pub use berilo_world as world;
 pub use policy::*;
 pub use seam::*;

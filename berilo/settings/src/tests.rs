@@ -285,6 +285,8 @@ fn a_copy_leaves_the_texts_of_options_it_does_not_choose() {
 fn lists_engines_and_shortcuts_round_trip() {
     let mut settings = Settings::default();
     settings.never_sleep.push("mail.example.org".into());
+    settings.reject_cookies = false;
+    settings.cookie_sites.push("shop.example.org".into());
     settings.own_rules.push("##.ad".into());
     settings
         .own_lists
@@ -580,4 +582,17 @@ fn the_zooms_searches_are_on_until_switched_off_and_stay_so() {
     assert!(loaded.bad.is_empty(), "{text}");
     assert!(!loaded.settings.image_zoom_originals, "{text}");
     assert!(!loaded.settings.image_zoom_linked_page, "{text}");
+}
+
+#[test]
+fn cookie_notices_are_rejected_but_on_the_sites_left_to_the_person() {
+    let mut settings = Settings::default();
+    assert!(settings.rejects_cookies_on("shop.example.org"));
+    settings.cookie_sites.push("example.org".into());
+    for host in ["example.org", "shop.example.org", "example.org."] {
+        assert!(!settings.rejects_cookies_on(host), "{host}");
+    }
+    assert!(settings.rejects_cookies_on("notexample.org"));
+    settings.reject_cookies = false;
+    assert!(!settings.rejects_cookies_on("notexample.org"));
 }

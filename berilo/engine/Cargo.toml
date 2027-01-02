@@ -31,6 +31,11 @@ berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 # The zoom's pure rules: which address a picture is fetched from, a picture's
 # size by its header, and the sample two pictures are compared by.
 berilo-zoom = { path = "../zoom" }
+# What a site's cookies say about consent (threat model 6.8).
+berilo-consent = { path = "../consent" }
+# Berilo's isolated world in pages: what to send over DevTools and whom to
+# hear (threat model 6.7).
+berilo-world = { path = "../world" }
 # The host of a navigation for the per-tab phishing pass; the version
 # berilo-core already locks (approved).
 url = "2.5.9"
@@ -62,4 +67,4 @@ serde_json = "1"
 # never enabled by the production binary.
 harness = []
 # `DataSession::fake`, so other crates can test against a fake `Engine`.
-fake-session = []
+fake-session = ["berilo-world/fake"]

@@ -147,6 +147,12 @@ impl Lifecycle {
             .collect()
     }
 
+    /// Every view this window has, the glance's included.
+    pub fn live_views(&self) -> impl Iterator<Item = ViewId> + '_ {
+        let glance = self.glance.as_ref().map(|glance| glance.view);
+        self.by_view.keys().copied().chain(glance)
+    }
+
     /// The page area changed size: every live tab view is drawn at `size`
     /// now, and views made later start at it.
     pub fn resize<E: Engine>(&mut self, engine: &mut E, size: ViewSize) {

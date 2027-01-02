@@ -245,7 +245,7 @@ pub struct History {
 
 impl Default for History {
     fn default() -> Self {
-        History::with_loader(Loader::new(DECODERS))
+        History::with_loader(crate::pictures::loader(DECODERS))
     }
 }
 

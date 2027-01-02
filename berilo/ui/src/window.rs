@@ -226,6 +226,14 @@ pub fn frame(
             root = root.child(menu);
         }
     }
+    if ui.panel() == Some(super::safety::Panel::Reader) {
+        let at = super::sheets::anchor(ui, cx.size.0, cx.theme);
+        root = root.child(super::reader::overlay(ui, at, cx));
+    }
+    if ui.panel() == Some(super::safety::Panel::Shield) {
+        let at = super::sheets::anchor(ui, cx.size.0, cx.theme);
+        root = root.child(super::shield::overlay(ui, at, cx));
+    }
     if let Some(sheet) = super::sheets::overlay(ui, cx) {
         root = root.child(sheet);
     }
@@ -251,6 +259,9 @@ pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
         return ui.web.vault.modal(cx);
     }
     if let Some(card) = ui.web.gallery.view(cx) {
+        return Some(card);
+    }
+    if let Some(card) = ui.web.capture.modal(cx) {
         return Some(card);
     }
     if let Some(card) = &ui.import {

@@ -1,4 +1,4 @@
-//! The lists the file keeps (never-sleep sites, own engines, own filter lists and rules, sites without packages): their rows, and adding and removing.
+//! The lists the file keeps (never-sleep sites, own engines, own filter lists and rules, sites whose cookie notices are left, sites without packages): their rows, and adding and removing.
 
 use berilo_core::{omnibox::ENGINES, package::VAULT_SITES};
 use berilo_settings::{ActionId, OwnEngine, Settings, TextRule, MAX_LIST};
@@ -22,6 +22,7 @@ pub fn owned(action: ActionId) -> bool {
             | ActionId::Engines
             | ActionId::OwnLists
             | ActionId::OwnRules
+            | ActionId::CookieSites
             | ActionId::PackageBlocked
     )
 }
@@ -31,6 +32,7 @@ fn texts(settings: &Settings, action: ActionId) -> &[String] {
         ActionId::NeverSleep => &settings.never_sleep,
         ActionId::OwnLists => &settings.own_lists,
         ActionId::OwnRules => &settings.own_rules,
+        ActionId::CookieSites => &settings.cookie_sites,
         ActionId::PackageBlocked => &settings.package_blocked,
         _ => &[],
     }
@@ -41,6 +43,7 @@ fn texts_mut(settings: &mut Settings, action: ActionId) -> Option<(&mut Vec<Stri
         ActionId::NeverSleep => Some((&mut settings.never_sleep, TextRule::Site)),
         ActionId::OwnLists => Some((&mut settings.own_lists, TextRule::List)),
         ActionId::OwnRules => Some((&mut settings.own_rules, TextRule::FilterRule)),
+        ActionId::CookieSites => Some((&mut settings.cookie_sites, TextRule::Site)),
         ActionId::PackageBlocked => Some((&mut settings.package_blocked, TextRule::Site)),
         _ => None,
     }

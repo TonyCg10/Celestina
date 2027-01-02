@@ -25,6 +25,7 @@ pub enum Shortcut {
     /// A combination kept from the page that does nothing.
     Reserved,
     Finder,
+    Reader,
 }
 
 const ID_TAB_DIGIT: u16 = 10;
@@ -53,6 +54,7 @@ impl Shortcut {
             Shortcut::ZoomReset => 41,
             Shortcut::Reserved => 42,
             Shortcut::Finder => 43,
+            Shortcut::Reader => 44,
         }
     }
 
@@ -78,6 +80,7 @@ impl Shortcut {
             41 => Shortcut::ZoomReset,
             42 => Shortcut::Reserved,
             43 => Shortcut::Finder,
+            44 => Shortcut::Reader,
             _ => return None,
         })
     }
@@ -99,6 +102,7 @@ impl Shortcut {
             ShortcutId::Print => Shortcut::Print,
             ShortcutId::Vault => Shortcut::Vault,
             ShortcutId::Finder => Shortcut::Finder,
+            ShortcutId::Reader => Shortcut::Reader,
         }
     }
 

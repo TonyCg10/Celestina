@@ -76,6 +76,9 @@ taffy = { version = "0.15", default-features = false, features = ["std", "flexbo
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Typed errors with their sources, as in the toolkit crates.
 thiserror = "2"
+# The rows of a capture too tall for `celestina-image`'s bounds, scaled for
+# the preview as they are read; the version `image` already locks.
+png = "0.17"
 # Selenita's own bus interface, `org.celestina.Selenita1`, served on the
 # connection `celestina-core`'s activation claims (the same zbus 5 with the
 # same features, already in the lockfile).

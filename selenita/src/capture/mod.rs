@@ -151,6 +151,15 @@ impl Queue {
         self.worker()?.adopt(key)
     }
 
+    /// Shows the corner preview of the capture `key` names.
+    ///
+    /// # Errors
+    ///
+    /// [`CaptureError::WorkerGone`] before the worker runs or after it ended.
+    pub fn show(&self, key: String) -> Result<(), CaptureError> {
+        self.worker()?.show(key)
+    }
+
     /// Hands the file `key` names to Fluorita's editor.
     ///
     /// # Errors

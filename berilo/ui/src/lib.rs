@@ -16,10 +16,12 @@ pub mod preview;
 pub mod profile_dialog;
 pub mod profile_menu;
 pub mod rail;
+pub mod reader;
 pub mod resize;
 pub mod safety;
 pub mod settings;
 pub mod sheets;
+pub mod shield;
 pub mod sidebar;
 pub mod space_dialog;
 pub mod spaces;
@@ -179,6 +181,8 @@ pub fn k_dialog_profile() -> Key {
 pub enum Effect {
     /// A press on the gallery card that the window acts on.
     Gallery(crate::web::gallery::Click),
+    /// A press on the capture's capsule or cards.
+    Capture(crate::web::capture::Click),
     /// Show this tab, or an empty page.
     Show(Option<TabId>),
     /// Close the tab for good, then show `next`.
@@ -237,6 +241,14 @@ pub enum Effect {
     BlockingOff(bool),
     /// The shield's dark mode choice for the site; `None` follows the setting.
     Dark(Option<crate::dark::SiteDark>),
+    /// The person answers this site's cookie notices from now on.
+    CookiesByHand(String),
+    /// Delete this site's cookies and storage.
+    ClearSite(String),
+    /// Reading mode's buttons, shortcut and card.
+    Reader(reader::ReaderClick),
+    /// "Deshacer" on the skipped sponsor's capsule.
+    SponsorUndo,
     /// The link sheet's answer: open the waiting addresses in this profile.
     OpenLinks(berilo_core::ProfileId),
     DownloadAction(berilo_engine::DownloadId, crate::downloads::Action),
@@ -304,15 +316,6 @@ pub enum MenuAction {
     NewProfile,
     EditProfile(berilo_core::ProfileId),
     OpenProfileWindow(berilo_core::ProfileId),
-    /// The shield's choices, for the site the menu named.
-    Blocking {
-        site: String,
-        off: bool,
-    },
-    Dark {
-        site: String,
-        choice: Option<crate::dark::SiteDark>,
-    },
     /// An option of the menu of the settings row of this id.
     Setting(&'static str, usize),
     /// A row of the page's menu, for the page it opened on.
@@ -390,6 +393,7 @@ pub struct Ui {
     pub(crate) address: Address,
     pub(crate) home: home::State,
     pub(crate) safety: safety::Safety,
+    pub(crate) reader: reader::State,
     /// What the page in front asked of the window.
     pub web: crate::web::Web,
 }
@@ -431,6 +435,7 @@ impl Ui {
             address: Address::new(),
             home: home::State::default(),
             safety: safety::Safety::new(),
+            reader: reader::State::default(),
             web: crate::web::Web::default(),
         }
     }
@@ -453,6 +458,7 @@ impl Ui {
     fn over_undimmed(&self) -> bool {
         self.settings.packages.install.is_some()
             || self.web.gallery.open.is_some()
+            || self.web.capture.card.is_some()
             || self.sheet().is_some()
             || self.panel().is_some()
             || self.dialog.is_some()
@@ -892,6 +898,7 @@ impl Ui {
             Shortcut::Finder => self.toggle_finder(profile),
             Shortcut::Vault => vec![Effect::Vault(vault::VaultClick::Toggle)],
             Shortcut::Print => vec![Effect::Print],
+            Shortcut::Reader => vec![Effect::Reader(reader::ReaderClick::Toggle)],
             Shortcut::ZoomIn => vec![Effect::Zoom(Step::In)],
             Shortcut::ZoomOut => vec![Effect::Zoom(Step::Out)],
             Shortcut::ZoomReset => vec![Effect::Zoom(Step::Reset)],
@@ -910,6 +917,9 @@ impl Ui {
             return true;
         }
         if self.web.gallery.close() {
+            return true;
+        }
+        if self.web.capture.card.take().is_some() {
             return true;
         }
         if self.import.take().is_some() {
@@ -938,6 +948,10 @@ impl Ui {
         let (took, click) = self.web.gallery.click(key);
         if took {
             return click.map(Effect::Gallery).into_iter().collect();
+        }
+        let (took, click) = self.web.capture.click(key);
+        if took {
+            return click.map(Effect::Capture).into_iter().collect();
         }
         if let Some(effects) = self.import_click(key) {
             return effects;
@@ -1202,10 +1216,6 @@ impl Ui {
                 None => Vec::new(),
             },
             MenuAction::OpenProfileWindow(id) => vec![Effect::NewWindow(id)],
-            MenuAction::Blocking { site, off } => {
-                self.shield_picked(&site, Effect::BlockingOff(off))
-            }
-            MenuAction::Dark { site, choice } => self.shield_picked(&site, Effect::Dark(choice)),
             MenuAction::Page(view, action) => vec![Effect::Page(view, action)],
             MenuAction::Setting(id, index) => self.settings_menu(id, index),
             MenuAction::Vault(click) => vec![Effect::Vault(vault::VaultClick::Menu(click))],
@@ -1301,7 +1311,11 @@ impl Ui {
             },
             // The list's rows report the wheel as pointer events; what else
             // lies over the list (close, "new tab") reports a scroll.
-            UiEvent::Scroll(key, _, dy) if self.web.gallery.wheel(*key, *dy) => Vec::new(),
+            UiEvent::Scroll(key, _, dy)
+                if self.web.gallery.wheel(*key, *dy) || self.shield_wheel(*key, *dy) =>
+            {
+                Vec::new()
+            }
             UiEvent::Scroll(key, dx, dy)
                 if dx.abs() <= dy.abs() && self.over_list(*key, profile) =>
             {
@@ -1335,8 +1349,16 @@ impl Ui {
                 if self.vault_in_front() {
                     return vec![Effect::Vault(vault::VaultClick::Close)];
                 }
+                let open = self.panel();
                 self.escape();
-                Vec::new()
+                // The keyboard was in the card: back to its button.
+                let button = match open {
+                    Some(safety::Panel::Shield) => Some(address::k_shield()),
+                    Some(safety::Panel::Reader) => Some(reader::k_look()),
+                    _ => None,
+                };
+                let closed = button.filter(|_| self.panel().is_none());
+                Vec::from_iter(closed.map(Effect::FocusKey))
             }
             _ => Vec::new(),
         }

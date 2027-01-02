@@ -28,6 +28,7 @@ use celestina_app::{
 use celestina_app_pieces::{self as pieces, Confirm};
 use celestina_core::{
     activation::{Activatable, ActivationError, ActivationName, Owner},
+    pathkey,
     xdg::{self, PrivateDirError},
 };
 use celestina_paint::{Color, IconThemes, Theme};
@@ -125,6 +126,8 @@ pub enum Effect {
     /// A file handed back by its key: it joins the history if it is one of
     /// Selenita's.
     Adopt(String),
+    /// Show the corner preview of the capture this key names.
+    OpenCapture(String),
     /// Do this to the history's entry with this id.
     Act(Action, String),
     /// What the corner preview asks.
@@ -153,7 +156,7 @@ pub fn window_options(
         exit_after,
         metrics,
         icon_themes: IconThemes::SuiteOnly,
-        start_hidden: asks_for_nothing_to_see(launch),
+        start_hidden: asks_for_nothing_to_see(&launch),
         drop_mime: None,
     }
 }
@@ -167,11 +170,13 @@ fn shortcuts() -> Vec<celestina_app::Shortcut> {
     keys
 }
 
-/// Whether `launch` is a key binding's request, which shows no window.
-fn asks_for_nothing_to_see(launch: Launch) -> bool {
+/// Whether `launch` is a key binding's or another application's request,
+/// which shows no window.
+fn asks_for_nothing_to_see(launch: &Launch) -> bool {
     matches!(
         launch,
-        Launch::Screenshot(_)
+        Launch::OpenCapture(_)
+            | Launch::Screenshot(_)
             | Launch::Record
             | Launch::RecordFocused
             | Launch::RecordWindow
@@ -191,9 +196,16 @@ pub struct Selenita {
     launch_pending: bool,
     /// The window was asked to show at least once.
     shown: bool,
-    /// A file was saved and its preview has not come yet: the engine says
-    /// `Captured` (or the recording `Finished`) before `Preview`.
-    preview_due: bool,
+    /// Previews that have not come yet: of files that were saved (the engine
+    /// says `Captured`, or the recording `Finished`, before `Preview`) and of
+    /// captures another application asked to show.
+    previews_due: u32,
+    /// The hidden launch is `--open-capture` and its answer has not come. The
+    /// worker answers in order, so the first one is its own.
+    own_show: bool,
+    /// The launch is a capture and its end has not come: a capture asked over
+    /// the bus ends nothing. The worker answers in order.
+    own_capture: bool,
     /// The launch's capture or recording said its end (`Captured`,
     /// `Cancelled`, `CaptureFailed`; `Finished`, `Discarded`, `Failed`). Until then its state alone says nothing: a recording is
     /// idle before it starts and between its stop and its file.
@@ -229,7 +241,9 @@ impl Selenita {
             hidden_launch: false,
             launch_pending: false,
             shown: false,
-            preview_due: false,
+            previews_due: 0,
+            own_show: false,
+            own_capture: false,
             launch_ended: false,
             edit_due: false,
             capture: Capture::default(),
@@ -239,7 +253,7 @@ impl Selenita {
             history: History::default(),
             scroll: ScrollState::new(),
             preview: Preview::default(),
-            preview_pictures: Loader::new(1),
+            preview_pictures: crate::pictures::loader(1),
             publisher: Publisher::detached(),
         }
         .waking_the_preview()
@@ -316,7 +330,7 @@ impl Selenita {
     /// window hidden.
     #[must_use]
     pub fn launched(mut self, launch: Launch) -> Selenita {
-        self.hidden_launch = asks_for_nothing_to_see(launch);
+        self.hidden_launch = asks_for_nothing_to_see(&launch);
         self
     }
 
@@ -371,6 +385,7 @@ impl Selenita {
             Message::Ignored => Vec::new(),
             Message::Launch(launch) => {
                 self.launch_pending = self.hidden_launch;
+                self.own_capture = matches!(launch, Launch::Screenshot(_));
                 self.launch(launch)
             }
             Message::Capture(report) => self.report(report),
@@ -393,7 +408,32 @@ impl Selenita {
             Launch::RecordFocused => self.toggle(What::Focused),
             Launch::RecordWindow => self.toggle(What::Window),
             Launch::RecordRegion => self.toggle(self.capture.record_region()),
+            Launch::OpenCapture(path) => {
+                // The preview is the launch's whole work.
+                self.launch_ended = true;
+                self.own_show = true;
+                self.show_capture(pathkey::encode(&path))
+            }
             Launch::Window | Launch::Stop | Launch::PickOutput => Vec::new(),
+        }
+    }
+
+    /// Shows a capture another application wrote, by its key.
+    fn show_capture(&mut self, key: String) -> Vec<Effect> {
+        self.previews_due += 1;
+        vec![Effect::OpenCapture(key)]
+    }
+
+    /// The preview of a [`Self::show_capture`] will not come. One asked over
+    /// the bus says so only in a window that shows: what this process was
+    /// launched for, a recording perhaps, stays hidden and ends as it would.
+    fn show_failed(&mut self, text: String) -> Vec<Effect> {
+        self.previews_due = self.previews_due.saturating_sub(1);
+        let own = std::mem::take(&mut self.own_show);
+        if own || self.shown || !self.hidden_launch {
+            self.failed(text)
+        } else {
+            Vec::new()
         }
     }
 
@@ -411,6 +451,11 @@ impl Selenita {
             bus::Request::Resume => vec![Effect::Record(Job::Resume)],
             bus::Request::Discard => vec![Effect::Record(Job::Discard)],
             bus::Request::Adopt(key) => vec![Effect::Adopt(key)],
+            // Not this process's launch: whatever that was ends by itself.
+            bus::Request::OpenCapture(key) => match pathkey::decode(&key) {
+                Ok(_) => self.show_capture(key),
+                Err(_) => Vec::new(),
+            },
         }
     }
 
@@ -434,9 +479,13 @@ impl Selenita {
             eprintln!("selenita: recording {}", state.as_str());
         }
         self.publisher.publish(self.recording.snapshot());
+        // A recording under way has its end still to say, whatever ended before.
+        if matches!(state, record::State::Recording | record::State::Paused) {
+            self.launch_ended = false;
+        }
         match report {
             RecordReport::Finished(entry) => {
-                self.preview_due = true;
+                self.previews_due += 1;
                 self.launch_ended = true;
                 effects.push(Effect::PushEntry(entry));
             }
@@ -578,8 +627,26 @@ impl Selenita {
         }
     }
 
+    /// The launch's own capture said its end. A recording under way keeps the
+    /// launch open: its own end says so, and this may be its last word before
+    /// an idle that comes ahead of the file.
+    fn own_capture_over(&mut self) {
+        if std::mem::take(&mut self.own_capture) {
+            self.launch_ended |= !matches!(
+                self.recording.state(),
+                record::State::Preparing
+                    | record::State::Recording
+                    | record::State::Paused
+                    | record::State::Stopping
+            );
+        }
+    }
+
     /// What the window does for a report of the capture worker.
     fn report(&mut self, report: Report) -> Vec<Effect> {
+        if let Report::ShowFailed(text) = report {
+            return self.show_failed(text);
+        }
         if let Report::History(entries) = report {
             self.history.set_entries(entries);
             return vec![Effect::Redraw];
@@ -590,11 +657,16 @@ impl Selenita {
         };
         match &report {
             Report::Captured(entry) => {
-                self.preview_due = entry.is_some();
-                self.launch_ended = true;
+                self.previews_due += u32::from(entry.is_some());
+                self.own_capture_over();
             }
-            Report::Cancelled | Report::CaptureFailed(_) => self.launch_ended = true,
-            Report::Preview(_) => self.preview_due = false,
+            Report::Cancelled | Report::CaptureFailed(_) => {
+                self.own_capture_over();
+            }
+            Report::Preview(_) => {
+                self.previews_due = self.previews_due.saturating_sub(1);
+                self.own_show = false;
+            }
             Report::Edited | Report::EditFailed { .. } => self.edit_due = false,
             _ => {}
         }
@@ -649,6 +721,13 @@ impl Selenita {
                         eprintln!("selenita: adopt: {error}");
                     }
                 }
+                Effect::OpenCapture(key) => {
+                    if let Err(error) = self.queue.show(key.clone()) {
+                        let effects = self.show_failed(error.message_es());
+                        self.shown |= effects.iter().any(|e| matches!(e, Effect::ShowWindow));
+                        self.apply(&effects, cx);
+                    }
+                }
                 Effect::Act(action, id) => {
                     if let Err(error) = self.queue.act(*action, id.clone()) {
                         cx.show_notice(error_notice(&error.message_es()));
@@ -673,7 +752,7 @@ impl Selenita {
             && !self.edit_due
             && !self.shown
             && !self.capture.is_busy()
-            && !self.preview_due
+            && self.previews_due == 0
             && !self.preview.is_open()
             && self.recording.state() == record::State::Idle
     }
@@ -911,7 +990,7 @@ pub enum Meeting {
 /// How `launch` meets a running instance: a key binding's request goes to
 /// it, any other launch only raises its window.
 pub fn meeting(launch: Launch) -> Meeting {
-    if asks_for_nothing_to_see(launch) {
+    if asks_for_nothing_to_see(&launch) {
         Meeting::Forward
     } else {
         Meeting::Raise

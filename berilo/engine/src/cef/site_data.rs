@@ -3,7 +3,7 @@
 use std::{
     os::raw::c_int,
     sync::{
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -11,10 +11,11 @@ use std::{
 
 use cef::*;
 
-use super::{browser_settings, cdp, client, window_info, CefEngine};
+use super::{browser_settings, cdp, client, state, window_info, CefEngine};
 use crate::{
+    consent,
     policy::Policy,
-    seam::{CdpCall, DataSession},
+    seam::{CdpCall, DataSession, EngineEvent},
 };
 
 /// Longest wait for a clearing or a listing.
@@ -103,6 +104,87 @@ fn visit(manager: &CookieManager, delete: &[String], deadline: Instant) -> Optio
     drop(visitor);
     (started && run_until(deadline, || Arc::strong_count(&seen) == 1))
         .then(|| seen.lock().map(|s| s.clone()).unwrap_or_default())
+}
+
+/// The consent cookies of one read. It answers as it is dropped: CEF lets go
+/// of the visitor after the last cookie, and without a call when there is none.
+struct Consent {
+    browser: i32,
+    id: u32,
+    cookies: Mutex<Vec<(String, String)>>,
+    /// The walk began, and did not stop at the cap.
+    whole: AtomicBool,
+}
+
+impl Drop for Consent {
+    fn drop(&mut self) {
+        let stored = match self.cookies.get_mut() {
+            Ok(cookies) if *self.whole.get_mut() => {
+                consent::read(cookies.iter().map(|(n, v)| (n.as_str(), v.as_str())))
+            }
+            _ => consent::Stored::Unclear,
+        };
+        let (browser, id) = (self.browser, self.id);
+        state::post_ui(move || {
+            state::emit(browser, |view| EngineEvent::Consent { view, id, stored });
+        });
+    }
+}
+
+wrap_cookie_visitor! {
+    struct VisitConsent {
+        read: Arc<Consent>,
+    }
+
+    impl CookieVisitor {
+        fn visit(
+            &self,
+            cookie: Option<&Cookie>,
+            count: c_int,
+            _total: c_int,
+            _delete_cookie: Option<&mut c_int>,
+        ) -> c_int {
+            if usize::try_from(count).map_or(true, |seen| seen >= consent::COOKIES_MAX) {
+                self.read.whole.store(false, Ordering::SeqCst);
+                return 0;
+            }
+            let Some(cookie) = cookie else { return 1 };
+            let name = cookie.name.to_string();
+            if consent::is_known(&name) {
+                if let Ok(mut cookies) = self.read.cookies.lock() {
+                    cookies.push((name, cookie.value.to_string()));
+                }
+            }
+            1
+        }
+    }
+}
+
+/// Reads the cookies the top page's own address gets, `HttpOnly` included, and
+/// says only what those of the known consent platforms mean.
+pub(super) fn read_consent(browser: &Browser, browser_id: i32, id: u32) {
+    let read = Arc::new(Consent {
+        browser: browser_id,
+        id,
+        cookies: Mutex::default(),
+        whole: AtomicBool::new(false),
+    });
+    let manager = browser
+        .host()
+        .and_then(|host| host.request_context())
+        .and_then(|context| context.cookie_manager(None));
+    let url = browser
+        .main_frame()
+        .map(|f| CefString::from(&f.url()).to_string());
+    if let (Some(manager), Some(url)) = (manager, url.filter(|url| url.starts_with("http"))) {
+        // Before the call: the visitor may say it is not.
+        read.whole.store(true, Ordering::SeqCst);
+        let mut visitor = VisitConsent::new(Arc::clone(&read));
+        let url = url.as_str().into();
+        if manager.visit_url_cookies(Some(&url), 1, Some(&mut visitor)) != 1 {
+            read.whole.store(false, Ordering::SeqCst);
+        }
+    }
 }
 
 /// Starts deleting every cookie and the HTTP cache; `done` counts two.

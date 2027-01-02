@@ -16,6 +16,7 @@
 
 use std::fs::File;
 use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -24,6 +25,7 @@ use std::time::Duration;
 
 use celestina_core::activation::{self, FLUORITA};
 use celestina_core::{pathkey, xdg};
+use rustix::fs::OFlags;
 use selenita_core::poster::{mp4_duration, png_size, poster_argv};
 use selenita_core::runner::{self, RunError};
 use selenita_core::{tools, Entry, EntryKind};
@@ -107,6 +109,37 @@ pub fn of(
     }
 }
 
+/// The preview of a capture another application wrote into `captures`
+/// (`--open-capture`): an absolute path of a `.png` directly inside it that
+/// opens without following a link as a regular file with a PNG header. `None`
+/// for anything else. The checks are on the opened file; the picture is later
+/// decoded from the path. Blocking.
+pub fn open_capture(path: &Path, captures: &Path) -> Option<Preview> {
+    let named_png = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("png"));
+    if !path.is_absolute() || path.parent() != Some(captures) || !named_png {
+        return None;
+    }
+    // Non-blocking, so a pipe of that name does not hold the worker.
+    let flags = OFlags::NOFOLLOW | OFlags::NONBLOCK;
+    let file = File::options()
+        .read(true)
+        .custom_flags(i32::try_from(flags.bits()).ok()?)
+        .open(path)
+        .ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    Some(Preview {
+        path: path.to_path_buf(),
+        kind: EntryKind::Screenshot,
+        poster: None,
+        aspect: Some(aspect_of(file)?),
+        length: None,
+    })
+}
+
 /// The recording's first frame in a new file in `staging`; `None` (and no
 /// file) when it could not be taken.
 fn take_poster(backend: &mut dyn Backend, video: &Path, staging: &Path) -> Option<PathBuf> {
@@ -132,8 +165,13 @@ fn take_poster(backend: &mut dyn Backend, video: &Path, staging: &Path) -> Optio
 
 /// Height over width of the PNG at `path`, from its header.
 fn picture_aspect(path: &Path) -> Option<f64> {
+    aspect_of(File::open(path).ok()?)
+}
+
+/// [`picture_aspect`] of a file already open.
+fn aspect_of(mut file: File) -> Option<f64> {
     let mut head = [0u8; 24];
-    File::open(path).ok()?.read_exact(&mut head).ok()?;
+    file.read_exact(&mut head).ok()?;
     let (width, height) = png_size(&head)?;
     Some(f64::from(height) / f64::from(width))
 }
@@ -264,7 +302,7 @@ impl Editor for Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{hand_off, of, Editor, Route};
+    use super::{hand_off, of, open_capture, Editor, Route};
     use crate::backend::{self, PIXEL_PNG};
     use crate::capture::CaptureError;
     use selenita_core::{Entry, EntryKind};
@@ -310,6 +348,42 @@ mod tests {
                 Ok(())
             }
         }
+    }
+
+    #[test]
+    fn only_a_png_inside_the_capture_folder() -> std::io::Result<()> {
+        let root = std::env::temp_dir().join(format!("selenita-open-{}", std::process::id()));
+        let captures = root.join("Capturas");
+        std::fs::create_dir_all(captures.join("sub"))?;
+        std::fs::create_dir_all(captures.join("folder.png"))?;
+        for file in [
+            captures.join("a.png"),
+            captures.join("B.PNG"),
+            captures.join("sub/c.png"),
+            captures.join("d.jpg"),
+            root.join("out.png"),
+        ] {
+            std::fs::write(file, PIXEL_PNG)?;
+        }
+        std::fs::write(captures.join("text.png"), "not a picture")?;
+        std::os::unix::fs::symlink(root.join("out.png"), captures.join("link.png"))?;
+        let shown = |path: PathBuf| open_capture(&path, &captures).is_some();
+        assert!(shown(captures.join("a.png")));
+        assert!(shown(captures.join("B.PNG")));
+        for refused in [
+            captures.join("sub/c.png"),
+            captures.join("d.jpg"),
+            captures.join("../out.png"),
+            captures.join("folder.png"),
+            captures.join("text.png"),
+            captures.join("link.png"),
+            captures.join("missing.png"),
+            root.join("out.png"),
+            PathBuf::from("Capturas/a.png"),
+        ] {
+            assert!(!shown(refused.clone()), "{}", refused.display());
+        }
+        std::fs::remove_dir_all(root)
     }
 
     #[test]

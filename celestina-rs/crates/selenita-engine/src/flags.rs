@@ -7,11 +7,14 @@
 //! (`StopRecording()`, or the stop file when no instance answers);
 //! `--pick-output` is the portal's output chooser: a focused recording's
 //! request answers it at once (`picker.rs`), else the binary's chooser window
-//! asks. Anything else on the line is ignored: a path handed to Selenita never
-//! triggers anything.
+//! asks; `--open-capture <path>` shows the corner preview of a `.png` already
+//! in the captures folder (`preview::open_capture` says which). Anything else
+//! on the line is ignored: a bare path handed to Selenita never triggers
+//! anything.
 
 use std::ffi::OsString;
 use std::fmt;
+use std::path::PathBuf;
 
 use selenita_core::target::UnknownTarget;
 use selenita_core::TargetKind;
@@ -23,9 +26,10 @@ pub const RECORD_FOCUSED: &str = "--record-focused";
 pub const RECORD_WINDOW: &str = "--record-window";
 pub const RECORD_REGION: &str = "--record-region";
 pub const PICK_OUTPUT: &str = "--pick-output";
+pub const OPEN_CAPTURE: &str = "--open-capture";
 
 /// What a launch was asked to do.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Launch {
     /// Open (or raise) the window.
     Window,
@@ -45,6 +49,8 @@ pub enum Launch {
     Stop,
     /// Answer the portal's output chooser.
     PickOutput,
+    /// Show the corner preview of a capture another application wrote.
+    OpenCapture(PathBuf),
 }
 
 /// A flag used wrongly.
@@ -53,6 +59,8 @@ pub enum FlagError {
     /// `--screenshot` with nothing after it.
     MissingTarget,
     UnknownTarget(UnknownTarget),
+    /// `--open-capture` with nothing after it.
+    MissingPath,
 }
 
 impl fmt::Display for FlagError {
@@ -65,6 +73,7 @@ impl fmt::Display for FlagError {
                 )
             }
             Self::UnknownTarget(error) => write!(formatter, "{error}"),
+            Self::MissingPath => write!(formatter, "{OPEN_CAPTURE} needs a file"),
         }
     }
 }
@@ -76,7 +85,8 @@ impl std::error::Error for FlagError {}
 ///
 /// # Errors
 ///
-/// [`FlagError`] for a `--screenshot` without a valid target.
+/// [`FlagError`] for a `--screenshot` without a valid target or an
+/// `--open-capture` without a file.
 pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, FlagError> {
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
@@ -110,6 +120,10 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Launch, FlagErr
         }
         if arg == PICK_OUTPUT {
             return Ok(Launch::PickOutput);
+        }
+        if arg == OPEN_CAPTURE {
+            let path = args.next().ok_or(FlagError::MissingPath)?;
+            return Ok(Launch::OpenCapture(path.into()));
         }
     }
     Ok(Launch::Window)
@@ -180,6 +194,18 @@ mod tests {
         assert_eq!(
             parse(args(&["/tmp/a.png", "--screenshot", "screen"])),
             Ok(Launch::Screenshot(TargetKind::Screen))
+        );
+    }
+
+    #[test]
+    fn an_open_capture_takes_the_next_word() {
+        assert_eq!(
+            parse(args(&["--open-capture", "/tmp/a.png"])),
+            Ok(Launch::OpenCapture("/tmp/a.png".into()))
+        );
+        assert_eq!(
+            parse(args(&["--open-capture"])),
+            Err(FlagError::MissingPath)
         );
     }
 

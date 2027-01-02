@@ -702,6 +702,7 @@ fn the_factory_registers_what_berilo_always_registered() {
         (41, c('0'), true, false, false),
         (41, 0xffb0, true, false, false),
         (43, c('k'), true, false, false),
+        (44, c('r'), true, false, true),
     ];
     for n in 1..=9u16 {
         want.push((10 + n, 0x30 + u32::from(n), true, false, false));

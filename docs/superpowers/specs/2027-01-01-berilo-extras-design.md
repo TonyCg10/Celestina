@@ -40,7 +40,7 @@ Only what the artifact does not say.
 | 9 | 3.6 |
 | 10 | 3.5 |
 | 11 | 3.7 |
-| 12 | `Page.captureScreenshot` beyond the viewport, height capped at 16 000 px; Chromium's PNG is written untouched into Selenita's capture folder (`O_EXCL`, cap 64 MiB), then `selenita --open-capture <path>` |
+| 12 | The off-screen view is made as tall as the page for the shot (at most 16 000 px of the picture), the last frame kept on screen and input held, then `Page.captureScreenshot` of the view and all back. Chromium's PNG is written untouched into Selenita's capture folder (`O_EXCL`, cap 64 MiB), then `selenita --open-capture <path>` |
 
 ## 3. Security design
 
@@ -66,25 +66,33 @@ A new engine module is the only code that sends these DevTools calls. `Engine::c
 
 | Call | Bound |
 |---|---|
-| `Page.enable`, `Runtime.enable` | `Runtime.enable` only if the gate shows bindings need it |
-| `Runtime.addBinding` | one name, `executionContextName` = Berilo's world |
+| `Page.enable` | none |
+| `Runtime.addBinding` | one name, `executionContextName` = Berilo's world; sent again at each navigation, since without `Runtime.enable` a new document has no binding |
 | `Page.addScriptToEvaluateOnNewDocument`, `Page.removeScriptToEvaluateOnNewDocument` | `worldName` = Berilo's world; source compiled into Berilo |
 | `Target.setAutoAttach` (`flatten`, `waitForDebuggerOnStart`, iframes only), `Runtime.runIfWaitingForDebugger` | every attached target is resumed, also when arming fails, within 1 s |
-| `Runtime.evaluate` | `uniqueContextId` of Berilo's world; expression is one fixed receiver call with a `serde_json` string. Never page text as code |
-| `Page.getLayoutMetrics`, `Page.captureScreenshot` | function 12 only |
+| `Runtime.evaluate` | `contextId` a `Runtime.bindingCalled` of that session carried since its last navigation; expression is one fixed receiver call with a `serde_json` string. Never page text as code |
+| `Page.getLayoutMetrics`, `Page.captureScreenshot` | function 12 only; the screenshot without `captureBeyondViewport`, which repeats the view (measured 2027-01-01): the view is enlarged instead, threat model 6.11 |
 
 No debugging port or pipe; 4.2 and `no_remote_debugging` stay. `Runtime.evaluate` in a page's main world,
-`Browser.*`, `Network.*`, `Security.*`, `Page.setBypassCSP` stay forbidden. Function 9 adds one call, 3.6.
+`Runtime.enable`, `Browser.*`, `Network.*`, `Security.*`, `Page.setBypassCSP` stay forbidden. Function 9 adds
+one call, 3.6.
 
-Messages from the world are hints, as 6.1: accepted only from a context announced as Berilo's isolated world
-in that session, closed set, strict JSON, at most 256 KiB, 100 a second a frame. A compromised renderer can
-say anything, so nothing it says grants more than what the function already does for that tab.
+Messages from the world are hints, as 6.1: accepted because they came on the binding in that session, which
+CEF puts only in contexts of Berilo's world; closed set, strict JSON, at most 256 KiB, 100 a second a frame. A
+compromised renderer can say anything, so nothing it says grants more than what the function already does for
+that tab.
+
+Context numbers are integers that start again when a page changes process. So every stored number is dropped
+at each navigation of its frame (all of the session's when unsure), a message goes only to a document that
+has said hello since, no message carries a secret, and the receiver's name is random in each run. What
+remains is in the threat model, 6.7.
 
 Isolation, proven by the spike and repeated as harness tests: the page sees neither the world's variables nor
 the binding; the page's patched prototypes do not reach the world; a cross-site and a nested frame are armed.
 
-**Gate.** `Runtime.enable` can be noticed by a page's anti-bot script. Chunk B1 tries without it; if it is
-needed, the chunk measures a detection fixture and stops to ask.
+**Gate, closed 2027-01-01.** `Runtime.enable` is never sent (the author's decision). Measured on CEF 158: with
+it a page sees `Error.prepareStackTrace` run for `console.debug(new Error)`, more reads of an error's
+`name`, and `console.debug` of large objects four times slower; without it, none of that.
 
 ### 3.3 Cookie notices
 

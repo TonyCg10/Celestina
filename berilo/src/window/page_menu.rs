@@ -46,6 +46,7 @@ impl<E: Host> Browser<E> {
             PageAction::Reload => return vec![Effect::Reload],
             PageAction::Print => return vec![Effect::Print],
             PageAction::Images => self.open_gallery(view),
+            PageAction::Capture => self.start_capture(view),
             PageAction::Open(url) => {
                 return self.run_tasks(vec![Task::OpenTab {
                     view,

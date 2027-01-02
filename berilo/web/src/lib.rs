@@ -1,7 +1,7 @@
 //! What a page expects and Berilo draws or decides: full screen, the hovered
 //! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page, the page sunk
 //! behind what floats over it (and the stack that lays one over the other), the glance
-//! card, the video keys' capsule and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
+//! card, the full-page capture's capsule and cards, the video keys' capsule, a mouse gesture's trail and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
 //! their view helpers. State and views, without a window.
 
 #![forbid(unsafe_code)]
@@ -9,6 +9,8 @@
 use celestina_app::{Glide, Key, ViewCx};
 
 pub mod behind;
+pub mod capture;
+pub mod cookie_capsule;
 pub mod drag;
 pub mod files;
 pub mod finder;
@@ -16,6 +18,7 @@ pub mod focus_list;
 pub mod frame;
 pub mod fullscreen;
 pub mod gallery;
+pub mod gesture;
 pub mod glance;
 pub mod hover;
 pub mod kit;
@@ -23,8 +26,10 @@ pub mod loading;
 pub mod notice;
 pub mod save_offer;
 pub mod secret_field;
+pub mod sponsor_capsule;
 pub mod suggestions;
 pub mod tab_preview;
+pub mod timed;
 pub mod vault_menu;
 pub mod vault_page;
 pub mod veil;
@@ -81,6 +86,7 @@ pub struct Web {
     pub fullscreen: fullscreen::Fullscreen,
     pub video: video::Osd,
     pub gallery: gallery::Gallery,
+    pub gesture: gesture::Trail,
     pub hover: hover::Hover,
     pub loading: loading::Loading,
     pub drag: drag::Drag,
@@ -90,6 +96,9 @@ pub struct Web {
     pub vault: vault_menu::State,
     pub focus_list: focus_list::State,
     pub save_offer: save_offer::State,
+    pub cookies: cookie_capsule::Capsule,
+    pub sponsor: sponsor_capsule::Capsule,
+    pub capture: capture::Capture,
 }
 
 impl Web {

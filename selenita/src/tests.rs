@@ -30,9 +30,12 @@ const KEY_LAUNCHES: [Launch; 5] = [
 #[test]
 fn a_key_launch_never_shows_the_window() {
     for launch in KEY_LAUNCHES {
-        assert!(options(launch).start_hidden, "{launch:?} starts hidden");
+        assert!(
+            options(launch.clone()).start_hidden,
+            "{launch:?} starts hidden"
+        );
         let mut app = Selenita::new(Mode::Fake);
-        let effects = app.react(Message::Launch(launch));
+        let effects = app.react(Message::Launch(launch.clone()));
         assert!(
             !effects.iter().any(|e| matches!(e, Effect::ShowWindow)),
             "{launch:?} asked to show the window: {effects:?}"
@@ -73,7 +76,7 @@ fn a_second_launch_forwards_and_exits() {
         Launch::Record,
         Launch::RecordFocused,
     ] {
-        assert_eq!(app::meeting(launch), Meeting::Forward, "{launch:?}");
+        assert_eq!(app::meeting(launch.clone()), Meeting::Forward, "{launch:?}");
     }
     // What the running instance does with what the hand-off carries.
     let handoff = celestina_app::activation::Handoff::new();
@@ -161,7 +164,7 @@ fn hold_runs_out(app: &mut Selenita) {
 fn a_key_capture_ends_the_process_once_its_preview_went() {
     use selenita_engine::capture::Report;
     let launch = Launch::Screenshot(TargetKind::Screen);
-    let mut app = Selenita::new(Mode::Fake).launched(launch);
+    let mut app = Selenita::new(Mode::Fake).launched(launch.clone());
     app.react(Message::Launch(launch));
     assert!(!app.launch_over(), "the capture runs");
     app.react(Message::Capture(Report::Captured(Some("shot".to_owned()))));
@@ -170,6 +173,21 @@ fn a_key_capture_ends_the_process_once_its_preview_went() {
     assert!(!app.launch_over(), "the preview shows");
     hold_runs_out(&mut app);
     assert!(!app.preview().is_open());
+    assert!(app.launch_over());
+}
+
+#[test]
+fn an_open_capture_launch_shows_only_its_preview() {
+    use selenita_engine::capture::Report;
+    let launch = Launch::OpenCapture("/p/Capturas/a.png".into());
+    assert!(options(launch.clone()).start_hidden);
+    assert_eq!(app::meeting(launch.clone()), Meeting::Forward);
+    let mut app = Selenita::new(Mode::Fake).launched(launch.clone());
+    let effects = app.react(Message::Launch(launch));
+    assert!(matches!(effects.as_slice(), [Effect::OpenCapture(_)]));
+    assert!(!app.launch_over(), "the preview has not come yet");
+    app.react(Message::Capture(Report::Preview(shot_preview())));
+    hold_runs_out(&mut app);
     assert!(app.launch_over());
 }
 
@@ -196,11 +214,66 @@ fn a_key_recording_ends_the_process_after_its_preview() {
     assert!(app.launch_over());
 }
 
+/// An `OpenCapture` of the bus, as Berilo sends it.
+fn bus_open(app: &mut Selenita) {
+    let key = celestina_core::pathkey::encode("/p/Capturas/a.png".as_ref());
+    let effects = app.react(Message::Bus(crate::bus::Request::OpenCapture(key)));
+    assert!(matches!(effects.as_slice(), [Effect::OpenCapture(_)]));
+}
+
+#[test]
+fn a_capture_opened_over_the_bus_does_not_end_a_hidden_recording() {
+    use selenita_engine::{capture::Report, record::Report as RecordReport};
+    for refused in [false, true] {
+        let mut app = Selenita::new(Mode::Fake).launched(Launch::Record);
+        app.react(Message::Launch(Launch::Record));
+        app.react(Message::Record(RecordReport::State(
+            record::State::Recording,
+        )));
+        bus_open(&mut app);
+        if refused {
+            let effects = app.react(Message::Capture(Report::ShowFailed("x".to_owned())));
+            assert!(effects.is_empty(), "the window stays hidden: {effects:?}");
+        } else {
+            app.react(Message::Capture(Report::Preview(shot_preview())));
+            hold_runs_out(&mut app);
+        }
+        app.react(Message::Record(RecordReport::State(record::State::Idle)));
+        assert!(!app.launch_over(), "the file has not come yet: {refused}");
+        // A second one comes as the file does: both previews are waited for.
+        bus_open(&mut app);
+        let entry = selenita_core::Entry {
+            path: "/v/clip.mp4".into(),
+            kind: selenita_core::EntryKind::Recording,
+            taken_at: std::time::SystemTime::UNIX_EPOCH,
+            size: 0,
+        };
+        app.react(Message::Record(RecordReport::Finished(entry)));
+        for _ in 0..2 {
+            assert!(!app.launch_over(), "a preview is due: {refused}");
+            app.react(Message::Capture(Report::Preview(shot_preview())));
+            hold_runs_out(&mut app);
+        }
+        assert!(app.launch_over(), "{refused}");
+    }
+}
+
+#[test]
+fn a_refused_open_capture_launch_shows_the_window_to_say_it() {
+    use selenita_engine::capture::Report;
+    let launch = Launch::OpenCapture("/p/elsewhere.png".into());
+    let mut app = Selenita::new(Mode::Fake).launched(launch.clone());
+    app.react(Message::Launch(launch));
+    let effects = app.react(Message::Capture(Report::ShowFailed("x".to_owned())));
+    assert!(effects.iter().any(|e| matches!(e, Effect::ShowWindow)));
+    assert!(!app.launch_over(), "the window showed");
+}
+
 #[test]
 fn a_launch_that_showed_its_window_or_a_plain_launch_never_ends_by_itself() {
     use selenita_engine::capture::Report;
     let launch = Launch::Screenshot(TargetKind::Screen);
-    let mut app = Selenita::new(Mode::Fake).launched(launch);
+    let mut app = Selenita::new(Mode::Fake).launched(launch.clone());
     app.react(Message::Launch(launch));
     app.react(Message::Activate);
     app.react(Message::Capture(Report::Captured(None)));
@@ -445,4 +518,60 @@ fn selenita_history_fits_under_the_tools() {
             "{density:?}: the history ends inside the window: {section:?}"
         );
     }
+}
+
+#[test]
+fn a_capture_asked_over_the_bus_does_not_end_a_hidden_recording() {
+    use selenita_engine::{capture::Report, record::Report as RecordReport};
+    let ends = [
+        Report::Captured(None),
+        Report::Cancelled,
+        Report::CaptureFailed("x".to_owned()),
+    ];
+    for end in ends {
+        let mut app = Selenita::new(Mode::Fake).launched(Launch::Record);
+        app.react(Message::Launch(Launch::Record));
+        app.react(Message::Record(RecordReport::State(
+            record::State::Recording,
+        )));
+        app.react(Message::Bus(crate::bus::Request::Capture(
+            TargetKind::Screen,
+        )));
+        app.react(Message::Capture(end));
+        app.react(Message::Record(RecordReport::State(record::State::Idle)));
+        assert!(!app.launch_over(), "the file has not come yet");
+    }
+}
+
+#[test]
+fn a_recording_started_in_a_hidden_capture_instance_waits_for_its_file() {
+    use selenita_engine::{capture::Report, record::Report as RecordReport};
+    let launch = Launch::Screenshot(TargetKind::Screen);
+    let mut app = Selenita::new(Mode::Fake).launched(launch.clone());
+    app.react(Message::Launch(launch));
+    app.react(Message::Capture(Report::Cancelled));
+    assert!(app.launch_over(), "its own capture ended");
+    app.react(Message::Record(RecordReport::State(
+        record::State::Recording,
+    )));
+    app.react(Message::Record(RecordReport::State(record::State::Idle)));
+    assert!(!app.launch_over(), "the file has not come yet");
+    app.react(Message::Record(RecordReport::Discarded));
+    assert!(app.launch_over());
+}
+
+#[test]
+fn its_own_capture_ending_during_a_recording_does_not_end_the_launch() {
+    use selenita_engine::{capture::Report, record::Report as RecordReport};
+    let launch = Launch::Screenshot(TargetKind::Screen);
+    let mut app = Selenita::new(Mode::Fake).launched(launch.clone());
+    app.react(Message::Launch(launch));
+    for state in [record::State::Recording, record::State::Paused] {
+        app.react(Message::Record(RecordReport::State(state)));
+    }
+    app.react(Message::Capture(Report::Cancelled));
+    for state in [record::State::Stopping, record::State::Idle] {
+        app.react(Message::Record(RecordReport::State(state)));
+    }
+    assert!(!app.launch_over(), "the file has not come yet");
 }

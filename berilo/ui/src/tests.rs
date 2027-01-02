@@ -75,6 +75,19 @@ fn window_of(ui: &Ui, profile: &Profile) -> View {
     build(|cx| window::frame(ui, profile, view::col(Key::named("page")).grow(), None, cx))
 }
 
+fn window_at(ui: &Ui, p: &Profile, theme: &Theme, size: (f32, f32)) -> View {
+    let tree = Tree::new(true, theme);
+    let look = SurfaceLook {
+        theme,
+        size,
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
+        window::frame(ui, p, view::col(Key::named("page")).grow(), None, cx)
+    })
+}
+
 fn texts_of(v: &View) -> Vec<String> {
     let mut out = Vec::new();
     texts(v, &mut out);
@@ -581,7 +594,7 @@ fn shortcuts_round_trip_and_switch_spaces() {
     for s in Shortcut::all(&Default::default()) {
         assert!(Shortcut::from_id(s.id).is_some(), "id {}", s.id);
     }
-    assert_eq!(Shortcut::all(&Default::default()).len(), 15 + 8 + 18);
+    assert_eq!(Shortcut::all(&Default::default()).len(), 16 + 8 + 18);
     assert_eq!(
         ui.shortcut(Shortcut::Space(2), &mut p),
         vec![Effect::Show(Some(TabId(20)))]
@@ -740,6 +753,7 @@ mod safety_tests {
         prompts::{PromptId, PromptKind},
         safety::{k_dl_action, SheetButton, SheetChoice},
     };
+    use berilo_engine::consent::Notice;
 
     fn sheet(kind: PromptKind, armed: bool) -> Sheet {
         Sheet {
@@ -1011,83 +1025,194 @@ mod safety_tests {
         assert!(sheet.is_some_and(|s| !s.armed));
     }
 
+    fn shield(site: &str, dark: Option<SiteDark>) -> ShieldInfo {
+        ShieldInfo {
+            site: site.into(),
+            blocking_off: false,
+            dark,
+            dark_setting: SiteDark::Dark,
+        }
+    }
+
+    fn cookies(notice: Notice) -> Option<shield::Cookies> {
+        Some(shield::Cookies {
+            site: "example.org".into(),
+            notice,
+        })
+    }
+
+    const NOTICES: [Notice; 6] = [
+        Notice::Rejecting,
+        Notice::Rejected,
+        Notice::NotChecked,
+        Notice::Failed { accepted: true },
+        Notice::Failed { accepted: false },
+        Notice::PayOrAccept,
+    ];
+
     #[test]
-    fn a_blocker_off_in_the_settings_is_said_in_the_shield_menu() -> Result<(), String> {
+    fn a_blocker_off_in_the_settings_is_said_in_the_shield_card() {
         let mut p = profile(1);
         let mut ui = Ui::new(&p);
-        ui.set_shield(Some(ShieldInfo {
-            site: "example.org".into(),
-            blocking_off: false,
-            dark: None,
-            dark_setting: SiteDark::Dark,
-        }));
+        ui.set_shield(Some(shield("example.org", None)));
         let mut values = ui.settings_values().clone();
         values.blocker = false;
         ui.set_settings_values(values);
-        let shield = UiEvent::Click(crate::address::k_shield());
-        let (_, items) = dropdown(ui.event(&shield, &mut p))?;
-        assert_eq!(labels(&items)[1], copy::SHIELD_BLOCKING_OFF);
-        assert!(!items[1].enabled);
-        // A site without a choice of its own: only the setting's row is checked.
-        let checked: Vec<bool> = items[3..7]
-            .iter()
-            .map(|i| i.kind == MenuItemKind::Choice { current: true })
-            .collect();
-        assert_eq!(checked, [true, false, false, false]);
-        assert_eq!(items[3].key, None);
-        assert!(ui.menu_picked(1, &mut p).is_empty());
-        Ok(())
+        let first = ui.click(crate::address::k_shield(), &mut p);
+        assert_eq!(first, vec![Effect::FocusKey(shield::k_dark(0))]);
+        let view = window_of(&ui, &p);
+        assert!(texts_of(&view).contains(&copy::SHIELD_BLOCKING_OFF.to_owned()));
+        assert!(!has_key(&view, shield::k_blocking()));
+        // No choice of its own: the setting's row is the checked one.
+        let checks = |i| has_key(&view, Key::indexed("shield-dark-check", i));
+        assert_eq!([0, 1, 2, 3].map(checks), [true, false, false, false]);
+        assert!(!has_key(&view, Key::indexed("shield-dark-gives", 0)));
     }
 
     #[test]
-    fn the_shield_menu_asks_the_window() -> Result<(), String> {
+    fn the_shield_card_asks_the_window() {
         let mut p = profile(1);
         let mut ui = Ui::new(&p);
-        let info = |site: &str| ShieldInfo {
-            site: site.into(),
-            blocking_off: false,
-            dark: Some(SiteDark::Original),
-            dark_setting: SiteDark::Dark,
-        };
-        ui.set_shield(Some(info("example.org")));
-        let shield = UiEvent::Click(crate::address::k_shield());
-        let (anchor, items) = dropdown(ui.event(&shield, &mut p))?;
-        assert_eq!(anchor, crate::address::k_shield());
-        assert_eq!(
-            labels(&items),
-            [
-                "example.org",
-                copy::SHIELD_BLOCKING,
-                copy::SHIELD_DARK_GROUP,
-                copy::SHIELD_BY_SETTING,
-                copy::SHIELD_DARK,
-                copy::SHIELD_DIMMED,
-                copy::SHIELD_ORIGINAL
-            ]
-        );
-        assert_eq!(items[1].kind, MenuItemKind::Choice { current: true });
-        assert_eq!(items[3].kind, MenuItemKind::Choice { current: false });
-        assert_eq!(items[4].kind, MenuItemKind::Choice { current: false });
-        assert_eq!(items[6].kind, MenuItemKind::Choice { current: true });
-        assert_eq!(items[3].key.as_deref(), Some(copy::SHIELD_DARK));
-        assert_eq!(ui.menu_picked(1, &mut p), vec![Effect::BlockingOff(true)]);
-        ui.event(&shield, &mut p);
-        assert_eq!(
-            ui.menu_picked(5, &mut p),
-            vec![Effect::Dark(Some(SiteDark::Dimmed))]
-        );
-        ui.event(&shield, &mut p);
-        assert_eq!(ui.menu_picked(3, &mut p), vec![Effect::Dark(None)]);
-        // An old engine is said here too, and picking the line does nothing.
+        ui.set_shield(Some(shield("example.org", Some(SiteDark::Original))));
+        let button = crate::address::k_shield();
+        let first = ui.click(button, &mut p);
+        assert_eq!(first, vec![Effect::FocusKey(shield::k_blocking())]);
         ui.set_engine_weeks(Some(7));
-        let (_, items) = dropdown(ui.event(&shield, &mut p))?;
-        assert_eq!(labels(&items)[7..], [copy::engine_old(7)]);
-        assert!(ui.menu_picked(7, &mut p).is_empty());
-        // The page moved on under the open menu: the choice is dropped.
-        ui.event(&shield, &mut p);
-        ui.set_shield(Some(info("other.example")));
-        assert!(ui.menu_picked(1, &mut p).is_empty());
-        Ok(())
+        let view = window_of(&ui, &p);
+        let said = texts_of(&view);
+        for words in ["example.org", copy::SHIELD_BLOCKING, &copy::engine_old(7)] {
+            assert!(said.iter().any(|t| t == words), "{words}");
+        }
+        assert!(has_key(&view, Key::indexed("shield-dark-gives", 0)));
+        assert!(has_key(&view, Key::indexed("shield-dark-check", 3)));
+        let mut picks = |key| ui.click(key, &mut p);
+        assert_eq!(picks(shield::k_blocking()), [Effect::BlockingOff(true)]);
+        let dimmed = Effect::Dark(Some(SiteDark::Dimmed));
+        assert_eq!(picks(shield::k_dark(2)), [dimmed]);
+        assert_eq!(picks(shield::k_dark(0)), [Effect::Dark(None)]);
+        // Escape gives the keyboard back to the button.
+        let back = ui.event(&UiEvent::Escape, &mut p);
+        assert_eq!((back, ui.panel()), (vec![Effect::FocusKey(button)], None));
+        // The page moved on under the open card: it closes.
+        ui.click(button, &mut p);
+        ui.set_shield(Some(shield("other.example", None)));
+        assert_eq!(ui.panel(), None);
+    }
+
+    #[test]
+    fn the_shield_card_says_what_came_of_the_notice() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_shield(Some(shield("www.example.org", None)));
+        ui.click(crate::address::k_shield(), &mut p);
+        let dot = Key::named("shield-dot");
+        assert!(!has_key(&window_of(&ui, &p), Key::named("shield-cookies")));
+        for (notice, title, offers) in [
+            (Notice::Rejecting, copy::COOKIES_REJECTING, [false, false]),
+            (Notice::Rejected, copy::COOKIES_REJECTED.0, [false, false]),
+            (
+                Notice::NotChecked,
+                copy::COOKIES_NOT_CHECKED.0,
+                [false, true],
+            ),
+            (
+                Notice::Failed { accepted: true },
+                copy::COOKIES_ACCEPTED_TEXT,
+                [true, true],
+            ),
+            (
+                Notice::Failed { accepted: false },
+                copy::COOKIES_REFUSED_TEXT,
+                [false, true],
+            ),
+            (Notice::PayOrAccept, copy::COOKIES_PAY.0, [false, false]),
+        ] {
+            assert!(ui.set_cookies(cookies(notice)));
+            let view = window_of(&ui, &p);
+            assert!(texts_of(&view).iter().any(|t| t == title), "{notice:?}");
+            let rejected = texts_of(&view)
+                .iter()
+                .any(|t| t == copy::COOKIES_REJECTED.0);
+            assert_eq!(rejected, notice == Notice::Rejected);
+            let failed = matches!(notice, Notice::Failed { .. });
+            assert_eq!(has_key(&view, dot), failed, "{notice:?}");
+            let site = || "example.org".to_owned();
+            let buttons = [
+                (shield::k_clear(), Effect::ClearSite(site())),
+                (shield::k_not_here(), Effect::CookiesByHand(site())),
+            ];
+            for ((key, effect), offered) in buttons.into_iter().zip(offers) {
+                assert_eq!(has_key(&view, key), offered, "{notice:?}");
+                // A click that comes after the state changed does nothing.
+                let wanted = Vec::from_iter(offered.then_some(effect));
+                assert_eq!(ui.click(key, &mut p), wanted, "{notice:?}");
+            }
+        }
+    }
+
+    /// The card fits the smallest window with its longest text.
+    #[test]
+    fn the_shield_card_fits() {
+        use celestina_app::controls::testing::fit::{check_fit, FitFault};
+        let mut p = profile(1);
+        for notice in [None].into_iter().chain(NOTICES.map(Some)) {
+            let mut ui = Ui::new(&p);
+            let site = "un-subdominio-muy-largo.de-un-sitio-muy-largo.example.org";
+            ui.set_shield(Some(shield(site, Some(SiteDark::Original))));
+            ui.set_cookies(notice.and_then(cookies));
+            ui.set_engine_weeks(Some(7));
+            ui.click(crate::address::k_shield(), &mut p);
+            let mut faults = check_fit(
+                &|theme, size| window_at(&ui, &p, theme, size),
+                (crate::MIN_SIZE.0 as f32, crate::MIN_SIZE.1 as f32),
+            );
+            // The test's page is blank, so a wide window has nothing beside
+            // the card.
+            faults.retain(|f| {
+                !matches!(f, FitFault::At { fault, .. }
+                    if matches!(**fault, FitFault::EmptySide { .. }))
+            });
+            assert!(faults.is_empty(), "{notice:?}: {faults:#?}");
+        }
+    }
+
+    #[test]
+    fn the_shield_card_hangs_under_its_button() {
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_shield(Some(shield("example.org", None)));
+        ui.click(crate::address::k_shield(), &mut p);
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let button = rect_of(&tree, crate::address::k_shield());
+        ui.safety.card.at = Some(button);
+        let tree = laid_out(window_of(&ui, &p), SIZE);
+        let card = rect_of(&tree, safety::k_panel());
+        assert!(card.y >= button.y + button.h, "{card:?} {button:?}");
+        assert!(card.x >= 0.0 && card.y + card.h <= SIZE.1, "{card:?}");
+    }
+
+    #[test]
+    fn the_reading_card_fits_and_hangs_in_the_window() {
+        use celestina_app::controls::testing::fit::{check_fit, FitFault};
+
+        let mut p = profile(1);
+        let mut ui = Ui::new(&p);
+        ui.set_reader(Some(true));
+        ui.click(crate::reader::k_look(), &mut p);
+        let mut faults = check_fit(
+            &|theme, size| window_at(&ui, &p, theme, size),
+            (crate::MIN_SIZE.0 as f32, crate::MIN_SIZE.1 as f32),
+        );
+        // The test's page is blank, so a wide window has nothing beside the
+        // card.
+        faults.retain(|f| {
+            !matches!(f, FitFault::At { fault, .. }
+                if matches!(**fault, FitFault::EmptySide { .. }))
+        });
+        assert!(faults.is_empty(), "{faults:#?}");
+        // The article gone, so is the card.
+        ui.set_reader(Some(false));
+        assert_eq!(ui.panel(), None);
     }
 
     fn row(
@@ -2087,19 +2212,6 @@ mod settings_page {
     }
 
     /// The window for `ui`, built for `theme` at `size`.
-    fn window_at(ui: &Ui, p: &Profile, theme: &Theme, size: (f32, f32)) -> View {
-        let tree = Tree::new(true, theme);
-        let look = SurfaceLook {
-            theme,
-            size,
-            text_scale: 1.0,
-            reduced_motion: true,
-        };
-        ControlSurface::new().build(&look, &tree, Instant::now(), |cx| {
-            window::frame(ui, p, view::col(Key::named("page")).grow(), None, cx)
-        })
-    }
-
     #[test]
     fn every_page_fits() {
         use crate::MIN_SIZE;
@@ -2205,6 +2317,18 @@ mod settings_page {
             let build = |theme: &Theme, size| window_at(ui, &p, theme, size);
             assert_eq!(faults(&build), vec![], "{name}");
         }
+        let captured = |card| {
+            let mut ui = Ui::new(&p);
+            ui.web.capture.card = Some(card);
+            ui
+        };
+        let cut = captured(crate::web::capture::Card::Cut {
+            shot: berilo_engine::world::Captured::fake(16_000, 41_200),
+            capped: true,
+        });
+        let unopened = captured(crate::web::capture::Card::NoSelenita {
+            folder: "/home/someone/a/rather/long/pictures/folder/Capturas".into(),
+        });
         let theme = Theme::dark();
         let size = FIT_SIZES[0];
         let wide = DialogSize::Wide.width(size.0, &theme);
@@ -2217,6 +2341,8 @@ mod settings_page {
             ("text", &typed, wide),
             ("list", &listed, list_sheet.width(size.0, &theme)),
             ("gallery", &gallery, grid.width(size.0, &theme)),
+            ("capture cut", &cut, wide),
+            ("capture without selenita", &unopened, wide),
         ] {
             let build = |theme: &Theme, size| dialog_at(ui, theme, size);
             assert_eq!(faults(&build), vec![], "{name}");

@@ -407,6 +407,7 @@ impl<E: Host> Browser<E> {
                 | ActionId::Engines
                 | ActionId::OwnLists
                 | ActionId::OwnRules
+                | ActionId::CookieSites
                 | ActionId::PackageBlocked => {}
             },
             Event::Live(LiveId::ProfilePackages, on) => {
@@ -421,7 +422,9 @@ impl<E: Host> Browser<E> {
             Event::ListRemove(ActionId::BlockerSites, site) => {
                 return self.block_site(&site, false);
             }
-            Event::ListRemove(ActionId::SiteData, site) => self.clear_site(&site),
+            Event::ListRemove(ActionId::SiteData, site) => {
+                self.clear_site(&site);
+            }
             Event::ListExtra(
                 action @ (ActionId::ClearHistory | ActionId::Import | ActionId::FactoryReset),
                 i,

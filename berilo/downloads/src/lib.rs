@@ -14,6 +14,7 @@ use std::{
 use berilo_core::download::{classify, folder_refused, numbered, safe_name, Class};
 use berilo_engine::{DownloadId, DownloadState, ViewId};
 
+pub mod capture;
 pub mod live;
 
 /// Collisions tried before giving up on a name.

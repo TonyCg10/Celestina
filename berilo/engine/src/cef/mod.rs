@@ -3,6 +3,7 @@
 //! (4.5), views drawn off-screen into dmabuf pictures, and input.
 
 mod bridge_cef;
+mod capture;
 pub mod cdp;
 pub mod client;
 mod confined;
@@ -24,6 +25,7 @@ mod site_data;
 mod state;
 pub mod switches;
 pub mod version;
+mod world;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -35,6 +37,7 @@ use std::{
     time::Instant,
 };
 
+use berilo_world::CaptureError;
 use cef::*;
 use celestina_wayland::egl::GlHandle;
 
@@ -373,6 +376,8 @@ pub struct CefEngine {
     resolver: Option<confined::View>,
     /// Decodes the pictures the zoom compares ([`Engine::sample`]).
     sampler: Option<confined::View>,
+    /// Scripts asked for ([`Engine::world`]) for views CEF has not made yet.
+    early_scripts: HashMap<ViewId, Vec<berilo_world::Script>>,
 }
 
 /// The sandbox probe as the engine runs it (4.1 step 6): one hidden view on
@@ -436,6 +441,13 @@ fn spawn_probe(sender: mpsc::Sender<Result<(), crate::probe::ProbeError>>, log_h
 }
 
 impl CefEngine {
+    /// The view goes to another document: its shot is given up.
+    fn leave_shot(&self, view: ViewId) {
+        if let Some(live) = self.views.get(&view) {
+            capture::abort(live.browser_id, Some(CaptureError::Interrupted), false);
+        }
+    }
+
     /// Creates the browser of a view that waited for the first probe.
     fn open(
         &mut self,
@@ -513,7 +525,14 @@ impl CefEngine {
                 _observer: observer,
             },
         );
+        self.run_early_scripts(id);
         Ok(())
+    }
+
+    fn run_early_scripts(&mut self, view: ViewId) {
+        for script in self.early_scripts.remove(&view).unwrap_or_default() {
+            self.world(view, &script);
+        }
     }
 
     /// The start gate (4.1 steps 3 to 5) and `CefInitialize`. Call after
@@ -627,6 +646,7 @@ impl CefEngine {
             decoder: None,
             resolver: None,
             sampler: None,
+            early_scripts: HashMap::new(),
         })
     }
 
@@ -879,6 +899,17 @@ impl CefEngine {
         timeout: std::time::Duration,
     ) -> crate::seam::FetchId {
         fetch::start(url, max, timeout)
+    }
+
+    /// [`CefEngine::fetch`] that follows redirects of the address's own
+    /// origin only (SponsorBlock, threat model 6.10).
+    pub fn fetch_pinned(
+        &mut self,
+        url: &str,
+        max: usize,
+        timeout: std::time::Duration,
+    ) -> crate::seam::FetchId {
+        fetch::pinned(url, max, timeout)
     }
 
     /// Fetches a vault item's site icon like [`CefEngine::fetch`], but with
@@ -1181,7 +1212,10 @@ impl Engine for CefEngine {
         }
         self.devtools.retain(|_, tools| *tools != view);
         self.sandbox.pending.remove(&view);
+        self.early_scripts.remove(&view);
         if let Some(live) = self.views.remove(&view) {
+            capture::forget(live.browser_id);
+            world::forget(live.browser_id);
             requests::deny_all(live.browser_id);
             if let Some(host) = live.browser.host() {
                 host.close_browser(1);
@@ -1193,6 +1227,7 @@ impl Engine for CefEngine {
     }
 
     fn navigate(&mut self, view: ViewId, url: &str) {
+        self.leave_shot(view);
         self.past_drop(view);
         if let Some(waiting) = self.sandbox.pending.get_mut(&view) {
             url.clone_into(&mut waiting.url);
@@ -1204,6 +1239,7 @@ impl Engine for CefEngine {
     }
 
     fn back(&mut self, view: ViewId) {
+        self.leave_shot(view);
         self.past_drop(view);
         if let Some(live) = self.views.get(&view) {
             live.browser.go_back();
@@ -1211,6 +1247,7 @@ impl Engine for CefEngine {
     }
 
     fn forward(&mut self, view: ViewId) {
+        self.leave_shot(view);
         self.past_drop(view);
         if let Some(live) = self.views.get(&view) {
             live.browser.go_forward();
@@ -1218,6 +1255,7 @@ impl Engine for CefEngine {
     }
 
     fn reload(&mut self, view: ViewId) {
+        self.leave_shot(view);
         self.past_drop(view);
         if let Some(live) = self.views.get(&view) {
             live.browser.reload();
@@ -1238,6 +1276,11 @@ impl Engine for CefEngine {
         let Some(browser) = self.views.get(&view).map(|v| v.browser_id) else {
             return;
         };
+        // A shot cannot outlive the size it was measured in.
+        if state::with(|s| s.views.get(&browser).is_some_and(|v| v.size != size)) == Some(true) {
+            capture::abort(browser, Some(CaptureError::Interrupted), true);
+            capture::resized(browser, size);
+        }
         let changed_scale = state::with(|s| {
             let v = s.views.get_mut(&browser)?;
             let changed = v.size.scale != size.scale;
@@ -1257,6 +1300,11 @@ impl Engine for CefEngine {
     fn set_hidden(&mut self, view: ViewId, hidden: bool) {
         if hidden {
             self.drag(view, DragStep::Cancel);
+            // Before it is hidden, so that the view takes its size back.
+            if let Some(live) = self.views.get(&view) {
+                let why = Some(CaptureError::Interrupted);
+                capture::abort(live.browser_id, why, true);
+            }
         }
         if let Some(host) = self.host(view) {
             host.was_hidden(c_int::from(hidden));
@@ -1279,6 +1327,15 @@ impl Engine for CefEngine {
 
     fn drag(&mut self, view: ViewId, step: DragStep) {
         let page = drag::of_page(view);
+        // Nothing is dragged onto a page that is being shot.
+        if step != DragStep::Cancel
+            && self
+                .views
+                .get(&view)
+                .is_some_and(|live| capture::running(live.browser_id))
+        {
+            return;
+        }
         let browser = self.views.get(&view).map(|v| &v.browser);
         match step {
             DragStep::Move { x, y, mods } if page => drag::over(view, x, y, mods),
@@ -1303,6 +1360,13 @@ impl Engine for CefEngine {
     }
 
     fn send(&mut self, view: ViewId, event: InputEvent) {
+        if self
+            .views
+            .get(&view)
+            .is_some_and(|live| capture::holds_input(live.browser_id, &event))
+        {
+            return;
+        }
         if self.drag_takes(view, &event) {
             return;
         }
@@ -1497,6 +1561,56 @@ impl Engine for CefEngine {
         samples::forget(id);
     }
 
+    fn read_consent(&mut self, view: ViewId, id: u32) {
+        if let Some(live) = self.views.get(&view) {
+            site_data::read_consent(&live.browser, live.browser_id, id);
+        }
+    }
+
+    fn world(&mut self, view: ViewId, script: &berilo_world::Script) {
+        if let Some(live) = self.views.get(&view) {
+            world::enable(&live.browser, script.clone());
+        } else if self.sandbox.pending.contains_key(&view) || popups::is_popup(view) {
+            self.early_scripts
+                .entry(view)
+                .or_default()
+                .push(script.clone());
+        }
+    }
+
+    fn capture(&mut self, view: ViewId) -> Result<(), CaptureError> {
+        match self.views.get(&view) {
+            Some(live) if !live.hidden => capture::start(&live.browser),
+            _ => Err(CaptureError::Failed),
+        }
+    }
+
+    fn cancel_capture(&mut self, view: ViewId) {
+        if let Some(live) = self.views.get(&view) {
+            capture::abort(live.browser_id, None, true);
+        }
+    }
+
+    fn world_off(&mut self, view: ViewId, feature: berilo_world::Feature) {
+        if let Some(live) = self.views.get(&view) {
+            world::disable(live.browser_id, feature);
+        } else if let Some(early) = self.early_scripts.get_mut(&view) {
+            early.retain(|script| script.feature() != feature);
+        }
+    }
+
+    fn world_send(
+        &mut self,
+        view: ViewId,
+        frame: berilo_world::FrameId,
+        feature: berilo_world::Feature,
+        text: &str,
+    ) -> bool {
+        self.views
+            .get(&view)
+            .is_some_and(|live| world::send(live.browser_id, frame, feature, text))
+    }
+
     fn drain(&mut self) -> Vec<EngineEvent> {
         self.sandbox_results();
         self.resolver_step();
@@ -1530,12 +1644,14 @@ impl Engine for CefEngine {
                     _observer: observer.flatten(),
                 },
             );
+            self.run_early_scripts(id);
         }
         let events = state::with(|s| std::mem::take(&mut s.events)).unwrap_or_default();
         // A page that closed itself: its browser is gone.
         for event in &events {
             if let EngineEvent::Closed { view } = event {
                 self.views.remove(view);
+                self.early_scripts.remove(view);
             }
         }
         events
@@ -1561,6 +1677,12 @@ impl Drop for CefEngine {
         for _ in 0..50 {
             do_message_loop_work();
         }
+        drop(state::with(|s| {
+            (
+                std::mem::take(&mut s.worlds),
+                std::mem::take(&mut s.captures),
+            )
+        }));
         // With every page closed, nothing writes a cookie back.
         self.clear_for_exit();
         state::with(|s| {

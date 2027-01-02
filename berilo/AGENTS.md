@@ -40,6 +40,12 @@ that weakens one of its rules needs the author's decision first:
 - `berilo/page/src/{notify,suggest}.rs`, `berilo/page/src/clipboard/**`
 - `berilo/{guard,vault-io,prompts,bridge,blocker,share,downloads,packages,dark}/**` (own packages)
 - `berilo/pinentry/**`
+- `berilo/consent/**` (the script that answers cookie notices, its vendored rules, its click guard and what
+  a site stored)
+- `berilo/world/**` (the isolated world's DevTools calls, its messages and who may send them)
+- `berilo/reader/**` (the script that draws a page's article, its vendored library and what it keeps of the page)
+- `berilo/sponsor/**` (what may be asked of SponsorBlock, what of its answer is believed and the script that
+  skips)
 - `berilo/zoom/**` (which hosts the image zoom may fetch, the header parser, vendored third-party rules)
 - `berilo/rbw/**` (the suite's `rbw` build and its patches)
 - `celestina-rs/crates/berilo-core/src/{url_display,confusables,site,secret,instance,permissions}.rs`,

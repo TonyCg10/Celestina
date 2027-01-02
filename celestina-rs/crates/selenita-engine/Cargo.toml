@@ -23,9 +23,10 @@ celestina-core = { workspace = true, features = ["activation"] }
 # executor, the features `celestina-core`'s `activation` already uses.
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 # The PipeWire remote the portal hands over arrives without close-on-exec;
-# `fcntl_setfd` is the safe call that sets it, without `unsafe`. The crate is
+# `fcntl_setfd` is the safe call that sets it, without `unsafe`, and `OFlags`
+# names the open flags that refuse a link (`--open-capture`). The crate is
 # already in the closure through zbus.
-rustix = { version = "1", default-features = false, features = ["std"] }
+rustix = { version = "1", default-features = false, features = ["fs", "std"] }
 # A capture moved to the trash goes through the suite's one implementation,
 # so Siderita can restore it.
 siderita-ops = { path = "../siderita-ops" }

@@ -176,7 +176,8 @@ wrap_render_handler! {
             let Some(rect) = rect else { return };
             let browser = id(browser);
             let size = state::with(|s| s.views.get(&browser).map(|v| v.size)).flatten();
-            let (w, h) = size.map_or((1, 1), |s| (s.width, s.height));
+            let tall = state::with(|s| s.captures.tall(browser)).flatten();
+            let (w, h) = size.map_or((1, 1), |s| (s.width, tall.unwrap_or(s.height)));
             rect.x = 0;
             rect.y = 0;
             rect.width = c_int::try_from(w.max(1)).unwrap_or(1);
@@ -193,7 +194,8 @@ wrap_render_handler! {
             info.device_scale_factor = size.scale;
             info.depth = 24;
             info.depth_per_component = 8;
-            info.rect = Rect { x: 0, y: 0, width: side(size.width), height: side(size.height) };
+            let height = state::with(|s| s.captures.tall(browser)).flatten().unwrap_or(size.height);
+            info.rect = Rect { x: 0, y: 0, width: side(size.width), height: side(height) };
             info.available_rect = info.rect.clone();
             1
         }
@@ -236,6 +238,10 @@ wrap_render_handler! {
             let Some(info) = info else { return };
             let browser = id(browser);
             let popup = type_ == PaintElementType::POPUP;
+            let height = u32::try_from(info.extra.visible_rect.height).unwrap_or(0);
+            if !popup && super::capture::holds_frame(browser, height) {
+                return;
+            }
             let done = state::with(|s| {
                 let gl = s.gl.clone()?;
                 let view = s.views.get_mut(&browser)?;
@@ -280,6 +286,9 @@ wrap_render_handler! {
             let bgra = unsafe { std::slice::from_raw_parts(buffer, len) };
             let browser = id(browser);
             let popup = type_ == PaintElementType::POPUP;
+            if !popup && super::capture::holds_frame(browser, h) {
+                return;
+            }
             let view = state::with(|s| {
                 let view = s.views.get_mut(&browser)?;
                 let pictures = if popup { &mut view.popup } else { &mut view.page };
@@ -491,7 +500,11 @@ wrap_load_handler! {
             can_go_back: c_int,
             can_go_forward: c_int,
         ) {
-            state::emit(id(browser), |view| EngineEvent::Loading {
+            let browser = id(browser);
+            if is_loading == 0 {
+                super::world::settled(browser);
+            }
+            state::emit(browser, |view| EngineEvent::Loading {
                 view,
                 loading: is_loading != 0,
                 can_back: can_go_back != 0,
@@ -639,6 +652,9 @@ wrap_life_span_handler! {
             requests::deny_all(browser);
             super::filters::forget(browser);
             super::page_rules::forget(browser);
+            // A page can close itself, in the middle of a shot too.
+            super::capture::forget(browser);
+            super::world::forget(browser);
             state::with(|s| s.flood.forget(browser));
             state::with(|s| {
                 s.phishing_passed.remove(&browser);
@@ -715,7 +731,12 @@ wrap_request_handler! {
                 return 1;
             }
             let (refused, held) = match super::filters::http(browser_id, &url) {
-                Verdict::Go => return 0,
+                Verdict::Go => {
+                    let why = Some(berilo_world::CaptureError::Interrupted);
+                    super::capture::abort(browser_id, why, false);
+                    super::world::leaving(browser_id);
+                    return 0;
+                }
                 Verdict::Ask => (false, Held::Http(browser.clone(), url.clone())),
                 Verdict::Refuse => (true, Held::Nothing),
             };
@@ -756,6 +777,7 @@ wrap_request_handler! {
         ) {
             let browser = id(browser);
             super::drag::cancel_browser(browser);
+            super::world::crashed(browser);
             state::emit(browser, |view| EngineEvent::Crashed { view });
         }
 
@@ -980,6 +1002,10 @@ wrap_dev_tools_message_observer! {
     pub struct DevToolsResults;
 
     impl DevToolsMessageObserver {
+        fn on_dev_tools_message(&self, browser: Option<&mut Browser>, message: Option<&[u8]>) -> c_int {
+            c_int::from(super::world::received(id(browser), message.unwrap_or_default()))
+        }
+
         fn on_dev_tools_method_result(
             &self,
             browser: Option<&mut Browser>,

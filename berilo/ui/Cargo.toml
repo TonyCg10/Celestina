@@ -21,6 +21,7 @@ berilo-guard = { path = "../guard" }
 berilo-page = { path = "../page" }
 berilo-profiles = { path = "../profiles" }
 berilo-prompts = { path = "../prompts" }
+berilo-reader = { path = "../reader" }
 berilo-session-io = { path = "../session-io" }
 berilo-settings = { path = "../settings" }
 berilo-settings-ui = { path = "../settings-ui" }

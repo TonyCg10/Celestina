@@ -117,6 +117,11 @@ const TEXTS: &[Texts] = &[
         list: |s| &mut s.own_rules,
     },
     Texts {
+        key: "cookie_sites",
+        rule: TextRule::Site,
+        list: |s| &mut s.cookie_sites,
+    },
+    Texts {
         key: "package_blocked",
         rule: TextRule::Site,
         list: |s| &mut s.package_blocked,
@@ -152,6 +157,7 @@ fn order_words<C: Choice>(order: &[C]) -> Toml {
 }
 const SHORTCUTS_KEY: &str = "shortcuts";
 const VIDEO_BINDS: &str = "video_binds";
+const READER_LOOK: &str = "reader_look";
 const ZOOM_PERCENT: &str = "image_zoom_percent";
 /// The three fixed sizes that came before [`ZOOM_PERCENT`].
 const OLD_ZOOM_SIZE: &str = "image_zoom_size";
@@ -301,6 +307,11 @@ pub fn parse(text: &str) -> Loaded {
         let shortcuts = raw.as_table();
         keep(SHORTCUTS_KEY, read_shortcuts(settings, shortcuts));
     }
+    if let Some(raw) = table.get(READER_LOOK) {
+        let look = raw.as_str().and_then(Appearance::named);
+        settings.reader_look = look.unwrap_or_default();
+        keep(READER_LOOK, look.is_some());
+    }
     if let Some(raw) = table.get(VIDEO_BINDS) {
         keep(VIDEO_BINDS, read_video_binds(settings, raw.as_table()));
     }
@@ -326,6 +337,7 @@ pub fn parse(text: &str) -> Loaded {
                 ENGINES_KEY,
                 SHORTCUTS_KEY,
                 VIDEO_BINDS,
+                READER_LOOK,
                 OLD_DOWNLOADS,
                 OLD_ZOOM_SIZE,
                 ZOOM_PERCENT,
@@ -446,6 +458,10 @@ pub fn to_text(settings: &Settings) -> std::io::Result<String> {
         if let Some(raw) = raw {
             table.insert(row.id.to_owned(), raw);
         }
+    }
+    if settings.reader_look != factory.reader_look {
+        let word = settings.reader_look.word();
+        table.insert(READER_LOOK.to_owned(), Toml::String(word));
     }
     if settings.image_zoom_percent != factory.image_zoom_percent {
         table.insert(

@@ -24,6 +24,8 @@ use crate::seam::{EngineEvent, FetchError, FetchId};
 #[derive(Clone)]
 enum Purpose {
     Data,
+    /// Data that only its own origin may answer.
+    Pinned,
     /// A site icon, and the view's browser that decodes it.
     Icon(BrowserHost),
     /// The sample of this number.
@@ -81,6 +83,11 @@ pub fn start(url: &str, max: usize, timeout: Duration) -> FetchId {
     begin(url, max, timeout, Purpose::Data)
 }
 
+/// Like [`start`], but a redirect off the address's origin is refused.
+pub fn pinned(url: &str, max: usize, timeout: Duration) -> FetchId {
+    begin(url, max, timeout, Purpose::Pinned)
+}
+
 /// Starts a GET of the site icon at `url`, decoded by `decoder`'s renderer
 /// (4.4); the answer comes as `EngineEvent::Icon`. Without a decoder
 /// nothing is asked.
@@ -128,7 +135,7 @@ fn begin(url: &str, max: usize, timeout: Duration, purpose: Purpose) -> FetchId 
     let fetch_id = FetchId(id);
     let goes = match purpose {
         Purpose::Picture(_) => picture_allowed(url),
-        Purpose::Data | Purpose::Icon(_) => allowed(url),
+        Purpose::Data | Purpose::Pinned | Purpose::Icon(_) => allowed(url),
     };
     if !goes {
         answer(id, purpose, Err(FetchError::NotHttps));
@@ -229,7 +236,7 @@ fn no_icon(id: u32) -> EngineEvent {
 fn answer(id: u32, purpose: Purpose, result: Result<Vec<u8>, FetchError>) {
     let event = match (purpose, result) {
         (Purpose::Picture(sample), result) => return samples::fetched(sample, result),
-        (Purpose::Data, result) => EngineEvent::Fetched {
+        (Purpose::Data | Purpose::Pinned, result) => EngineEvent::Fetched {
             id: FetchId(id),
             result,
         },
@@ -323,7 +330,9 @@ fn follow(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Fetch, Fetch> {
                 && !fetch.too_large
                 && match fetch.purpose {
                     Purpose::Data => allowed(&next),
-                    Purpose::Icon(_) => allowed(&next) && same_origin(&fetch.url, &next),
+                    Purpose::Pinned | Purpose::Icon(_) => {
+                        allowed(&next) && same_origin(&fetch.url, &next)
+                    }
                     Purpose::Picture(_) => picture_allowed(&next),
                 } =>
         {

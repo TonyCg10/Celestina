@@ -1,0 +1,13 @@
+Readability, Mozilla, based on Arc90's readability.js. Apache-2.0 (LICENSE.md).
+Source: https://github.com/mozilla/readability
+Tag: 0.6.0, commit 04fd32f72b448c12b02ba6c40928b67e510bac49
+Fetched: 2027-01-01, each file from raw.githubusercontent.com at that commit.
+
+Here:
+- Readability.js and Readability-readerable.js: the article parser and the
+  quick test of whether a page has an article. berilo/reader/script/reader.js
+  is Berilo's own and takes the place of any extension glue.
+- SHA256SUMS: of the three upstream files above.
+
+Nothing here is edited by hand or updates itself. An update is a maintenance
+unit: fetch the new tag's files, read their diff, write SHA256SUMS.

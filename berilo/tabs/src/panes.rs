@@ -35,6 +35,8 @@ pub fn event_view(event: &EngineEvent) -> Option<ViewId> {
         | EngineEvent::Download { view, .. }
         | EngineEvent::Bridge { view, .. }
         | EngineEvent::FrameReady { view, .. }
+        | EngineEvent::World { view, .. }
+        | EngineEvent::Consent { view, .. }
         | EngineEvent::CertState { view, .. }
         | EngineEvent::Capturing { view, .. }
         | EngineEvent::FrameBlocked { view, .. }

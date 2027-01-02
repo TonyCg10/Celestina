@@ -63,6 +63,8 @@ pub enum CaptureError {
     /// «Copiar» on a recording: only a picture goes to the clipboard.
     NotAPicture,
     Open(String),
+    /// `--open-capture` named something that is not a capture of the folder.
+    NotACapture,
     /// The preview's file could not be handed to Fluorita's editor.
     Edit(String),
     Show(String),
@@ -104,6 +106,7 @@ impl CaptureError {
             Self::NotAPicture => "Una grabación no se copia al portapapeles.".to_owned(),
             Self::Open(_) => "No se ha podido abrir en Fluorita.".to_owned(),
             Self::Edit(_) => "No se ha podido abrir Fluorita.".to_owned(),
+            Self::NotACapture => "Selenita solo abre capturas de su carpeta.".to_owned(),
             Self::Show(_) => "No se ha podido mostrar en Siderita.".to_owned(),
             Self::Trash(_) => "No se ha podido mover a la papelera.".to_owned(),
             Self::WorkerGone => "La captura no está disponible.".to_owned(),
@@ -378,6 +381,9 @@ pub enum Report {
     CaptureFailed(String),
     /// A history action failed, in Spanish.
     Failed(String),
+    /// The capture another application asked to show is not one, in Spanish:
+    /// no [`Report::Preview`] comes of it.
+    ShowFailed(String),
     /// A result was published: the corner preview shows it.
     Preview(Preview),
     /// The preview's file went to Fluorita.
@@ -406,6 +412,9 @@ enum Job {
     /// Another application hands a file back (`Selenita1.Adopt`), by its
     /// key.
     Adopt(String),
+    /// A capture another application wrote is shown in the corner preview
+    /// (`--open-capture`), by its key.
+    Show(String),
 }
 
 /// The sending half of the capture worker.
@@ -501,6 +510,19 @@ impl Worker {
                                 report(Report::History(history.entries().to_vec()));
                             }
                         }
+                        Job::Show(key) => {
+                            let paths = FolderPaths::inside(
+                                &Places::resolve().pictures,
+                                &crate::record::videos_folder(),
+                            );
+                            show(
+                                &mut history,
+                                paths.folders(),
+                                &key,
+                                SystemTime::now(),
+                                &report,
+                            );
+                        }
                         Job::Entry(action, id) => {
                             match act(backend.as_mut(), &mut history, action, &id) {
                                 Ok(true) => report(Report::History(history.entries().to_vec())),
@@ -563,6 +585,17 @@ impl Worker {
             .map_err(|_| CaptureError::WorkerGone)
     }
 
+    /// Queues the corner preview of the capture `key` names.
+    ///
+    /// # Errors
+    ///
+    /// [`CaptureError::WorkerGone`] when the thread is gone.
+    pub fn show(&self, key: String) -> Result<(), CaptureError> {
+        self.jobs
+            .send(Job::Show(key))
+            .map_err(|_| CaptureError::WorkerGone)
+    }
+
     /// Queues a file handed back by another application.
     ///
     /// # Errors
@@ -610,6 +643,32 @@ fn finish(outcome: Result<Outcome, CaptureError>, history: &History, report: &im
             eprintln!("selenita: capture: {error}");
             report(Report::CaptureFailed(error.message_es()));
         }
+    }
+}
+
+/// `--open-capture`: the preview of the file `key` names, which then joins
+/// the history under `Adopt`'s rule, or why not.
+fn show(
+    history: &mut History,
+    folders: Folders<'_>,
+    key: &str,
+    now: SystemTime,
+    report: &impl Fn(Report),
+) {
+    let shown = pathkey::decode(key)
+        .ok()
+        .and_then(|path| preview::open_capture(&path, folders.captures));
+    let Some(preview) = shown else {
+        eprintln!(
+            "selenita: open-capture: not a capture of {}",
+            folders.captures.display()
+        );
+        report(Report::ShowFailed(CaptureError::NotACapture.message_es()));
+        return;
+    };
+    report(Report::Preview(preview));
+    if adopt(history, folders, key, now) {
+        report(Report::History(history.entries().to_vec()));
     }
 }
 
@@ -677,8 +736,8 @@ fn act(
 #[cfg(test)]
 mod tests {
     use super::{
-        act, adopt, capture, edit, publish, Action, CaptureError, Outcome, Places, Progress,
-        Request, ScreenOutput,
+        act, adopt, capture, edit, publish, show, Action, CaptureError, Outcome, Places, Progress,
+        Report, Request, ScreenOutput,
     };
     use crate::backend::{self, Backend, PIXEL_PNG};
     use selenita_core::niri::{Output, Window};
@@ -1271,6 +1330,37 @@ mod tests {
         ));
         assert!(!adopt(&mut history, folders, "not a key", now));
         assert_eq!(History::load(file).expect("saved").entries().len(), 2);
+    }
+
+    #[test]
+    fn an_opened_capture_is_previewed_and_joins_the_history() {
+        let scratch = Scratch::new("open-capture");
+        let paths = selenita_core::history::FolderPaths::inside(
+            &scratch.0.join("pictures"),
+            &scratch.0.join("videos"),
+        );
+        std::fs::create_dir_all(&paths.captures).expect("captures");
+        let mut history = History::at(scratch.0.join("history"));
+        let now = std::time::SystemTime::now();
+        let shot = paths.captures.join("Captura 1.png");
+        let elsewhere = scratch.0.join("elsewhere.png");
+        std::fs::write(&shot, PIXEL_PNG).expect("shot");
+        std::fs::write(&elsewhere, PIXEL_PNG).expect("elsewhere");
+        let reports = std::cell::RefCell::new(Vec::new());
+        let report = |report| reports.borrow_mut().push(report);
+
+        let refused = celestina_core::pathkey::encode(&elsewhere);
+        show(&mut history, paths.folders(), &refused, now, &report);
+        assert!(matches!(reports.take().as_slice(), [Report::ShowFailed(_)]));
+        assert!(history.entries().is_empty());
+
+        let key = celestina_core::pathkey::encode(&shot);
+        show(&mut history, paths.folders(), &key, now, &report);
+        assert!(matches!(
+            reports.take().as_slice(),
+            [Report::Preview(_), Report::History(entries)]
+                if entries.len() == 1 && entries[0].path == shot
+        ));
     }
 
     #[test]

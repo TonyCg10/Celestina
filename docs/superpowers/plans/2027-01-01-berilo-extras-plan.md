@@ -84,7 +84,8 @@ Check the three ids are free in `docs/plans/active/2026-11-25-cel-tracks-docs.md
 
 - [ ] **B1** `engine/src/cef/world.rs` (glue: observer, calls of design 3.2), pure package `berilo-world`
   (message parsing, frame and context registry, caps, receiver envelope), `seam.rs`
-  (`Engine::world(view, Script)`, `Engine::world_send(view, frame, json)`, `EngineEvent::World`). Start from
+  (`Engine::world(view, &Script)`, `Engine::world_off(view, feature)`,
+  `Engine::world_send(view, frame, feature, text)`, `EngineEvent::World`). Start from
   the spike's `iso` path (`spikes/…/cef/src/main.rs`, `arm`). Harness (`engine-harness/…/world.rs`):
   `page_sees_neither_world_nor_binding`, `patched_prototypes_do_not_reach_it`,
   `a_cross_site_and_nested_frame_are_armed`, `an_attached_frame_never_hangs`,

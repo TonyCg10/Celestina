@@ -67,6 +67,12 @@ const NOTICE_INSET: f32 = 24.0;
 
 #[cfg(test)]
 mod bench;
+mod capture;
+#[cfg(test)]
+mod capture_tests;
+mod cookies;
+#[cfg(test)]
+mod cookies_tests;
 mod data;
 mod finder;
 #[cfg(test)]
@@ -75,6 +81,9 @@ mod focus_list;
 #[cfg(test)]
 mod focus_list_tests;
 mod gallery;
+mod gesture;
+#[cfg(test)]
+mod gesture_tests;
 mod glance;
 #[cfg(test)]
 mod glance_tests;
@@ -89,10 +98,16 @@ mod popups;
 #[cfg(test)]
 mod popups_tests;
 mod profiles;
+mod reader;
+#[cfg(test)]
+mod reader_tests;
 mod save_offer;
 #[cfg(test)]
 mod save_offer_tests;
 mod settings_flow;
+mod sponsor;
+#[cfg(test)]
+mod sponsor_tests;
 mod tab_preview;
 #[cfg(test)]
 mod tab_preview_tests;
@@ -125,6 +140,8 @@ pub enum Message {
     Clock(PumpClock),
     /// The loop's own sender, for the workers that read and write history.
     Link(Sender<Message>),
+    /// A full-page capture was written, and Selenita asked to show it.
+    CaptureKept(ViewId, capture::Kept),
     /// History and bookmarks, read off the interface thread.
     Library(Box<Library>),
     /// Filter lists to fetch again (indices into `lists::SOURCES`).
@@ -408,6 +425,9 @@ pub struct Browser<E: Host> {
     /// The views this pump says are gone, whichever window hears of them.
     just_closed: Vec<ViewId>,
     viewer_taken: focus_list::Taken,
+    cookies: cookies::Cookies,
+    reader: reader::Reader,
+    sponsor: sponsor::Sponsor,
     /// The windows told they lost the keyboard.
     inactive: HashSet<Option<WindowId>>,
     /// The view in front when the vault menu was last checked against it.
@@ -514,6 +534,9 @@ impl<E: Host> Browser<E> {
             popup_views: HashMap::new(),
             just_closed: Vec::new(),
             viewer_taken: focus_list::Taken::default(),
+            cookies: cookies::Cookies::default(),
+            reader: reader::Reader::default(),
+            sponsor: sponsor::Sponsor::default(),
             inactive: HashSet::new(),
             captures: HashMap::new(),
             keep_session: false,
@@ -790,6 +813,19 @@ impl<E: Host> Browser<E> {
                             .unwrap_or_default();
                         next.extend(self.run_tasks(tasks));
                     }
+                    Effect::CookiesByHand(site) => {
+                        let values = self.cookies_by_hand(site);
+                        next.extend(values.map(|v| Effect::SettingsChanged(Box::new(v))));
+                    }
+                    Effect::ClearSite(site) => self.clear_cookie_site(&site),
+                    Effect::SponsorUndo => self.sponsor_undo(),
+                    Effect::Reader(click) => {
+                        if let Some(look) = self.reader_asks(click) {
+                            let mut values = self.settings.clone();
+                            values.reader_look = look;
+                            next.push(Effect::SettingsChanged(Box::new(values)));
+                        }
+                    }
                     Effect::DownloadAction(id, action) => {
                         let tasks = self.guard.download_action(id, action);
                         next.extend(self.run_tasks(tasks));
@@ -809,6 +845,7 @@ impl<E: Host> Browser<E> {
                     }
                     Effect::Print => self.print_page(),
                     Effect::Gallery(click) => self.gallery_click(click, cx),
+                    Effect::Capture(click) => self.capture_click(click, cx),
                     Effect::Zoom(step) => self.zoom_page(step),
                     Effect::ImportScan => self.scan_import(),
                     Effect::ImportRun(browsers) => self.run_import(browsers),
@@ -999,6 +1036,9 @@ impl<E: Host> Browser<E> {
     /// views; an event of no window's view goes to the window handled now.
     fn pump(&mut self, cx: &mut AppCx<'_>) {
         let now = Instant::now();
+        self.arm_cookies();
+        self.arm_reader();
+        self.arm_sponsor();
         self.engine.pump(now);
         let back = self.live_window();
         let mut events: Vec<(Option<WindowId>, EngineEvent)> = self
@@ -1063,11 +1103,17 @@ impl<E: Host> Browser<E> {
             self.publish_downloads(&events);
         }
         for event in events {
+            if self.cookies_heard(&event, now) {
+                redraw |= berilo_tabs::event_view(&event).is_some_and(|v| visible.contains(&v));
+            }
+            self.reader_heard(&event);
+            self.sponsor_heard(&event, now);
             self.focus_list_heard(&event);
             self.offer_heard(&event);
             self.viewer_page_left(&event);
             self.viewer_saw(&event);
             self.gallery_heard(&event);
+            self.capture_heard(&event);
             match event {
                 EngineEvent::Thumbnail { view, id, picture } => {
                     redraw |= self.gallery_thumbnail(view, id, picture);
@@ -1214,6 +1260,9 @@ impl<E: Host> Browser<E> {
                         redraw = true;
                         continue;
                     }
+                    if self.sponsor_fetched(id, &result) {
+                        continue;
+                    }
                     if let Some(updater) = &mut self.updater {
                         updater.fetched(id, &result);
                     }
@@ -1239,6 +1288,8 @@ impl<E: Host> Browser<E> {
         }
         self.reconcile_fullscreen(cx);
         self.reconcile_video(cx);
+        self.reconcile_cookies(now, cx);
+        self.reconcile_sponsor(now, cx);
         // A page's cue or list that was taken.
         redraw |= std::mem::take(&mut self.redraw_due);
         // After the tasks: a page's list is one of them.
@@ -1575,6 +1626,9 @@ impl<E: Host> Browser<E> {
                 self.settings.lists_every,
             ) != (&values.lists_off, &values.own_lists, values.lists_every);
         self.settings = values.clone();
+        self.follow_cookie_settings();
+        self.follow_reader_settings();
+        self.follow_sponsor_settings();
         if !values.image_zoom {
             self.viewer = None;
         }
@@ -2291,6 +2345,8 @@ impl<E: Host> Browser<E> {
         changed |= self
             .ui
             .set_shield(view.and_then(|v| self.guard.shield_info(v)));
+        changed |= self.ui.set_cookies(self.cookies_shown());
+        changed |= self.ui.set_reader(self.reader_shown());
         changed |= self
             .ui
             .set_cert_exception(view.is_some_and(|v| self.guard.on_cert_exception(v)));
@@ -2375,7 +2431,11 @@ impl<E: Host> Browser<E> {
         area = area.child(crate::web::behind::view(layers, at, cx));
         match drawn {
             Some(drawn) => area
+                .children(drawn.ui.web.gesture.view(active, cx))
                 .children(drawn.ui.web.video.view(active, Instant::now(), cx))
+                .children(drawn.ui.web.cookies.view(active, Instant::now(), cx))
+                .children(drawn.ui.web.sponsor.view(active, Instant::now(), cx))
+                .children(drawn.ui.web.capture.view(active, cx))
                 .children(drawn.ui.web.hover.views(active, cx.theme))
                 .children(drawn.ui.web.drag.view_over(active))
                 .children(self.offer_card(cx.window, cx))
@@ -2615,8 +2675,18 @@ impl<E: Host + 'static> App for Browser<E> {
         }
         // Escape leaves full screen before the page sees it (5.3).
         const XKB_KEY_ESCAPE: u32 = 0xff1b;
-        if keysym == XKB_KEY_ESCAPE && (self.leave_fullscreen(cx) || self.glance_escape(cx)) {
-            return true;
+        if keysym == XKB_KEY_ESCAPE {
+            if self.capture_escape() {
+                return true;
+            }
+            // A held press goes too, and full screen is left all the same.
+            let gave_up = self.gesture_escape(cx);
+            if self.leave_fullscreen(cx) || self.glance_escape(cx) || gave_up {
+                return true;
+            }
+            if self.reader_escape() {
+                return true;
+            }
         }
         if self.focus_list_key(keysym, held, cx) || self.viewer_key(keysym, held, cx) {
             return true;
@@ -2635,9 +2705,10 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn window_activated(&mut self, window: Option<WindowId>, active: bool, cx: &mut AppCx<'_>) {
         self.focus_list_activated(window, active, cx);
-        // A recording does not outlive its window's focus.
+        // A recording does not outlive its window's focus, nor a held press.
         if !active && self.enter(window) {
             self.ui.stop_recording();
+            self.gesture_cancel(cx);
         }
     }
 
@@ -2829,6 +2900,7 @@ impl<E: Host + 'static> Browser<E> {
                 self.ask_suggestions();
                 let now = Instant::now();
                 self.vault_idle.take_if(|at| now >= *at);
+                self.time_cookies(now);
                 let outs = self.vault.tick(now);
                 self.vault_outs(outs);
                 self.flush_sheet(cx);
@@ -2897,6 +2969,10 @@ impl<E: Host + 'static> Browser<E> {
                 }
             }
             Message::Saved => self.saving = false,
+            Message::CaptureKept(view, kept) => {
+                self.capture_kept(view, &kept);
+                cx.redraw();
+            }
             Message::PrintSaved(name, fell_back) => {
                 let text = match name {
                     Some(name) => crate::copy::print_saved(&name),
@@ -3026,6 +3102,8 @@ impl<E: Host + 'static> Browser<E> {
         self.focus_list_tick(cx);
         self.offer_tick(cx);
         self.vault_tick(cx);
+        self.ui.shield_tick(cx);
+        self.ui.reader_tick(cx);
         // The grid's scroll brings tiles that have none yet.
         self.gallery_thumbnails();
         if self.ui.follow_list(&self.profile, cx) {
@@ -3047,6 +3125,10 @@ impl<E: Host + 'static> Browser<E> {
             self.ui.page_width = rect.w;
             self.ui.web.hover.set_area((rect.w, rect.h));
             self.ui.web.video.set_area((rect.w, rect.h));
+            self.ui.web.cookies.set_page(rect.w);
+            self.ui.web.sponsor.set_area((rect.w, rect.h));
+            self.ui.web.capture.set_area(rect.w);
+            self.ui.web.gesture.set_area((rect.w, rect.h));
             self.ui.web.files.set_origin((rect.x, rect.y));
             let starved = rect.w < 2.0 || rect.h < 2.0;
             if starved && !self.page_starved {
@@ -3169,6 +3251,10 @@ impl<E: Host + 'static> Browser<E> {
             self.sync_vault_panel();
             cx.redraw();
         }
+        // Before the sheet's test: a release must be heard under one too.
+        if key == page_key() && self.gesture_takes(view, &ev, cx) {
+            return;
+        }
         // A sheet that takes the page's place takes its input too.
         if self.ui.sheet().is_some_and(|s| s.blocks_page()) {
             return;
@@ -3213,23 +3299,27 @@ impl<E: Host + 'static> Browser<E> {
         if let Some(event) =
             page_input::to_engine(ev, cx.modifiers(), Instant::now(), &mut self.pointer)
         {
-            // A press or a key is the real input that gestures count from.
-            if matches!(
-                event,
-                InputEvent::PointerButton { pressed: true, .. }
-                    | InputEvent::Key { pressed: true, .. }
-            ) {
-                if typing {
-                    self.guard.typed(view, Instant::now());
-                } else {
-                    self.guard.input(view, Instant::now());
-                }
-            }
-            if matches!(event, InputEvent::PointerMove { .. }) {
-                self.guard.pointer(view, Instant::now());
-            }
-            self.engine.send(view, event);
+            self.page_send(view, event, typing);
         }
+    }
+
+    /// Hands the page its input, and the guard what counts as the person's.
+    fn page_send(&mut self, view: ViewId, event: InputEvent, typing: bool) {
+        // A press or a key is the real input that gestures count from.
+        if matches!(
+            event,
+            InputEvent::PointerButton { pressed: true, .. } | InputEvent::Key { pressed: true, .. }
+        ) {
+            if typing {
+                self.guard.typed(view, Instant::now());
+            } else {
+                self.guard.input(view, Instant::now());
+            }
+        }
+        if matches!(event, InputEvent::PointerMove { .. }) {
+            self.guard.pointer(view, Instant::now());
+        }
+        self.engine.send(view, event);
     }
 }
 

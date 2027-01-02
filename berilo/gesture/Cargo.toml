@@ -1,0 +1,12 @@
+# Berilo's mouse gestures: the path drawn with the right button, the gesture it spells and which button events the page gets. A pure package, apart so the rules sit in one place and the browser crate stays under the crate size cap.
+[package]
+name = "berilo-gesture"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's mouse gestures: path to gesture and the held right press"
+publish = false
+
+[lints]
+workspace = true

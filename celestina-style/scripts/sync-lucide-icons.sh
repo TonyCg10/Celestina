@@ -57,6 +57,8 @@ icons=(
     headphones:headphones keyboard:keyboard mouse:mouse
     # Berilo's generate button (2026-12).
     wand-sparkles:wand-sparkles
+    # Berilo's cookie notices and reading mode (2027-01).
+    cookie:cookie book-open:book-open
 )
 
 for mapping in "${icons[@]}"; do

@@ -35,7 +35,11 @@ Selenita's constraints; it cannot relax the root or grant authority.
   recording window. Activation goes through `celestina_core::activation`:
   `Activate` raises, `Open` is ignored, and a file argument never triggers
   anything; `Adopt` on `org.celestina.Selenita1` hands back a file another
-  application wrote. The appearance comes from the suite's appearance file,
+  application wrote, and `--open-capture <path>` (`OpenCapture` on the same
+  interface) shows the corner preview of a `.png` in the captures folder
+  (`preview::open_capture`) and adds it to the history as `Adopt` does. A PNG
+  over the shared decoder's bounds is scaled for show by `selenita/src/pictures.rs`
+  and never rewritten. The appearance comes from the suite's appearance file,
   which `celestina-app` follows. No private copy of either.
 - No blocking IO on the window's thread: child processes, the portal, files
   and the history run on the engine's workers and report back through the

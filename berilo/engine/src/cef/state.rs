@@ -60,6 +60,8 @@ pub struct Shared {
     pub fetches: super::fetch::Fetches,
     pub resolver: super::resolver::Resolver,
     pub samples: super::samples::Samples,
+    pub worlds: super::world::Worlds,
+    pub captures: super::capture::Captures,
     pub flood: crate::bridge::Flood,
     /// The browser the person holds the left button on: only its page may
     /// start a drag.
@@ -158,6 +160,15 @@ pub fn post_ui(job: impl FnOnce() + Send + 'static) {
         job,
     )))));
     cef::post_task(cef::ThreadId::UI, Some(&mut task));
+}
+
+/// [`post_ui`] once `delay` has passed.
+pub fn post_ui_after(delay: std::time::Duration, job: impl FnOnce() + Send + 'static) {
+    let mut task = ui_task::UiJob::new(std::sync::Arc::new(std::sync::Mutex::new(Some(Box::new(
+        job,
+    )))));
+    let delay = i64::try_from(delay.as_millis()).unwrap_or(i64::MAX);
+    cef::post_delayed_task(cef::ThreadId::UI, Some(&mut task), delay);
 }
 
 /// An authentication callback taken from the IO thread to the UI thread.

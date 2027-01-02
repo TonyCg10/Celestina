@@ -411,6 +411,11 @@ pub enum EngineEvent {
         call: u32,
         result: Result<Vec<u8>, CdpError>,
     },
+    /// The screenshot of [`Engine::capture`] ended.
+    Captured {
+        view: ViewId,
+        result: Result<berilo_world::Captured, berilo_world::CaptureError>,
+    },
     /// Something only Berilo may decide; see [`Request`].
     Request {
         view: ViewId,
@@ -465,6 +470,19 @@ pub enum EngineEvent {
     FrameReady {
         view: ViewId,
         frame: crate::bridge::FrameRef,
+    },
+    /// A script of Berilo's isolated world said something
+    /// ([`Engine::world`]): a hint, read against that feature's closed set.
+    World {
+        view: ViewId,
+        said: berilo_world::Said,
+    },
+    /// The answer to [`Engine::read_consent`]: what the cookies say, none of
+    /// them.
+    Consent {
+        view: ViewId,
+        id: u32,
+        stored: berilo_consent::Stored,
     },
     /// The top frame committed a document; `error` when its connection's
     /// certificate has an error the person passed. Chromium keeps that pass
@@ -873,6 +891,41 @@ pub trait Engine {
     }
     /// Stops sample `id`, which then gives no event.
     fn forget_sample(&mut self, _id: u32) {}
+    /// Runs `script` in Berilo's isolated world of the view's pages from now
+    /// on, the one it shows included. Once per feature; also for a view that
+    /// has no page yet.
+    fn world(&mut self, _view: ViewId, _script: &berilo_world::Script) {}
+    /// Takes a PNG of the view's whole page, what is outside the view
+    /// included, up to [`berilo_world::HEIGHT_MAX`] pixels; it comes as one
+    /// [`EngineEvent::Captured`].
+    ///
+    /// # Errors
+    ///
+    /// Nothing will come: [`berilo_world::CaptureError::Busy`] while another
+    /// one is under way, in any window.
+    fn capture(&mut self, _view: ViewId) -> Result<(), berilo_world::CaptureError> {
+        Err(berilo_world::CaptureError::Failed)
+    }
+    /// Nothing comes of the screenshot under way.
+    fn cancel_capture(&mut self, _view: ViewId) {}
+    /// Ends [`Engine::world`] for a feature: no later document runs its
+    /// script and nothing of it is heard. Where it runs it is not stopped.
+    fn world_off(&mut self, _view: ViewId, _feature: berilo_world::Feature) {}
+    /// Sends a text to a feature's script in the document `frame` of a
+    /// [`EngineEvent::World`]; `false` when that document is gone. Never a
+    /// secret: a page might read it (threat model 6.7).
+    fn world_send(
+        &mut self,
+        _view: ViewId,
+        _frame: berilo_world::FrameId,
+        _feature: berilo_world::Feature,
+        _text: &str,
+    ) -> bool {
+        false
+    }
+    /// Reads what the site of the view's top page stored about consent; the
+    /// answer comes as one [`EngineEvent::Consent`] with `id`.
+    fn read_consent(&mut self, _view: ViewId, _id: u32) {}
     /// What happened since the last call, oldest first.
     fn drain(&mut self) -> Vec<EngineEvent>;
 }

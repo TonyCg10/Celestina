@@ -77,6 +77,9 @@ pub const CLOSE_TAB: &str = "Cerrar pestaña";
 pub const BACK: &str = "Atrás";
 pub const FORWARD: &str = "Adelante";
 pub const RELOAD: &str = "Recargar";
+/// What a mouse gesture would do, where the bar has no words for it.
+pub const NEW_TAB_GESTURE: &str = "Pestaña nueva";
+pub const NO_GESTURE: &str = "Gesto sin acción";
 pub const SEARCH_PLACEHOLDER: &str = "Busca o escribe una dirección";
 pub const SLEEP_SPACE: &str = "Dormir el espacio";
 pub const DOWNLOADS: &str = "Descargas";
@@ -131,6 +134,53 @@ pub const PAGE_RELOAD: &str = "Recargar";
 pub const PAGE_PRINT: &str = "Imprimir…";
 pub const PAGE_COPY_URL: &str = "Copiar dirección de la página";
 pub const PAGE_IMAGES: &str = "Descargar las imágenes…";
+pub const PAGE_CAPTURE: &str = "Capturar la página entera";
+
+// Full-page capture.
+pub const CAPTURING: &str = "Capturando la página…";
+pub const CAPTURE_CANCEL: &str = "Cancelar";
+/// The captured file's name before the date, as Selenita's own.
+pub const CAPTURE_STEM: &str = "Captura";
+pub const CAPTURE_LONG: &str = "La página es demasiado larga";
+pub const CAPTURE_GREW: &str = "La página creció al capturarla";
+pub const CAPTURE_DISCARD: &str = "Descartar";
+pub const CAPTURE_OPEN_PART: &str = "Abrir lo capturado";
+pub const CAPTURE_NO_SELENITA: &str = "No se pudo abrir Selenita";
+pub const CAPTURE_OPEN_FOLDER: &str = "Abrir carpeta";
+pub const CAPTURE_CLOSE: &str = "Cerrar";
+pub const CAPTURE_BUSY: &str = "Ya hay una captura en marcha";
+pub const CAPTURE_FAILED: &str = "No se pudo capturar la página";
+pub const CAPTURE_TOO_LARGE: &str = "La captura pasa de 64 MB y no se ha guardado";
+pub const CAPTURE_INTERRUPTED: &str = "Captura cancelada";
+pub const CAPTURE_NOT_SAVED: &str = "No se pudo guardar la captura";
+
+/// `px` written in Spanish: groups of three from five digits on.
+fn pixels(px: u32) -> String {
+    let digits = px.to_string();
+    if digits.len() < 5 {
+        return digits;
+    }
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push('\u{a0}');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+pub fn capture_cut(taken: u32, of: u32) -> String {
+    format!(
+        "Se capturaron los primeros {} px de {}.",
+        pixels(taken),
+        pixels(of)
+    )
+}
+
+pub fn capture_kept_in(folder: &str) -> String {
+    format!("La captura está en {folder}.")
+}
 
 // Gallery download.
 pub const GALLERY_TITLE: &str = "Imágenes de la página";
@@ -478,6 +528,56 @@ pub fn dark_list(sites: &[(String, SiteDark)]) -> ListData {
     }
 }
 pub const SHIELD_BLOCKING_OFF: &str = "Bloqueo apagado en Ajustes"; // derived
+
+// What came of the page's cookie notice (preview row 5).
+pub const COOKIES_REJECTING: &str = "Rechazando el aviso…";
+pub const COOKIES_REJECTED: (&str, &str) = (
+    "Cookies rechazadas",
+    "Comprobado en lo que guardó el sitio.",
+);
+pub const COOKIES_NOT_CHECKED: (&str, &str) = (
+    "Rechazo enviado, sin comprobar",
+    "Este sitio no deja leer lo que guardó.",
+);
+pub const COOKIES_FAILED: &str = "No se pudieron rechazar";
+pub const COOKIES_ACCEPTED_TEXT: &str =
+    "El sitio guardó que aceptas. Revisa sus preferencias o borra sus datos.";
+pub const COOKIES_REFUSED_TEXT: &str =
+    "No se pudo rechazar sin aceptar algo. Revisa el aviso en la página.";
+pub const COOKIES_PAY: (&str, &str) = (
+    "«Pagar o aceptar»: no se toca",
+    "Este aviso lo contestas tú.",
+);
+pub const COOKIES_CLEAR: &str = "Borrar datos del sitio";
+pub const COOKIES_NOT_HERE: &str = "No rechazar aquí";
+pub const COOKIES_CAPSULE: &str = "No se pudieron rechazar las cookies";
+/// Reading mode: the address bar's two buttons, the card and the capsule.
+pub const READER_ENTER: &str = "Modo lectura";
+pub const READER_LEAVE: &str = "Salir del modo lectura";
+pub const READER_LOOK: &str = "Aspecto";
+pub const READER_FACES: [&str; 2] = ["Serif", "Sans"];
+pub const READER_SIZE: &str = "Tamaño";
+pub const READER_SMALLER: &str = "A−";
+pub const READER_LARGER: &str = "A+";
+pub const READER_WIDTH: &str = "Ancho";
+pub const READER_WIDTHS: [&str; 3] = ["Estrecho", "Medio", "Ancho"];
+pub const READER_BACKGROUND: &str = "Fondo";
+pub const READER_BACKGROUNDS: [&str; 3] = ["Oscuro", "Sepia", "Claro"];
+pub const READER_NONE: &str = "Esta página no tiene un artículo que leer";
+
+pub fn reader_size(px: u8) -> String {
+    format!("{px} px")
+}
+
+/// SponsorBlock's capsule, and what is said once when it does not answer.
+pub fn sponsor_skipped(seconds: u32) -> String {
+    format!("Patrocinio saltado ({seconds} s)")
+}
+pub const SPONSOR_SILENT: &str = "SponsorBlock no responde: sin saltos";
+
+pub const COOKIES_SEE: &str = "Ver";
+/// The shield button while it has its dot.
+pub const BLOCKER_FAILED: &str = "Bloqueador: no se pudieron rechazar las cookies"; // derived
 
 pub const BLOCKER_WORDS: berilo_settings_ui::BlockerWords = berilo_settings_ui::BlockerWords {
     count: sites_count,
@@ -916,14 +1016,14 @@ macro_rules! words {
 }
 
 pub const SETTINGS_SECTIONS: &[SectionWords] = sections! {
-    "General" "settings" ["Al abrir", "Enlaces de otras apps", "Impresión"];
+    "General" "settings" ["Al abrir", "Enlaces de otras apps", "Impresión", "Ratón"];
     "Apariencia" "paintbrush" ["Barra lateral", "Páginas"];
     "Pestañas" "app-window" ["Dormir", "Comportamiento"];
     "Búsqueda" "search" ["Buscador", "Sugerencias propias", "Inicio"];
     "Privacidad" "eye-off" ["Red", "Rastreo"];
     "Permisos" "bell" ["Lo que piden los sitios", "Decisiones guardadas"];
     "Seguridad" "shield" ["Páginas peligrosas", "Mantenimiento"];
-    "Bloqueador" "circle-stop" ["Bloqueo", "Listas", "Actualizar"];
+    "Bloqueador" "circle-stop" ["Bloqueo", "Listas", "Actualizar", "Avisos de cookies", "Vídeo"];
     "Descargas" "arrow-down" ["Dónde", "Cómo"];
     "Datos" "clock-arrow-up" ["Historial", "Datos de los sitios", "Estos ajustes"];
     "Bóveda" "key" ["Bloqueo", "Desbloqueo", "Rellenar", "Cuenta"];
@@ -939,6 +1039,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "external_links" "Se abren en" "" ["Una pestaña de esta ventana", "Una ventana nueva", "Preguntar perfil"];
     "default_browser" "Navegador predeterminado" "" ["Hacer predeterminado"];
     "print" "Al imprimir" "El PDF se abre en Calcita" ["Abrir en Calcita", "Guardar en Descargas"];
+    "mouse_gestures" "Gestos con el botón derecho" "← atrás · → adelante · ↓ nueva · ↓→ cerrar" [];
     "sidebar_side" "Lado" "" ["Izquierda", "Derecha"];
     "density" "Densidad" "" ["Normal", "Compacta"];
     "bar_thickness" "Grosor de la barra" "" ["Fina", "Media", "Ancha"];
@@ -1007,6 +1108,9 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "own_rules" "Mis reglas" "" ["Editar…"];
     "lists_every" "Cada" "" ["6 h", "24 h", "7 días"];
     "lists_now" "Última vez" "" ["Actualizar ya"];
+    "reject_cookies" "Rechazar los avisos de cookies" "Con las reglas de Consent-O-Matic. Comprueba lo que guardó el sitio." [];
+    "cookie_sites" "Sitios donde no rechazar" "" ["Editar…"];
+    "skip_sponsors" "Saltar patrocinios (SponsorBlock)" "Pregunta a sponsor.ajay.app, que ve qué vídeos miras por un trozo de su código." [];
     "download_folder" "Guardar en" "~/Descargas" ["Esta carpeta", "Otra carpeta…"];
     "ask_downloads" "Preguntar cada vez" "" [];
     "folder_per_profile" "Una carpeta por perfil" "" [];
@@ -1047,6 +1151,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "key_print" "Imprimir" "" [];
     "key_vault" "Bóveda" "" [];
     "key_finder" "Buscador" "" [];
+    "key_reader" "Modo lectura" "" [];
     "video_keys" "Teclas de vídeo" "En cualquier vídeo, salvo escribiendo en un campo." [];
     "video_key_back" "Retroceder" "" [];
     "video_key_forward" "Avanzar" "" [];
@@ -1084,6 +1189,7 @@ const SETTINGS_LISTS: &[ListWords] = lists! {
     OwnLists "Otra lista por dirección" "Ninguna" ["https://ejemplo.es/lista.txt"] "Escribe una dirección https.";
     BlockerSites "Sitios sin bloqueo" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
     OwnRules "Mis reglas" "Ninguna" ["||ejemplo.es^"] "Berilo no admite esa regla.";
+    CookieSites "Sitios donde no rechazar" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
     PackageBlocked "Sitios donde no entran" "Ninguno" ["ejemplo.es"] "Escribe un sitio.";
     ClearHistory "Borrar historial" "Se borra el historial de este perfil." [] "";
     SiteData "Datos por sitio" "Ningún sitio guarda cookies." [] "";

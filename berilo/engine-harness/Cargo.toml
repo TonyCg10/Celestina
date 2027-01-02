@@ -16,6 +16,13 @@ berilo-engine = { path = "../engine" }
 berilo-zoom = { path = "../zoom" }
 # The house video keys, run in a page as Berilo runs them.
 berilo-packages = { path = "../packages" }
+# The scripts that share Berilo's isolated world, run in it together.
+berilo-consent = { path = "../consent" }
+berilo-reader = { path = "../reader" }
+# The screenshot's PNG, decoded to see the page was painted; the versions the
+# workspace already locks.
+berilo-print = { path = "../print" }
+png = "0.18"
 rustix = { version = "1", features = ["process"] }
 
 [features]

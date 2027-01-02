@@ -13,6 +13,7 @@ use std::{
 use berilo_core::{Profile, ProfileId, Space, SpaceId, Tab, TabId};
 use berilo_engine::{
     bridge::{BridgeMessage, FrameRef},
+    world::{CaptureError, Feature, FrameId, Script},
     Answer, CdpCall, DataSession, Engine, EngineError, EngineEvent, FetchId, InputEvent, RequestId,
     ViewId, ViewSize,
 };
@@ -51,6 +52,8 @@ pub(super) struct Fake {
     next: u64,
     /// `bridge_send`: view, frame id, kind, payload.
     pub(super) sent: Vec<(ViewId, Option<String>, String, String)>,
+    /// `cancel_capture`: the views.
+    pub(super) cancelled: Vec<ViewId>,
     /// `send`: the input forwarded to the page.
     pub(super) inputs: Vec<InputEvent>,
     /// `back` and `forward`, in order (`true`: forward).
@@ -76,6 +79,25 @@ pub(super) struct Fake {
     pub(super) saved: Vec<(ViewId, String)>,
     pub(super) copied: Vec<(ViewId, String)>,
     pub(super) copy_ids: Vec<u32>,
+    /// `world` (`true`) and `world_off`, in order.
+    pub(super) worlds: Vec<(ViewId, bool)>,
+    /// `world_send`: the cookie script's texts.
+    pub(super) words: Vec<String>,
+    /// `world` (`Some(true)`) and `world_off` of the other scripts.
+    pub(super) scripts: Vec<(ViewId, Feature, bool)>,
+    /// `world_send` to the other scripts; `gone` refuses them.
+    pub(super) sends: Vec<(Feature, String)>,
+    pub(super) gone: bool,
+    /// Why `capture` starts nothing.
+    pub(super) no_capture: Option<CaptureError>,
+    /// `fetch_pinned`: the addresses.
+    pub(super) pinned: Vec<String>,
+    /// `read_consent`: view and number.
+    pub(super) consent_reads: Vec<(ViewId, u32)>,
+    /// What `cookie_domains` answers.
+    pub(super) domains: Option<Vec<(String, u32)>>,
+    /// `clear_site`: the hosts.
+    pub(super) cleared: Vec<Vec<String>>,
 }
 
 impl Engine for Fake {
@@ -111,6 +133,12 @@ impl Engine for Fake {
     fn stop(&mut self, _: ViewId) {}
     fn resize(&mut self, _: ViewId, _: ViewSize) {}
     fn set_hidden(&mut self, _: ViewId, _: bool) {}
+    fn capture(&mut self, _: ViewId) -> Result<(), CaptureError> {
+        self.no_capture.map_or(Ok(()), Err)
+    }
+    fn cancel_capture(&mut self, view: ViewId) {
+        self.cancelled.push(view);
+    }
     fn send(&mut self, _: ViewId, event: InputEvent) {
         self.inputs.push(event);
     }
@@ -140,6 +168,35 @@ impl Engine for Fake {
         if let Answer::Files(paths) = answer {
             self.answers.push((id, paths));
         }
+    }
+    fn world(&mut self, view: ViewId, script: &Script) {
+        match script.feature() {
+            Feature::Cookies => self.worlds.push((view, true)),
+            other => self.scripts.push((view, other, true)),
+        }
+    }
+    fn world_off(&mut self, view: ViewId, feature: Feature) {
+        match feature {
+            Feature::Cookies => self.worlds.push((view, false)),
+            other => self.scripts.push((view, other, false)),
+        }
+    }
+    fn world_send(&mut self, _: ViewId, _: FrameId, feature: Feature, text: &str) -> bool {
+        match feature {
+            Feature::Cookies => self.words.push(text.to_owned()),
+            other => self.sends.push((other, text.to_owned())),
+        }
+        !self.gone
+    }
+    fn read_consent(&mut self, view: ViewId, id: u32) {
+        self.consent_reads.push((view, id));
+    }
+    fn cookie_domains(&mut self, _: &DataSession) -> Option<Vec<(String, u32)>> {
+        self.domains.clone()
+    }
+    fn clear_site(&mut self, _: &DataSession, hosts: &[String], _: &[String]) -> bool {
+        self.cleared.push(hosts.to_vec());
+        true
     }
     fn save(&mut self, view: ViewId, url: &str) {
         self.saved.push((view, url.to_owned()));
@@ -173,6 +230,10 @@ impl Host for Fake {
     }
     fn fetch(&mut self, _: &str, _: usize, _: Duration) -> FetchId {
         FetchId(0)
+    }
+    fn fetch_pinned(&mut self, url: &str, _: usize, _: Duration) -> FetchId {
+        self.pinned.push(url.to_owned());
+        FetchId(self.pinned.len() as u32)
     }
     fn fetch_icon(&mut self, _: &str) -> FetchId {
         FetchId(0)

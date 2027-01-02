@@ -1,0 +1,315 @@
+# BER-31 exact change inventory
+
+Base revision	953aa2ef1ca231a36dfd6a976dedeb7275be24a5
+Pathspec	berilo/AGENTS.md
+Pathspec	berilo/Cargo.lock
+Pathspec	berilo/Cargo.toml
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/consent/Cargo.toml
+Pathspec	berilo/consent/join.py
+Pathspec	berilo/consent/script/adapter.js
+Pathspec	berilo/consent/script/guard.js
+Pathspec	berilo/consent/src/lib.rs
+Pathspec	berilo/consent/src/page.rs
+Pathspec	berilo/consent/src/platforms.rs
+Pathspec	berilo/consent/src/script.rs
+Pathspec	berilo/consent/src/state.rs
+Pathspec	berilo/consent/src/stored.rs
+Pathspec	berilo/consent/src/stored/tests.rs
+Pathspec	berilo/consent/tests/notices.mjs
+Pathspec	berilo/consent/tests/notices.rs
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/Action.js
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/CMP.js
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/Consent.js
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/ConsentEngine.js
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/Detector.js
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/Matcher.js
+Pathspec	berilo/consent/third-party/consent-o-matic/Extension/Tools.js
+Pathspec	berilo/consent/third-party/consent-o-matic/LICENSE
+Pathspec	berilo/consent/third-party/consent-o-matic/PROVENANCE.txt
+Pathspec	berilo/consent/third-party/consent-o-matic/SHA256SUMS
+Pathspec	berilo/consent/third-party/consent-o-matic/rules-list.json
+Pathspec	berilo/consent/third-party/consent-o-matic/rules.js
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/downloads/Cargo.toml
+Pathspec	berilo/downloads/src/capture.rs
+Pathspec	berilo/downloads/src/lib.rs
+Pathspec	berilo/engine-harness/Cargo.toml
+Pathspec	berilo/engine-harness/tests/cef_harness.rs
+Pathspec	berilo/engine-harness/tests/cef_harness_cases/capture.rs
+Pathspec	berilo/engine-harness/tests/cef_harness_cases/consent.rs
+Pathspec	berilo/engine-harness/tests/cef_harness_cases/reader.rs
+Pathspec	berilo/engine-harness/tests/cef_harness_cases/world.rs
+Pathspec	berilo/engine/Cargo.toml
+Pathspec	berilo/engine/src/cef/capture.rs
+Pathspec	berilo/engine/src/cef/client.rs
+Pathspec	berilo/engine/src/cef/fetch.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/site_data.rs
+Pathspec	berilo/engine/src/cef/state.rs
+Pathspec	berilo/engine/src/cef/world.rs
+Pathspec	berilo/engine/src/lib.rs
+Pathspec	berilo/engine/src/seam.rs
+Pathspec	berilo/gesture/Cargo.toml
+Pathspec	berilo/gesture/src/lib.rs
+Pathspec	berilo/reader/Cargo.toml
+Pathspec	berilo/reader/script/reader.js
+Pathspec	berilo/reader/src/appearance.rs
+Pathspec	berilo/reader/src/lib.rs
+Pathspec	berilo/reader/src/message.rs
+Pathspec	berilo/reader/src/script.rs
+Pathspec	berilo/reader/tests/view.mjs
+Pathspec	berilo/reader/tests/view.rs
+Pathspec	berilo/reader/third-party/readability/LICENSE.md
+Pathspec	berilo/reader/third-party/readability/PROVENANCE.txt
+Pathspec	berilo/reader/third-party/readability/Readability-readerable.js
+Pathspec	berilo/reader/third-party/readability/Readability.js
+Pathspec	berilo/reader/third-party/readability/SHA256SUMS
+Pathspec	berilo/settings-ui/src/data.rs
+Pathspec	berilo/settings-ui/src/keys.rs
+Pathspec	berilo/settings-ui/src/lists.rs
+Pathspec	berilo/settings-ui/src/tests.rs
+Pathspec	berilo/settings/Cargo.toml
+Pathspec	berilo/settings/src/file.rs
+Pathspec	berilo/settings/src/lib.rs
+Pathspec	berilo/settings/src/registry.rs
+Pathspec	berilo/settings/src/shortcuts.rs
+Pathspec	berilo/settings/src/tests.rs
+Pathspec	berilo/sponsor/Cargo.toml
+Pathspec	berilo/sponsor/script/sponsor.js
+Pathspec	berilo/sponsor/src/lib.rs
+Pathspec	berilo/sponsor/src/message.rs
+Pathspec	berilo/sponsor/src/script.rs
+Pathspec	berilo/sponsor/tests/view.mjs
+Pathspec	berilo/sponsor/tests/view.rs
+Pathspec	berilo/src/host.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/bench.rs
+Pathspec	berilo/src/window/capture.rs
+Pathspec	berilo/src/window/capture_tests.rs
+Pathspec	berilo/src/window/cookies.rs
+Pathspec	berilo/src/window/cookies_tests.rs
+Pathspec	berilo/src/window/data.rs
+Pathspec	berilo/src/window/gesture.rs
+Pathspec	berilo/src/window/gesture_tests.rs
+Pathspec	berilo/src/window/page_menu.rs
+Pathspec	berilo/src/window/reader.rs
+Pathspec	berilo/src/window/reader_tests.rs
+Pathspec	berilo/src/window/settings_flow.rs
+Pathspec	berilo/src/window/sponsor.rs
+Pathspec	berilo/src/window/sponsor_tests.rs
+Pathspec	berilo/tabs/src/lifecycle.rs
+Pathspec	berilo/tabs/src/panes.rs
+Pathspec	berilo/ui/Cargo.toml
+Pathspec	berilo/ui/src/address.rs
+Pathspec	berilo/ui/src/lib.rs
+Pathspec	berilo/ui/src/page_menu.rs
+Pathspec	berilo/ui/src/panels.rs
+Pathspec	berilo/ui/src/reader.rs
+Pathspec	berilo/ui/src/safety.rs
+Pathspec	berilo/ui/src/settings/mod.rs
+Pathspec	berilo/ui/src/shield.rs
+Pathspec	berilo/ui/src/tests.rs
+Pathspec	berilo/ui/src/window.rs
+Pathspec	berilo/web/Cargo.toml
+Pathspec	berilo/web/src/capture.rs
+Pathspec	berilo/web/src/cookie_capsule.rs
+Pathspec	berilo/web/src/gesture.rs
+Pathspec	berilo/web/src/lib.rs
+Pathspec	berilo/web/src/sponsor_capsule.rs
+Pathspec	berilo/web/src/timed.rs
+Pathspec	berilo/world/Cargo.toml
+Pathspec	berilo/world/script/channel.js
+Pathspec	berilo/world/src/call.rs
+Pathspec	berilo/world/src/capture.rs
+Pathspec	berilo/world/src/lib.rs
+Pathspec	berilo/world/src/message.rs
+Pathspec	berilo/world/src/script.rs
+Pathspec	berilo/world/src/world.rs
+Pathspec	berilo/world/src/world_tests.rs
+Pathspec	celestina-rs/crates/selenita-engine/Cargo.toml
+Pathspec	celestina-rs/crates/selenita-engine/src/capture.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/flags.rs
+Pathspec	celestina-rs/crates/selenita-engine/src/preview.rs
+Pathspec	celestina-style/icons/book-open.svg
+Pathspec	celestina-style/icons/cookie.svg
+Pathspec	celestina-style/scripts/sync-lucide-icons.sh
+Pathspec	docs/evidence/2027-01-01-ber-31.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-31.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/projects.toml
+Pathspec	docs/superpowers/plans/2027-01-01-berilo-extras-plan.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Pathspec	docs/superpowers/specs/2027-01-01-berilo-extras-design.md
+Pathspec	selenita/AGENTS.md
+Pathspec	selenita/Cargo.lock
+Pathspec	selenita/Cargo.toml
+Pathspec	selenita/STATUS.md
+Pathspec	selenita/src/app.rs
+Pathspec	selenita/src/bus/mod.rs
+Pathspec	selenita/src/capture/mod.rs
+Pathspec	selenita/src/history/mod.rs
+Pathspec	selenita/src/lib.rs
+Pathspec	selenita/src/main.rs
+Pathspec	selenita/src/pictures.rs
+Pathspec	selenita/src/record/tests.rs
+Pathspec	selenita/src/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+6	0	5a27df0a6ffa4b6a5275990d706ba9b5206dec1d8a6fe668996b0c48bde27d3a	berilo/AGENTS.md
+56	0	48c19833d91cb61703c0b083cb67da644c357e47d676780898b0520b2ea276f9	berilo/Cargo.lock
+8	0	5335afa7af8176d1bdaedfff739cae1e79e0e6467894fb4e3aebcbea8f059ab1	berilo/Cargo.toml
+4	0	d2dc3c58068cc76569ebd3f6507be77115c58ccd8e6b0c9443c6f971dfffb12f	berilo/STATUS.md
+45	0	db5c9217202a4987ba48536ad03fd8264d6624b3a354d504db75619348ac1157	berilo/VALIDATION.md
+29	0	70ee0328361fa799f19a191c038cd8488b4003d386edc4a66a054747e565a5ce	berilo/consent/Cargo.toml
+63	0	9bd6361a661a152afe86c9d85a1c4201a4e26982634f352e0d49994517ed9c46	berilo/consent/join.py
+241	0	4566951d7e1b89fef6e1609377c48ce3aa199a9b6ef53d9e4c9b10d047bc47c9	berilo/consent/script/adapter.js
+264	0	da448c3a1945b3614f2f5bb67e98b41b9807f87045c06a84caf45f42a7abb159	berilo/consent/script/guard.js
+13	0	24aa5bd3b2060fda83387b7e4b0799209fb5cbb783e61e98776004cd4ed497af	berilo/consent/src/lib.rs
+369	0	7de656d50a4260d24599ad63f402332370d6151c8e2887e3d500416707e63cbc	berilo/consent/src/page.rs
+102	0	12e492f9c088b326676db6f3b32c4b6ab32faf0b1e014717cfdcdc59fe034f72	berilo/consent/src/platforms.rs
+213	0	73cb71c6b49984231433d608c0dcab2ec14f96315d9a368128c6b397bbdeda41	berilo/consent/src/script.rs
+278	0	ff3bb29fb07930da15537d67124e1abd7327070005eff642f2ff641e77b33175	berilo/consent/src/state.rs
+264	0	27b5ba3dab0673604561cfcc920717d2ba6e1609b3b0514e59c2bd56d44963b2	berilo/consent/src/stored.rs
+240	0	824c8594ee6f52c5bf367d12725e3e5b65003f933ddba16cea0063ca58a18d06	berilo/consent/src/stored/tests.rs
+333	0	b69e79c866af51ac71296be33acb5cd1caf1f798e49d39793ae32146c8ae4e95	berilo/consent/tests/notices.mjs
+44	0	cbc186b4ab4723edb152f10137d631baa2e88e2408160d3ae437c401c309ed3f	berilo/consent/tests/notices.rs
+852	0	e379e7b9c79948698049dd3a0f66f6e2d9a4138c31eb96fc9ef76b5c4231749d	berilo/consent/third-party/consent-o-matic/Extension/Action.js
+202	0	85610c87f37252c9ee618c628048467703317c42d8c88e7f9e7eee617a35355e	berilo/consent/third-party/consent-o-matic/Extension/CMP.js
+92	0	eb61dcab8ed09064522be29ce61d833439ed764fc1a09372e663469406c87bf7	berilo/consent/third-party/consent-o-matic/Extension/Consent.js
+476	0	b15c29bc8e945959d27e04a8c316c9604a165416367ced4138fc41896bf35817	berilo/consent/third-party/consent-o-matic/Extension/ConsentEngine.js
+48	0	96bff7a2b371d60323031687c7b1a5e5fb6b42960a8c0198a333a0ccf4e72f62	berilo/consent/third-party/consent-o-matic/Extension/Detector.js
+234	0	fe8bf7cae962bfa1ab5c0538a1545edff918633e723c3d24aa8b333a33cd6e39	berilo/consent/third-party/consent-o-matic/Extension/Matcher.js
+237	0	eb3922e6e38f247f7890a7e3dfec2e2bee2d609e6e74b8b82c20b5ce4a5383ac	berilo/consent/third-party/consent-o-matic/Extension/Tools.js
+22	0	5a84e9561317c77cb1b38e2a8c80a2488f427474d735495691a983213cba3509	berilo/consent/third-party/consent-o-matic/LICENSE
+17	0	82378f919b3d6e2a83487c7ca44c1504c25c53317e7cb9134bbda4d79e223c98	berilo/consent/third-party/consent-o-matic/PROVENANCE.txt
+213	0	7069b592e5c44aa62e33fb3e2d5b238b769d965a8b8604484067102b24496b1f	berilo/consent/third-party/consent-o-matic/SHA256SUMS
+210	0	f5c7103b26bcea5bf10cf9c1ea7d81da1d80c27ee4f38905a403c7691a3f6754	berilo/consent/third-party/consent-o-matic/rules-list.json
+40075	0	d10740e93cc91ac351855230e5f6c33a1b0f686ec4c94a8894c0afe636d4aef2	berilo/consent/third-party/consent-o-matic/rules.js
+108	2	0b76b0ae726626c80babf79cb68fccce1be47991c2991244bf1373b58a361f1a	berilo/copy/src/lib.rs
+5	0	364ff301199c425e252a72f059b6be962fd01e4e211f34ae7b992949b9abdaf6	berilo/downloads/Cargo.toml
+169	0	cb0438053695d2bb5f020417818470a5adda887188e678b115d2a99ed2b65c48	berilo/downloads/src/capture.rs
+1	0	8b4d8dc06f76a2104e7c97d7391f28ee3761f50cfdc3ee9b25f4be4b43f0d569	berilo/downloads/src/lib.rs
+7	0	180996e537b640c28982be0ea2101b688e212cd10db564ed86e6a87801d69364	berilo/engine-harness/Cargo.toml
+80	0	08352cd88cf81d3bc6d231ac7b94c7082125794f5ba9c308f4e6e7e3e3f67e98	berilo/engine-harness/tests/cef_harness.rs
+328	0	3283e42c570c10699f5dface96d5fa488e57a9651e14af727705b089ccea40f5	berilo/engine-harness/tests/cef_harness_cases/capture.rs
+290	0	eb5e265442bc9311555a471ceeae9614dbaaa2b67433534e07154302c544a93a	berilo/engine-harness/tests/cef_harness_cases/consent.rs
+75	0	9aaaff6472ba11d3057c9e10c0c7caff6a1ab40782b08c3b8395a33307a5e559	berilo/engine-harness/tests/cef_harness_cases/reader.rs
+403	0	1c44858ce6739d3a73151b386615360faa256f7f721e92c69aca197a0f50afe9	berilo/engine-harness/tests/cef_harness_cases/world.rs
+6	1	0760accd746f9b3aa38f940cedf9cf32352b7cef974c0f9aee3aff0de5030ca7	berilo/engine/Cargo.toml
+289	0	18eb3e3fab63afbd9f0f3babb3eef7f263cc851761a33a0891c273bb90999e30	berilo/engine/src/cef/capture.rs
+30	4	b0e9bf2f97492703bea0eb3eff72b89a480ff6fac90c7b60edab3adab1779aee	berilo/engine/src/cef/client.rs
+12	3	ded181ac05a6f3e143a1dcf1300d05f9f8b5a7bb150e2aa5e8f3779e4dd96188	berilo/engine/src/cef/fetch.rs
+122	0	ef904c5e671293cce8e82df4c9537a49b66a7820a635339b89396973e9495130	berilo/engine/src/cef/mod.rs
+85	3	5acf8aa8ec199c2521c599781188dc7dbd3eeac4ad37b679ab340ed1489f5a44	berilo/engine/src/cef/site_data.rs
+11	0	fce9564615067b9da24f9748225140bd267ae30110c0745695116a14c46b3def	berilo/engine/src/cef/state.rs
+186	0	dcbe7c80c10a38d8425e4dd0df928d2bd3c9402a2555776c80be65771b102d37	berilo/engine/src/cef/world.rs
+2	0	d43201dd26ef037b44ffbf56b03b55b6167e118c573b612ae8f48932e29cd5f3	berilo/engine/src/lib.rs
+53	0	7307b58e3fb9dce426f8708c6a39807b0c9fa7c9337653bbe23ec57411633a29	berilo/engine/src/seam.rs
+12	0	8a524b22c82f00899231652d0582e902262d4d7608fc7f41162e820a4f785527	berilo/gesture/Cargo.toml
+414	0	4b7822ea419bf2199d9a9c0c7019d8a643be170bb7875dfe7a2d777a5c0e4673	berilo/gesture/src/lib.rs
+20	0	0dfd1276074d66813fa7b69ee1c0f95e0a7e2574bba8d6e6405b8be5727f9782	berilo/reader/Cargo.toml
+231	0	c6b45a62b496e18caae7b1c93cea2761193094b8cf3c14be89c298880856071c	berilo/reader/script/reader.js
+172	0	9d3175e73ada332bb490d8c6fe8028c0085f0681a09c35e5b146ee99632abffd	berilo/reader/src/appearance.rs
+9	0	1c59a5a98e25a0e1dff0c21badfd9fe6ef3362429a8eab5c064ad7b9ba299c4f	berilo/reader/src/lib.rs
+90	0	0d97b6cbc7da5294b28079cc28765d01f39a3e0216156f8377197284b1231ab2	berilo/reader/src/message.rs
+57	0	961a834a8ce1712a1cc0ccb617e0f87339a1ac43012c74850c68e7c7495cc5bf	berilo/reader/src/script.rs
+256	0	dd57d8b308b708e38e42041eda17ecae5798cc9749684dd5499865e2c0db6347	berilo/reader/tests/view.mjs
+39	0	2f7133a531a77f2b45fa7e1c2bc6b633b71792802a8cab17b095a994539d2ba4	berilo/reader/tests/view.rs
+13	0	a5b1e8181751ce05b85b7bfaa832b785e87086250a5148e679d17ca9bdcfa958	berilo/reader/third-party/readability/LICENSE.md
+13	0	dfbd81cced6132e94394f44c57a32a0d0f9e37a70abbc4fb8e67ffbeb0a453ea	berilo/reader/third-party/readability/PROVENANCE.txt
+122	0	a98d28805804c1986ceed470678a3f409f150ee7f1d227f8c8239c005d21de65	berilo/reader/third-party/readability/Readability-readerable.js
+2786	0	34dcab3d0832d0019f02990eed6b6124e029e8c32b9f0c6f2550544ff8dff174	berilo/reader/third-party/readability/Readability.js
+3	0	617cc726e21f387570b849db0696e0e69f73113c80c846d465469e2984dc5666	berilo/reader/third-party/readability/SHA256SUMS
+1	0	52efed152b37bfe4e4c844fa86cfff80b2132a4e5788c65b5f721756b338db57	berilo/settings-ui/src/data.rs
+4	0	de2d1eb9c9bfeab4395345061c0bd41bb50a3a7a12d4fd4f6a5924a46b104712	berilo/settings-ui/src/keys.rs
+4	1	f13bd0a05fa2a48c2cfd97f0dbe29a35b2e41fd5d9bb1d253a2a336b342cff85	berilo/settings-ui/src/lists.rs
+1	0	05b4508ef5f8ecf9584614e55d25d16b004093b91a4ce47e2cd18b67208cb5e1	berilo/settings-ui/src/tests.rs
+2	0	063a49968d2a30b9a7557136757473d644c0986e8a6e7d1a58a94d2a9dc3f9a6	berilo/settings/Cargo.toml
+16	0	6f3d71447ac8156b6811b9fe090d35f0b941ffb567f2f33eda28c2dfa4fda225	berilo/settings/src/file.rs
+31	4	0f3af93b1df08024f053520d86ca11cf027276738255300ad750a9967146cef8	berilo/settings/src/lib.rs
+6	0	435fcd6cfc3aaed056c8a5746906583b5b4f8bf20edf3e5801a28e55548b79d4	berilo/settings/src/registry.rs
+4	1	92faf99f9cc2d4452076f6f1cf9c902411570a76d11589c74b40f92d932a9d08	berilo/settings/src/shortcuts.rs
+15	0	33b05be8675d029e0528738163a24cfd3e6f1fed82cbaf6098e3f9d6e336611a	berilo/settings/src/tests.rs
+20	0	28b21e565d3e73aab1ec9d8edc9d080985f33c3f9e88b177d1394e9bad62a11f	berilo/sponsor/Cargo.toml
+111	0	a60d20be3c36ada7851ceb030e95eb37f3187ad0d98226a791ed8d7988df5427	berilo/sponsor/script/sponsor.js
+247	0	6f6d0fe0ef25a6e6fbebfd4d1042035202e4f79cccce6ebcbab7abb1fb3f5ff6	berilo/sponsor/src/lib.rs
+109	0	50006f304e4e10865e582b481b62133cb6d1b597a71c2e06020b855ca184c579	berilo/sponsor/src/message.rs
+18	0	bef1af3706d5f44630925e9738d87c7d72edaf73d964a04a4a7b5f1955a825b3	berilo/sponsor/src/script.rs
+89	0	c253bd226fbc59cc45e161513a47bf325eb3e054519aaa06fe413426eaea22a2	berilo/sponsor/tests/view.mjs
+39	0	6532d99ff201b8e4b3b5b6564afd155142226d68f89bf7910d0a45d68fc1f517	berilo/sponsor/tests/view.rs
+16	0	06a45fb25c4fde754da8840f4e75c7c65104d933e0e730a0223a3ac7ca0349ee	berilo/src/host.rs
+108	18	da5b55d951b348ad01482fc5972f1f5a654c3a1ac000f663864531e845196de3	berilo/src/window.rs
+61	0	5bdfddc62c1fc142f5140d5e5f8c6e973497bd2670f0395054ccb4f59b5fe328	berilo/src/window/bench.rs
+212	0	be218605bf2b8c7fab6b7db8889623ae9ee85e04781a038da65153374b00c1cd	berilo/src/window/capture.rs
+128	0	e1bf2ed5ff36b8c0e80e3de3782042ac6e6e18d21c93f4cb997b683c85a2caa0	berilo/src/window/capture_tests.rs
+207	0	76d38ea647982099750ba8db93efff821ac9a9c84bdd7ce895f830f32728b2a0	berilo/src/window/cookies.rs
+229	0	b51eb41f27dc84343cc6672d328bdcbd4dfadbd5aa039dfea04a1d5da1b1960d	berilo/src/window/cookies_tests.rs
+6	4	33e9c6b5c5887af15d400794faf69147289122995873f87787aa76c70b9f7c31	berilo/src/window/data.rs
+164	0	72add3102a3fd54c40907155bc22b55ec3067c69c44b5819e09f4ada7006425a	berilo/src/window/gesture.rs
+145	0	b1806426673f66c496587aa160553ac223768fa4be18877f3c314f96b10ee50f	berilo/src/window/gesture_tests.rs
+1	0	ad7a2b03a1b00571547504ef9742ee6437650bba833ce74df4be6efa394574ec	berilo/src/window/page_menu.rs
+181	0	d100fbbb1b9fab7a60b918a05ed612ed18def7b76d89fc36aa3eda7bf24c3eaf	berilo/src/window/reader.rs
+151	0	a1f3c63fca2291fb1667a442607f15adf5b84c847da5c83e1e98a7353331d79f	berilo/src/window/reader_tests.rs
+4	1	3bb39d534c94a8b96e6ed30bef10acec49c0975a45f718fd8fc63968842a133c	berilo/src/window/settings_flow.rs
+259	0	10df3d60c08fafb4380d32894528fa4a4a3e9022b48085627e938541c4f973ee	berilo/src/window/sponsor.rs
+126	0	8997a77b9a8c624ee1702542445f93b554b42c4a5b653e6a77da339fb649c37a	berilo/src/window/sponsor_tests.rs
+6	0	4f6b88f671d0fc0ed33f67a4f8e60303235110a2ffd11cd820ac925018b3b069	berilo/tabs/src/lifecycle.rs
+2	0	c98fda1b9e5aa4e4970dedaf5fa0e4bbdddba4292cef00389360134bbd93c0bb	berilo/tabs/src/panes.rs
+1	0	02d93d2cb3ab74ab6f36e7f25f12b4b678b77c160e64d93ce619e626ea9e4268	berilo/ui/Cargo.toml
+3	7	852038e37d7f1133f9342a9f0a97275b7a065fb5658ad35607a50f5ba413a2a6	berilo/ui/src/address.rs
+37	15	72d45419e5a96a8311a917f4ab03c23992cf85011c38556d83cec1c0556d1ddd	berilo/ui/src/lib.rs
+3	0	da2f150a0fa2edddf1e4bba286ff55465278be7a1c2f37f0bdda5909831c94c7	berilo/ui/src/page_menu.rs
+2	2	e49caa526220d198404f4b0dbe34aa970db165cdad64bcddb7061ad0d5a4f74b	berilo/ui/src/panels.rs
+253	0	529e562426deef2aed4ff06e81db906042419f52bea7f30c5dc32e74371f0686	berilo/ui/src/reader.rs
+26	84	04af52c47d183f73da9892fd103aa1d1d844d06010d57bb4e6fb79c96b9caf26	berilo/ui/src/safety.rs
+1	0	9e52ab58a0e6dbc006ffdae8f47f8210159d2b9f61c8f8be5ea6d95c53ecb474	berilo/ui/src/settings/mod.rs
+468	0	e9697d5cd39f8884cd630939fa37c8baaf42fb78d272123ee63504911841ff92	berilo/ui/src/shield.rs
+205	79	daf5f7a8a93ee7ec5454e38afaa8488b24a5c011a73aee339331398540f5770e	berilo/ui/src/tests.rs
+11	0	ba962bb38ee2c20770b35b59ad2c30c9ae4cf25d355b4fd5bb5e2e3245e5011f	berilo/ui/src/window.rs
+1	0	caebb450e171c4934edd8be27e85892dabd7079555d53783dc295737963e56c8	berilo/web/Cargo.toml
+266	0	2a5ba54c29f454c5bd6ec61b119e343d236e60ac50cec24ec517b3bb6737c2a1	berilo/web/src/capture.rs
+159	0	b553a6914e5be9af1c6297a867e82d96845406ce48d6c0f93a7b9998529cd349	berilo/web/src/cookie_capsule.rs
+215	0	a332ad930d7fae0e15d4584c9a9552face98877e8e1071755de46ac97588cda3	berilo/web/src/gesture.rs
+10	1	5aebac56487ab8bcf33bfbf889f86db6f0ea13b83faf752336e033c3866898dd	berilo/web/src/lib.rs
+183	0	11c7d1817206e7ca9f7c643027fb750289e74c800cfbb68279f7a9f4dc54055a	berilo/web/src/sponsor_capsule.rs
+107	0	e816735709a63f345f4e7cf073bd0be8376469594cb333ee94ce22a4e4794b66	berilo/web/src/timed.rs
+22	0	0c2e7f180185adafa98771d4bbe3792705756faa944da0e8a80add369e6813d4	berilo/world/Cargo.toml
+35	0	ff8a7a5aedb42e4db235d5c1d55dd6e50e6eb903fbd3a4da20b9dfbc88b34b7a	berilo/world/script/channel.js
+96	0	94f42b4e8f7ad2c42f37e669b7ac761af9feb425268e9a2a80329354c84d67bb	berilo/world/src/call.rs
+116	0	2d4718e42043976aed042d9a1a57a98dccfd777c25ca3fc5f238bc6bbdcf5261	berilo/world/src/capture.rs
+13	0	096d6d6adb73c8b067cf5d545b1e6ae47f33d45d6c86615f82e3fac203f4a9cd	berilo/world/src/lib.rs
+108	0	3fc4d55f57fc22df34db41fbc477f2b07d3ad6a6848a2f1055e453e3c83c6746	berilo/world/src/message.rs
+159	0	ff0f07ba4507e4c7251adc3500f5c77c37c439c3beccdb20659c848ab463c1da	berilo/world/src/script.rs
+738	0	690d84e51fe62f5d556fb39e836c62acd14e3647f5a65cc69ca17c91de0f54e1	berilo/world/src/world.rs
+576	0	06ecd33d3a490c91d25feb8d443d136df37e5c6bdf17d48f0ee261c8aa70c4c9	berilo/world/src/world_tests.rs
+3	2	3e8f0296b1f73054a49032101de3a164d53274aecdd7a504b1971654e5358c6c	celestina-rs/crates/selenita-engine/Cargo.toml
+92	2	663cc244eab99206295892daf9cb5a0f24993e81e4fef0a30e4f18eff82c8586	celestina-rs/crates/selenita-engine/src/capture.rs
+30	4	daa5c52c2d16ff0d157194279df8b7b08f9e2cb4bf7c90b18e801a68f2c80454	celestina-rs/crates/selenita-engine/src/flags.rs
+76	2	adc9caeb2f764628c6cf93fe316d11eff7c4570f46936dcc4db6c149ffc07038	celestina-rs/crates/selenita-engine/src/preview.rs
+14	0	9418dbecd28a2cbb94276026931f0a50486c0a9adbc4546621b148e5d1188cc9	celestina-style/icons/book-open.svg
+18	0	8d35870da50f4853aa580d07802486337755a8ff9d643b830c7042a43b2f4787	celestina-style/icons/cookie.svg
+2	0	ecd606988ecef90471bf7c6252410597bb5e3d35b80d9f24fc756adc40dfec08	celestina-style/scripts/sync-lucide-icons.sh
+72	0	5beb8435c101bd1bd33ea32c62dfc3f326b4ba45c1e86442a0a75d2325620e17	docs/evidence/2027-01-01-ber-31.md
+315	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-31.numstat.tsv
+1	0	098f4deaa4b0267891cc12e081c954333fbbd5c889d0da5d93a8636382becb85	docs/plans/active/2026-11-25-cel-tracks-docs.md
+2	2	fae6fe094d0755f1c3892b4ba93e474974e4f989b748073a045517f61cf0ef33	docs/projects.toml
+2	1	be6b8ab16cf8f0169a41da3e0bd4fd040ec409aa4a9ec18f8ef5a9798c28aaf8	docs/superpowers/plans/2027-01-01-berilo-extras-plan.md
+219	3	12f2109d8c050636b292c211766100e2c5f0474799be0adbf31819684750ae97	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+19	11	c228d5f8ac1415da971a8b838c6df05de20f485b1b6ea3a7d0c064f8cafc0595	docs/superpowers/specs/2027-01-01-berilo-extras-design.md
+5	1	caf8d68dceab9e070880a02399700a1943e0ac1dee9e1c335e1fa498ac34a71f	selenita/AGENTS.md
+1	0	083c02948270067257320fcfe3be62b3da503a431582837c0ae4925f8f7b4762	selenita/Cargo.lock
+3	0	2c24baf0578727512ea37c3b1aa0dfecc50d76ebc9bbb7510cf007192c1a57e1	selenita/Cargo.toml
+2	0	e889ee3b91dc1bc9839820a5efb89059025b0af3e0d15ed93f242b3e20c7717c	selenita/STATUS.md
+96	17	1d52c6f8ae19d2b4cb3a4c943bd647fa92466c0a90ef6997b236176eb33a1a1b	selenita/src/app.rs
+19	3	85b7843c7db0f763c1c50095b5155ee4127398f7734c0ee93e664caccd029ae8	selenita/src/bus/mod.rs
+9	0	086cb64f5cf1aa3b1b6fbc7100472c673f68d08cfadb8257aa4ef242898f73a5	selenita/src/capture/mod.rs
+1	1	bb6a451255ef75a5762a7086ffae6f56c9f83e3413a12d5daf61092ec6262f79	selenita/src/history/mod.rs
+1	0	fa6ecd3cf30f6a8143dba6249b92ee8d4abe7ca675435779a1203d3072e8e557	selenita/src/lib.rs
+10	4	1b646fe395f9ffe8d110f93301d0206059109d2db12f9c61b7eb31728a163ed4	selenita/src/main.rs
+159	0	35055cf2b54a334367a1541a302d4fc22e78d534ea899689d2cc86abea26322e	selenita/src/pictures.rs
+1	1	fd025db029d68941a8ab049ba319e8ca85b7ee6fa4248a8e6ff546090ac5bc47	selenita/src/record/tests.rs
+134	5	c2e0748a0fd9db433b9a82858ebc4e0b7aaf597ca0c22919caffbc1a76dd53a5	selenita/src/tests.rs

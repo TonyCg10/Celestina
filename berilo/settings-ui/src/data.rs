@@ -84,6 +84,7 @@ fn changes(now: &Settings, next: &Settings) -> usize {
         now.own_engines != next.own_engines,
         now.own_lists != next.own_lists,
         now.own_rules != next.own_rules,
+        now.cookie_sites != next.cookie_sites,
         now.package_blocked != next.package_blocked,
     ];
     let keys = ShortcutId::ALL

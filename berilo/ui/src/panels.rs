@@ -291,7 +291,7 @@ pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
             let lift = super::sidebar::bottom_lift(ui, cx.theme);
             downloads(&ui.safety.rows, x, lift, top, cx)
         }
-        // Placed under its key, not with the other panels.
-        Panel::Vault => return None,
+        // Placed under their keys, not with the other panels.
+        Panel::Vault | Panel::Shield | Panel::Reader => return None,
     })
 }

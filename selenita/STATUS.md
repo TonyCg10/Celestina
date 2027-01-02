@@ -128,3 +128,5 @@
 ## Blockers
 
 None recorded.
+- `--open-capture <path>` shows a PNG of the captures folder, lists it in the history and previews captures
+  too tall for the shared decoder (BER-31, for Berilo's full-page capture). Not seen on screen.

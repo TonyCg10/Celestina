@@ -1,0 +1,17 @@
+Consent-O-Matic, CAVI, Aarhus University. MIT (LICENSE).
+Source: https://github.com/cavi-au/Consent-O-Matic
+Commit: 8ca8500d26434c586039e126ad091e1bfccd205d (2025-11-07)
+Fetched: 2027-01-01, by git from that commit, which checks every object against it.
+
+Here:
+- Extension/: the seven engine modules Berilo runs. The extension's own
+  glue (contentScript.js, GDPRConfig.js, background.js), its texts
+  (Language.js) and its pages are left out: berilo/consent/script/ takes
+  their place.
+- rules-list.json: the order the extension loads the rules in.
+- rules.js: the 204 files of rules/, each one's bytes unchanged between two
+  marker lines, written by berilo/consent/join.py.
+- SHA256SUMS: of every upstream file above, as upstream has it.
+
+Nothing here is edited by hand or updates itself. An update is a maintenance
+unit: check out the new commit, read its diff, run join.py on the checkout.

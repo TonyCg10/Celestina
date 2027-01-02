@@ -15,6 +15,7 @@ workspace = true
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 berilo-gallery = { path = "../gallery" }
+berilo-gesture = { path = "../gesture" }
 berilo-copy = { path = "../copy" }
 berilo-settings = { path = "../settings" }
 berilo-settings-ui = { path = "../settings-ui" }

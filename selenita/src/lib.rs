@@ -14,6 +14,7 @@ pub mod capture;
 pub mod choose;
 pub mod copy;
 pub mod history;
+pub mod pictures;
 pub mod preview;
 pub mod record;
 pub mod round;

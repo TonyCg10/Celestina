@@ -1,0 +1,22 @@
+# Berilo's isolated world in pages: its scripts, its one channel and the DevTools calls that carry it, as a state machine with no CEF. A pure package, apart so what handles hostile messages sits in one place and the engine crate stays under the crate size cap.
+[package]
+name = "berilo-world"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's isolated world: message parsing, frames and contexts, caps and the receiver envelope"
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+# `FrameId::fake`, for tests against a fake engine.
+fake = []
+
+[dependencies]
+# DevTools messages and the channel's own are JSON, and the channel's are
+# parsed into closed types; the versions the workspace already locks.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

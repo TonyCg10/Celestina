@@ -1,5 +1,5 @@
 //! The state of the native sheets and panels (threat model 5.1): which sheet
-//! the tab in front shows, the shield menu, the downloads panel, the marks on
+//! the tab in front shows, which panel is open, the downloads, the marks on
 //! tabs, and how a click on them becomes an effect.
 
 use std::collections::{HashMap, HashSet};
@@ -8,15 +8,8 @@ use berilo_core::TabId;
 use berilo_engine::DownloadId;
 use celestina_app::{FieldId, Key, MenuItem, MenuItemKind, SecretInput};
 
-use super::{
-    address::k_shield,
-    k_downloads,
-    tabs::{item, Menu},
-    Effect, MenuAction, Ui,
-};
+use super::{address::k_shield, k_downloads, tabs::Menu, Effect, MenuAction, Ui};
 use crate::{
-    copy,
-    dark::SiteDark,
     downloads::{self, Row},
     guard::{Sheet, SheetId, ShieldInfo},
 };
@@ -29,6 +22,8 @@ pub const FIELD_USER: FieldId = FieldId(0xBE11);
 pub enum Panel {
     Downloads,
     Vault,
+    Shield,
+    Reader,
 }
 
 /// The buttons a sheet can have. The ones that accept act only on a click:
@@ -113,6 +108,7 @@ pub struct Safety {
     pub(crate) rows: Vec<Row>,
     pub(crate) ring: Option<f32>,
     pub(crate) shield: Option<ShieldInfo>,
+    pub(crate) card: super::shield::State,
     pub(crate) waiting: HashSet<TabId>,
     pub(crate) cert_exception: bool,
     pub(crate) password: SecretInput,
@@ -135,6 +131,7 @@ impl Safety {
             rows: Vec::new(),
             ring: None,
             shield: None,
+            card: super::shield::State::default(),
             sharing: HashSet::new(),
             share_active: false,
             recording: HashMap::new(),
@@ -199,6 +196,11 @@ impl Ui {
 
     pub fn set_shield(&mut self, info: Option<ShieldInfo>) -> bool {
         let changed = self.safety.shield != info;
+        let site = |info: &Option<ShieldInfo>| info.as_ref().map(|i| i.site.clone());
+        // A click aimed at one site never lands on another.
+        if site(&self.safety.shield) != site(&info) && self.safety.panel == Some(Panel::Shield) {
+            self.safety.panel = None;
+        }
         self.safety.shield = info;
         changed
     }
@@ -323,76 +325,6 @@ impl Ui {
         Vec::new()
     }
 
-    /// The shield's menu: the site, its blocking switch and how it is darkened. The blocked count is
-    /// not shown: the engine does not report one.
-    fn shield_menu(&mut self) -> Vec<Effect> {
-        self.safety.panel = None;
-        let info = self.safety.shield.as_ref();
-        let site = info.map_or_else(String::new, |i| i.site.clone());
-        let global = self.settings.values.blocker;
-        let blocking = info.is_some_and(|i| !i.blocking_off);
-        let mut menu = Menu::new();
-        menu.inert(MenuItem::section(
-            info.map_or(copy::SHIELD_NO_SITE, |i| i.site.as_str()),
-        ));
-        let choice = |label, icon, current| MenuItem {
-            kind: MenuItemKind::Choice { current },
-            enabled: info.is_some(),
-            ..item(label, icon)
-        };
-        if global {
-            menu.push(
-                choice(copy::SHIELD_BLOCKING, "shield", blocking),
-                MenuAction::Blocking {
-                    site: site.clone(),
-                    off: blocking,
-                },
-            );
-        } else {
-            menu.inert(MenuItem {
-                enabled: false,
-                ..item(copy::SHIELD_BLOCKING_OFF, "shield")
-            });
-        }
-        menu.inert(MenuItem::section(copy::SHIELD_DARK_GROUP));
-        for (label, icon, value) in [
-            (copy::SHIELD_BY_SETTING, "settings", None),
-            (copy::SHIELD_DARK, "moon", Some(SiteDark::Dark)),
-            (copy::SHIELD_DIMMED, "circle", Some(SiteDark::Dimmed)),
-            (copy::SHIELD_ORIGINAL, "sun", Some(SiteDark::Original)),
-        ] {
-            let mut row = choice(label, icon, info.is_some_and(|i| i.dark == value));
-            // What following the setting would give; checked, the label needs the room.
-            if value.is_none() {
-                let other = info.filter(|i| i.dark.is_some());
-                row.key = other.map(|i| copy::dark_choice(i.dark_setting).to_owned());
-            }
-            let site = site.clone();
-            menu.push(
-                row,
-                MenuAction::Dark {
-                    site,
-                    choice: value,
-                },
-            );
-        }
-        if let Some(weeks) = self.settings.engine_weeks {
-            menu.inert(MenuItem {
-                enabled: false,
-                ..item(&copy::engine_old(weeks), "circle-alert")
-            });
-        }
-        self.dropdown(k_shield(), menu)
-    }
-
-    /// A shield choice: dropped when the site changed under the open menu.
-    pub(crate) fn shield_picked(&mut self, site: &str, effect: Effect) -> Vec<Effect> {
-        match &self.safety.shield {
-            Some(info) if info.site == site => vec![effect],
-            _ => Vec::new(),
-        }
-    }
-
     /// A click on a sheet button, a panel switch or a download's button.
     pub(crate) fn safety_click(&mut self, key: Key) -> Option<Vec<Effect>> {
         if let Some(button) = SheetButton::from_key(key) {
@@ -413,8 +345,14 @@ impl Ui {
             };
             return Some(vec![Effect::Sheet(id, choice)]);
         }
-        if key == k_shield() {
-            return Some(self.shield_menu());
+        if key == crate::web::sponsor_capsule::k_undo() {
+            return Some(vec![Effect::SponsorUndo]);
+        }
+        if let Some(effects) = self.reader_click(key) {
+            return Some(effects);
+        }
+        if let Some(effects) = self.shield_click(key) {
+            return Some(effects);
         }
         if key == super::address::k_share_stop() {
             return Some(vec![Effect::StopShare]);
@@ -459,7 +397,11 @@ impl Ui {
 
 /// Whether a press landed on what opens or closes a panel itself.
 pub fn toggles_panel(under: &[Key]) -> bool {
-    under
-        .iter()
-        .any(|k| *k == k_downloads() || *k == super::vault::k_vault_key())
+    let keys = [
+        k_downloads(),
+        super::vault::k_vault_key(),
+        k_shield(),
+        super::reader::k_look(),
+    ];
+    under.iter().any(|k| keys.contains(k))
 }
