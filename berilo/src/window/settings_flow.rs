@@ -365,6 +365,7 @@ impl<E: Host> Browser<E> {
             Event::ChooseFolder(id) => return self.ui.settings_type(id),
             Event::Action(action) => match action {
                 ActionId::VaultNever => self.forget_never(),
+                ActionId::ForgetPagers => self.forget_pagers(),
                 ActionId::TranslateAlways => self.rule_adding(),
                 ActionId::TranslateNever => return self.never_adding(),
                 ActionId::HomeRestore => self.profile.settings.home_hidden.clear(),

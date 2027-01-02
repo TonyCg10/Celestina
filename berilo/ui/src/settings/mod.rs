@@ -49,6 +49,8 @@ pub struct State {
     translation: Option<translate_rules::Shown>,
     /// The sites whose sign-ups bring up no offer to save them.
     vault_never: usize,
+    /// The paginators remembered, over the profiles read.
+    pagers_kept: usize,
     pub(crate) confirm_disconnect: bool,
     pub(crate) email_invalid: bool,
     pub(crate) email_fill: Option<String>,
@@ -76,6 +78,7 @@ impl Default for State {
             vault: None,
             translation: None,
             vault_never: 0,
+            pagers_kept: 0,
             confirm_disconnect: false,
             email_invalid: false,
             email_fill: None,
@@ -130,6 +133,7 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
             ("never_sleep", copy::sites_count(values.never_sleep.len())),
             ("cookie_sites", copy::sites_count(values.cookie_sites.len())),
             ("vault_never", copy::sites_count(ui.settings.vault_never)),
+            ("forget_pagers", copy::pagers_count(ui.settings.pagers_kept)),
             (
                 "permission_sites",
                 copy::sites_count(ui.settings.permission_sites.1),
@@ -198,6 +202,9 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
     if let Some(size) = kept.and_then(translate_rules::kept_size) {
         let title = copy::kept_title(size);
         facts.groups.push((Section::General, MODELS, title));
+    }
+    if ui.settings.pagers_kept == 0 {
+        facts.disabled.push("forget_pagers");
     }
     if ui.settings.vault_never == 0 {
         facts.disabled.push("vault_never");
@@ -422,6 +429,11 @@ impl Ui {
     /// `true` when the page shows something else now.
     pub fn set_vault_never(&mut self, sites: usize) -> bool {
         std::mem::replace(&mut self.settings.vault_never, sites) != sites
+    }
+
+    /// `true` when the page shows something else now.
+    pub fn set_pagers_kept(&mut self, pages: usize) -> bool {
+        std::mem::replace(&mut self.settings.pagers_kept, pages) != pages
     }
 
     /// `true` when the page shows something else now.

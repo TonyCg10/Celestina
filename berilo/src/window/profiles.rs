@@ -339,6 +339,8 @@ impl<E: Host> Browser<E> {
         if done {
             self.known.retain(|k| k.id != *id);
             self.zoom_memory.remove(id);
+            self.pager_memory.remove(id);
+            self.show_pagers();
             self.rules.remove(id);
             self.ui.profile_notice(crate::copy::profile_deleted(name));
         } else {

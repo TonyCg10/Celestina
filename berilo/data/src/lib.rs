@@ -2,6 +2,7 @@
 
 pub mod copy;
 pub mod history;
+pub mod pager_memory;
 pub mod sites;
 pub mod zoom_memory;
 

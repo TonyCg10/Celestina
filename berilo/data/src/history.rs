@@ -6,7 +6,7 @@ use berilo_core::{history::HistoryError, History, HistoryEntry};
 use berilo_session_io::icons;
 use berilo_settings::History as Kept;
 
-use crate::zoom_memory;
+use crate::{pager_memory, zoom_memory};
 
 const HISTORY_FILE: &str = "historial.tsv";
 
@@ -75,6 +75,7 @@ fn midnight() -> Option<u64> {
 /// `false` when the visits went and the icons did not.
 pub fn clear(dir: &Path, since: u64) -> Result<bool, HistoryError> {
     zoom_memory::forget(dir, |memory| memory.forget_since(since));
+    pager_memory::forget(dir, |memory| memory.forget_since(since));
     let gone = History::forget_since(&dir.join(HISTORY_FILE), since)?;
     let left: HashSet<&str> = gone.left.iter().filter_map(|u| icons::host_of(u)).collect();
     let removed: HashSet<&str> = gone
@@ -112,6 +113,7 @@ pub fn prune_all(data: &Path, now: u64, days: u64) {
         let file = dir.join(HISTORY_FILE);
         if dir.is_dir() {
             zoom_memory::forget(&dir, |memory| memory.prune(cutoff));
+            pager_memory::forget(&dir, |memory| memory.prune(cutoff));
         }
         if !dir.is_dir() || !file.is_file() {
             continue;

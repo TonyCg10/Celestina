@@ -139,7 +139,7 @@ pub fn forget(dir: &Path, drop: impl FnOnce(&mut Memory) -> bool) {
     }
 }
 
-fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),

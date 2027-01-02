@@ -71,6 +71,7 @@ pub enum ActionId {
     NeverSleep,
     Engines,
     HomeRestore,
+    ForgetPagers,
     PermissionSites,
     BlockerSites,
     OwnLists,
@@ -418,6 +419,7 @@ pub static ALL: &[Setting] = &[
     row!(General 1, "globe", action "default_browser" DefaultBrowser),
     row!(General 2, "printer", choice print: Print),
     row!(General 3, "mouse", switch mouse_gestures),
+    row!(General 3, "rotate-ccw", action "forget_pagers" ForgetPagers),
     row!(General 4, "languages", switch translate_offer),
     Setting {
         id: "translate_to",

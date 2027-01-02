@@ -256,6 +256,7 @@ pub struct Library {
     /// The favicons by host.
     pub icons: IconCache,
     pub zoom_memory: berilo_data::zoom_memory::Memory,
+    pub pager_memory: berilo_data::pager_memory::Memory,
     pub rules: berilo_translate::Rules,
 }
 
@@ -284,6 +285,7 @@ fn read_library(
         bookmarks: Bookmarks::load(&dir.join("marcadores.json")).unwrap_or_default(),
         safety: Loaded::read(&dir),
         zoom_memory: berilo_data::zoom_memory::Memory::load(&dir, now, days),
+        pager_memory: berilo_data::pager_memory::Memory::load(&dir, now, days),
         rules: berilo_translate::Rules::load(&dir),
         icons: IconCache::load(&dir.join(icons::ICONS_FILE)),
     }
@@ -460,6 +462,8 @@ pub struct Browser<E: Host> {
     zoom_ticking: bool,
     /// Per loaded profile, the kind of source that won on each site.
     zoom_memory: HashMap<berilo_core::ProfileId, berilo_data::zoom_memory::Memory>,
+    /// Per loaded profile, the paginator picked on each kind of page.
+    pager_memory: HashMap<berilo_core::ProfileId, berilo_data::pager_memory::Memory>,
     /// Per loaded profile, its translation rules.
     rules: HashMap<berilo_core::ProfileId, berilo_translate::Rules>,
     models: translate::Models,
@@ -585,6 +589,7 @@ impl<E: Host> Browser<E> {
             zoom_compared: Vec::new(),
             zoom_ticking: false,
             zoom_memory: HashMap::new(),
+            pager_memory: HashMap::new(),
             rules: HashMap::new(),
             models: translate::Models::default(),
             file_ask: None,
@@ -969,6 +974,7 @@ impl<E: Host> Browser<E> {
             self.show_blocker();
         }
         self.sync_translation();
+        self.pager_sync();
         self.redraw_here(cx);
         self.flush_page_reads(cx);
         self.flush_settings(cx);
@@ -2086,6 +2092,24 @@ impl<E: Host> Browser<E> {
         });
     }
 
+    /// Writes in the directory of the profile `profile` on a worker.
+    fn save_in_profile(
+        &self,
+        profile: &berilo_core::ProfileId,
+        write: impl FnOnce(&std::path::Path) -> std::io::Result<()> + Send + 'static,
+    ) {
+        let Some(dir) = library_dir(&self.data, &profile.0) else {
+            return;
+        };
+        self.write_file(move || {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&dir)?;
+            write(&dir)
+        });
+    }
+
     fn write_file(&self, write: impl FnOnce() -> std::io::Result<()> + Send + 'static) {
         let Some(sender) = &self.sender else { return };
         let work = move || {
@@ -2802,6 +2826,9 @@ impl<E: Host + 'static> App for Browser<E> {
             }
             // A held press goes too, and full screen is left all the same.
             let gave_up = self.gesture_escape(cx);
+            if !gave_up && self.pager_takes(keysym, held) {
+                return true;
+            }
             if self.leave_fullscreen(cx) || self.glance_escape(cx) || gave_up {
                 return true;
             }
@@ -2809,7 +2836,10 @@ impl<E: Host + 'static> App for Browser<E> {
                 return true;
             }
         }
-        if self.focus_list_key(keysym, held, cx) || self.viewer_key(keysym, held, cx) {
+        if self.pager_takes(keysym, held)
+            || self.focus_list_key(keysym, held, cx)
+            || self.viewer_key(keysym, held, cx)
+        {
             return true;
         }
         // Caps Lock is no modifier of a shortcut.
@@ -2978,12 +3008,16 @@ impl<E: Host + 'static> Browser<E> {
                     safety,
                     icons,
                     zoom_memory,
+                    pager_memory,
                     rules,
                 } = *library;
                 self.rules.entry(profile.clone()).or_insert(rules);
                 // One already here is newer than the file.
                 let memory = self.zoom_memory.entry(profile.clone());
                 memory.or_insert(zoom_memory);
+                let memory = self.pager_memory.entry(profile.clone());
+                memory.or_insert(pager_memory);
+                self.show_pagers();
                 let back = self.live_window();
                 if self.enter_profile(&profile) {
                     for pane in self.parked.iter_mut().filter(|p| p.profile == profile) {
@@ -3374,11 +3408,18 @@ impl<E: Host + 'static> Browser<E> {
     }
 
     fn area_input_here(&mut self, key: Key, ev: AreaInput, cx: &mut AppCx<'_>) {
-        if self.focus_list_release(&ev) || self.focus_list_repeat(&ev, cx) || self.viewer_holds(&ev)
+        if self.pager_holds(&ev)
+            || self.focus_list_release(&ev)
+            || self.focus_list_repeat(&ev, cx)
+            || self.viewer_holds(&ev)
         {
             return;
         }
         self.focus_list_page_input(&ev, cx);
+        // The keyboard left the page: its digits are for something else.
+        if key == page_key() && matches!(ev, AreaInput::Focus(false)) {
+            self.pager_cancel();
+        }
         let view = if key == page_key() {
             if let AreaInput::Pointer { x, .. } = &ev {
                 if self.ui.page_pointer(*x) {

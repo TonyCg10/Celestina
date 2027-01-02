@@ -1158,14 +1158,42 @@ Tests: `only_the_two_reports_are_taken`, `a_report_over_a_bound_is_dropped`, `a_
 
 ### 6.17 Page turner
 
-The `>` and `<` mouse gestures (BER-36) go to the page's own next or previous page. A script of Berilo's
-runs in the isolated world (6.7) of the top page of views opened while `mouse_gestures` is on. To it: one word, `next` or
-`prev`, sent only from the person's gesture. From it: `ready` or `none`, taken from the top frame alone. It
-follows a `rel` link, the number beside the current one, or a link or pager button named so; never a
-button that submits a form, a carousel's control, or a first or last page; outside a pager, only a link
-named by a word that leads to another address. A `<link>` is followed only to `http(s)`. A page chooses where its own controls lead, so a hostile one gains nothing a
-click on them would not give it: no gesture is lent (`userGesture` is never set) and nothing of Berilo's is
-sent. `none` shows a capsule in Berilo's words.
+The `>`, `<` and `v` mouse gestures (BER-36, BER-38) go to the page's own next or previous page, or press
+its "load more". A script of Berilo's runs in the isolated world (6.7) of the top page of views opened while
+`mouse_gestures` is on, and words are taken from the top frame alone.
+
+**To it**, only from the person's gesture or key: `{"go":"next"|"prev"|"more","sig":…,"accent":…,"ink":…}`,
+`{"pick":n}` and `cancel`. **From it**: `ready`, `none`, `more`, `ask n`, `lost`, `picked signature` and
+`closed`. Berilo believes `none`, `more`, `ask` and `lost` only as the answer to a gesture that waits,
+`ask` for 2 to 9 controls (1 after `lost`), and `picked` only while its own question for that view is on
+screen. Anything else is ignored.
+
+**What it presses.** A `rel` link, the number beside the current one, a link or pager button named so, or a
+button or link whose words are "load more" or their like; never a button that submits a form, a carousel's
+control, a first or last page, or a "see more" that leads to another address; outside a pager, only a link
+named by a word that leads to another address. A `<link>` is followed only where no control shows, and only
+to `http(s)`. A page chooses where its own controls lead, so a hostile one gains nothing a click on them
+would not give it: no gesture is lent (`userGesture` is never set) and nothing of Berilo's is sent.
+
+**The question.** With several controls, the script frames each in a closed shadow root of a host it adds to
+the page; the page is not dimmed. Only a trusted click picks, by the frame under the pointer, and the
+listeners registered at the document's start keep it from the page (a script armed on a page already loaded
+comes after the page's own listeners, which then see a click on an unnamed element). A trusted press
+elsewhere closes the question. While Berilo's capsule asks, it takes `1`–`9` and `Esc` before the page;
+any other key, a second gesture, a page that goes elsewhere, another tab in front, a glance, a sheet or the
+keyboard leaving the page closes it, and no key is taken once the capsule no longer shows the question.
+
+**What is stored** (`paginador.toml`, 0600, at most 512 entries and 256 KiB, per profile): by site and path
+with digit runs as `#`, the signature of the picked paginator and of the picked "load more" — tags, ids and
+classes without digits or state words down to it, its kind, the fixed "load more" phrase and, among several
+alike, which one of how many (one that goes changes the count, so Berilo asks again). Berilo refuses a
+signature over 512 bytes or with a control character, quote or backslash. With history off it is kept only
+until Berilo closes. Clearing history, the retention age, the page menu's row and a settings row remove it.
+
+**What a hostile page can do.** It can move, hide or remove the host, or reshape its own elements so that a
+remembered signature names another of its controls: the person then presses, or Berilo presses for them, one
+of the page's own controls, which the page could have done itself. It cannot forge the script's words, pick
+without a trusted click or key, or write anything but a bounded signature.
 
 ## 7. Vault
 

@@ -20,6 +20,7 @@ impl<E: Host> Browser<E> {
         if self.active_view() != Some(view) || self.ui.sheet().is_some_and(|s| s.blocks_page()) {
             return;
         }
+        self.ui.web.pager_kept = self.pager_is_kept();
         let items = self.ui.page_menu(view, under, &self.profile, &self.phones);
         cx.open_menu_in(self.window, page_key(), items);
     }
@@ -48,6 +49,7 @@ impl<E: Host> Browser<E> {
             PageAction::Float => self.float_press(Instant::now()),
             PageAction::Images => self.open_gallery(view),
             PageAction::Capture => self.start_capture(view),
+            PageAction::ForgetPager => self.forget_pager(view),
             PageAction::Open(url) => {
                 return self.run_tasks(vec![Task::OpenTab {
                     view,

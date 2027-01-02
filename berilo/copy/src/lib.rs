@@ -111,6 +111,15 @@ pub const NEXT_PAGE: &str = "Página siguiente";
 pub const PREV_PAGE: &str = "Página anterior";
 pub const NO_NEXT_PAGE: &str = "No encuentro la página siguiente";
 pub const NO_PREV_PAGE: &str = "No encuentro la página anterior";
+pub const LOAD_MORE: &str = "Cargar más";
+pub const LOADING_MORE: &str = "Cargo más";
+pub const NO_LOAD_MORE: &str = "No encuentro el botón de cargar más";
+pub const FORGOT_PAGER: &str = "Olvidado: volveré a preguntar";
+
+/// The question over a page with several controls.
+pub fn pager_ask(count: usize) -> String {
+    format!("¿Cuál es? Clic o 1–{count} · Esc cancela")
+}
 pub const ZOOM_PAUSED: &str = "Ampliador en pausa";
 pub const ZOOM_RESUMED: &str = "Ampliador activo";
 pub const ZOOM_OFF: &str = "El ampliador está apagado en Ajustes";
@@ -167,6 +176,7 @@ pub const PAGE_FORWARD: &str = "Adelante";
 pub const PAGE_RELOAD: &str = "Recargar";
 pub const PAGE_PRINT: &str = "Imprimir…";
 pub const PAGE_COPY_URL: &str = "Copiar dirección de la página";
+pub const PAGE_FORGET_PAGER: &str = "Olvidar el paginador de esta página";
 
 // Send to phone.
 pub const PAGE_SEND_IMAGE: &str = "Enviar imagen al teléfono";
@@ -1336,7 +1346,8 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "external_links" "Se abren en" "" ["Una pestaña de esta ventana", "Una ventana nueva", "Preguntar perfil"];
     "default_browser" "Navegador predeterminado" "" ["Hacer predeterminado"];
     "print" "Al imprimir" "El PDF se abre en Calcita" ["Abrir en Calcita", "Guardar en Descargas"];
-    "mouse_gestures" "Gestos con el botón derecho" "← atrás · → adelante · ↓ nueva · ↓→ cerrar · > siguiente · < anterior" [];
+    "mouse_gestures" "Gestos con el botón derecho" "← atrás · → adelante · ↓ nueva · ↓→ cerrar · > siguiente · < anterior · v cargar más" [];
+    "forget_pagers" "Olvidar los paginadores recordados" "" ["Olvidar"];
     "translate_offer" "Ofrecer traducir" "" [];
     "translate_to" "Idioma al que traducir" "El que se propone en páginas sin regla." [];
     "translate_always" "Añadir idioma" "" ["Añadir…"];
@@ -1593,6 +1604,15 @@ pub fn sites_count(n: usize) -> String {
         0 => "Ninguno".to_owned(),
         1 => "1 sitio".to_owned(),
         n => format!("{n} sitios"),
+    }
+}
+
+/// The note of the row that forgets them.
+pub fn pagers_count(n: usize) -> String {
+    match n {
+        0 => "Ninguno".to_owned(),
+        1 => "1 página".to_owned(),
+        n => format!("{n} páginas"),
     }
 }
 

@@ -29,6 +29,8 @@ pub enum PageAction {
     Float,
     /// List the page's images to download them.
     Images,
+    /// Forget the paginator picked for this page.
+    ForgetPager,
     /// Take a picture of the whole page and show it in Selenita.
     Capture,
     /// Open in a new tab behind the shown one.
@@ -309,6 +311,12 @@ impl Ui {
             rows.push(item(copy::PAGE_IMAGES, "images"), PageAction::Images);
             rows.push(item(copy::PAGE_CAPTURE, "camera"), PageAction::Capture);
         }
+        if self.web.pager_kept {
+            rows.push(
+                item(copy::PAGE_FORGET_PAGER, "rotate-ccw"),
+                PageAction::ForgetPager,
+            );
+        }
         let mut print = item(copy::PAGE_PRINT, "printer");
         print.key = self.key_label(ShortcutId::Print);
         rows.push(print, PageAction::Print);
@@ -417,6 +425,20 @@ mod tests {
         assert_eq!(items[0].label, copy::FLOAT_ASK_ROW);
         let actions = ui.menu.take().unwrap_or_default();
         assert_eq!(actions[0], Some(MenuAction::Page(VIEW, PageAction::Float)));
+    }
+
+    #[test]
+    fn a_remembered_paginator_has_its_row() {
+        let mut profile = Profile::new(ProfileId("p".into()), "P");
+        profile.add_space("Uno", "folder");
+        let mut ui = Ui::new(&profile);
+        let offered = |ui: &mut Ui| {
+            let items = ui.page_menu(VIEW, PageMenu::default(), &profile, &[]);
+            items.iter().any(|i| i.label == copy::PAGE_FORGET_PAGER)
+        };
+        assert!(!offered(&mut ui));
+        ui.web.pager_kept = true;
+        assert!(offered(&mut ui));
     }
 
     #[test]

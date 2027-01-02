@@ -7,7 +7,7 @@ const STEP: f32 = 16.0;
 /// How much the longer axis must beat the other: a reading near 45 degrees
 /// says nothing, so a rounded corner adds no turn of its own.
 const DOMINANCE: f32 = 1.5;
-/// The least reach of each arm of a `>` or `<` sideways, and its least height.
+/// The least reach of each arm of a chevron towards its tip, and its least run.
 const CHEVRON: f32 = 32.0;
 /// The least height of an arm for its width: a flat there-and-back is no `>`.
 const SLANT: f32 = 0.35;
@@ -36,6 +36,8 @@ pub enum Gesture {
     NextPage,
     /// `<`: the page's own previous page.
     PrevPage,
+    /// `v`: the page's own "load more".
+    LoadMore,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,32 +117,49 @@ impl Stroke {
         }
     }
 
-    /// `>` or `<`: out to a tip half way and back, drawn down or up.
+    /// Out to a tip half way and back: `>` or `<` sideways, drawn down or
+    /// up, and `v`, drawn either way across.
     fn chevron(&self) -> Option<Gesture> {
-        let (first, last) = (*self.trail.first()?, *self.trail.last()?);
-        let rise = last.1 - first.1;
-        if rise.abs() < CHEVRON {
-            return None;
+        [
+            (false, 1.0, Gesture::NextPage),
+            (false, -1.0, Gesture::PrevPage),
+            (true, 1.0, Gesture::LoadMore),
+        ]
+        .into_iter()
+        .find_map(|(turned, side, gesture)| self.tipped(turned, side).then_some(gesture))
+    }
+
+    /// Whether the path's tip points towards `side` of x, or of y when
+    /// `turned`, the run going along the other axis.
+    fn tipped(&self, turned: bool, side: f32) -> bool {
+        // `.0` is the axis of the tip, `.1` that of the run.
+        let axes = |(x, y): (f32, f32)| if turned { (y, x) } else { (x, y) };
+        let mut points = self.trail.iter().copied().map(axes);
+        let (Some(first), Some(&last)) = (points.next(), self.trail.last()) else {
+            return false;
+        };
+        let last = axes(last);
+        let run = last.1 - first.1;
+        if run.abs() < CHEVRON {
+            return false;
         }
-        [(1.0, Gesture::NextPage), (-1.0, Gesture::PrevPage)]
-            .into_iter()
-            .find_map(|(side, gesture)| {
-                let tip = self
-                    .trail
-                    .iter()
-                    .copied()
-                    .max_by(|a, b| (a.0 * side).total_cmp(&(b.0 * side)))?;
-                let half = (tip.1 - first.1) / rise;
-                let reach = |from: (f32, f32)| (tip.0 - from.0) * side;
-                let arm = |from: (f32, f32)| {
-                    let (wide, high) = (reach(from), (tip.1 - from.1).abs());
-                    wide >= CHEVRON && (SLANT * wide..=STEEP * wide).contains(&high)
-                };
-                let even =
-                    reach(first).max(reach(last)) <= LOPSIDED * reach(first).min(reach(last));
-                ((0.25..=0.75).contains(&half) && even && arm(first) && arm(last))
-                    .then_some(gesture)
-            })
+        let Some(tip) = self
+            .trail
+            .iter()
+            .copied()
+            .map(axes)
+            .max_by(|a, b| (a.0 * side).total_cmp(&(b.0 * side)))
+        else {
+            return false;
+        };
+        let half = (tip.1 - first.1) / run;
+        let reach = |from: (f32, f32)| (tip.0 - from.0) * side;
+        let arm = |from: (f32, f32)| {
+            let (deep, along) = (reach(from), (tip.1 - from.1).abs());
+            deep >= CHEVRON && (SLANT * deep..=STEEP * deep).contains(&along)
+        };
+        let even = reach(first).max(reach(last)) <= LOPSIDED * reach(first).min(reach(last));
+        (0.25..=0.75).contains(&half) && even && arm(first) && arm(last)
     }
 
     /// Whether it travelled far enough to be a gesture and no click.
@@ -380,6 +399,9 @@ mod tests {
                 vec![(0.0, 90.0), (20.0, 20.0), (90.0, 0.0)],
                 Some(Gesture::CloseTab),
             ),
+            // Bowed sideways strokes are no `v`.
+            (vec![(-100.0, 35.0), (-100.0, -35.0)], Some(Gesture::Back)),
+            (vec![(100.0, 35.0), (100.0, -35.0)], Some(Gesture::Forward)),
             (vec![(0.0, -120.0)], None),
             (vec![(120.0, 120.0)], None),
             (vec![(0.0, 120.0), (-120.0, 0.0)], None),
@@ -395,6 +417,9 @@ mod tests {
         let cases = [
             (vec![(80.0, 80.0), (-80.0, 80.0)], Some(Gesture::NextPage)),
             (vec![(-80.0, 80.0), (80.0, 80.0)], Some(Gesture::PrevPage)),
+            // `v`, either way.
+            (vec![(80.0, 80.0), (80.0, -80.0)], Some(Gesture::LoadMore)),
+            (vec![(-80.0, 80.0), (-80.0, -80.0)], Some(Gesture::LoadMore)),
             // Drawn upwards, and wide or tall ones.
             (vec![(80.0, -80.0), (-80.0, -80.0)], Some(Gesture::NextPage)),
             (vec![(100.0, 50.0), (-100.0, 50.0)], Some(Gesture::NextPage)),

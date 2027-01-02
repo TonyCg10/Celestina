@@ -169,6 +169,7 @@ impl<E: Host> Browser<E> {
         self.apply_settings(self.settings.clone(), false);
         if shown {
             self.share_library();
+            self.show_pagers();
         } else {
             self.load_profile_files();
         }

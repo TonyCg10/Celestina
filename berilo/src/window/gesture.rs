@@ -6,7 +6,7 @@ use berilo_engine::ViewId;
 use berilo_gesture::{Gesture, Verdict, BTN_RIGHT};
 use celestina_app::{AppCx, AreaInput, PointerPhase};
 
-use super::{Browser, Host};
+use super::{pager::Want, Browser, Host};
 use crate::{
     page_input,
     ui::{Effect, Shortcut},
@@ -134,14 +134,22 @@ impl<E: Host + 'static> Browser<E> {
     }
 
     fn gesture_does(&mut self, gesture: Gesture, cx: &mut AppCx<'_>) {
+        // A second gesture closes the question; a page gesture does only that.
+        let asked = self.pager_cancel();
         let effects = match gesture {
             Gesture::Back => vec![Effect::Back],
             Gesture::Forward => vec![Effect::Forward],
             Gesture::Reload => vec![Effect::Reload],
             Gesture::NewTab => self.ui.shortcut(Shortcut::NewTab, &mut self.profile),
             Gesture::CloseTab => self.ui.shortcut(Shortcut::CloseTab, &mut self.profile),
-            Gesture::NextPage | Gesture::PrevPage => {
-                self.turn_page(gesture == Gesture::NextPage);
+            Gesture::NextPage | Gesture::PrevPage | Gesture::LoadMore => {
+                if !asked {
+                    self.turn_page(match gesture {
+                        Gesture::NextPage => Want::Next,
+                        Gesture::PrevPage => Want::Prev,
+                        _ => Want::More,
+                    });
+                }
                 Vec::new()
             }
         };

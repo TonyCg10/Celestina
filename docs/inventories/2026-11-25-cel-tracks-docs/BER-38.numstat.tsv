@@ -1,0 +1,71 @@
+# BER-38 exact change inventory
+
+Base revision	72612f8ade705231138f0b3f253678b407124aa8
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/data/src/history.rs
+Pathspec	berilo/data/src/lib.rs
+Pathspec	berilo/data/src/pager_memory.rs
+Pathspec	berilo/data/src/zoom_memory.rs
+Pathspec	berilo/gesture/src/lib.rs
+Pathspec	berilo/settings/src/registry.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/data.rs
+Pathspec	berilo/src/window/gesture.rs
+Pathspec	berilo/src/window/page_menu.rs
+Pathspec	berilo/src/window/pager.js
+Pathspec	berilo/src/window/pager.rs
+Pathspec	berilo/src/window/pager_tests.rs
+Pathspec	berilo/src/window/profiles.rs
+Pathspec	berilo/src/window/settings_flow.rs
+Pathspec	berilo/src/window/viewer.rs
+Pathspec	berilo/src/window/windows.rs
+Pathspec	berilo/ui/src/address.rs
+Pathspec	berilo/ui/src/page_menu.rs
+Pathspec	berilo/ui/src/settings/mod.rs
+Pathspec	berilo/ui/src/tests.rs
+Pathspec	berilo/web/src/gesture.rs
+Pathspec	berilo/web/src/lib.rs
+Pathspec	berilo/web/src/video.rs
+Pathspec	docs/evidence/2027-01-02-ber-38.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-38.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/plans/2027-01-02-berilo-paginator-chooser-plan.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	1	214b5db07e38372852ea7bf9fe207114ca5e1ce3419a73315ed1f99a8099dbbb	berilo/STATUS.md
+36	0	4aa692540e9e29d1f7ab0ede947ec0bce63da87ff4f0e11fd6844cb211ba1de7	berilo/VALIDATION.md
+21	1	fbf20619fee319241d3e7d8dc10a0f66d581027a726e08325821518e4c72fe84	berilo/copy/src/lib.rs
+3	1	b4e7cc2403e3f60f9f2d8cc17a0763b96ba503ad0294f139363a2ec66f1a10f4	berilo/data/src/history.rs
+1	0	85bca292b8db337d3480b65e5a7eff0c7514e716c384800cad25c91f294f6a57	berilo/data/src/lib.rs
+428	0	07a7c53bfe74793dfdbf979fd1826828382c8439dddc33682194abebcce674ae	berilo/data/src/pager_memory.rs
+1	1	0d9d15b37c03c41f6aed67ff630a511e97d696d7afa889db9911701908dba17f	berilo/data/src/zoom_memory.rs
+50	25	9e19d70b6260d4b21ca1f6dc19f1eb65f41f847a786745f5627aa7e7adc80b45	berilo/gesture/src/lib.rs
+2	0	c0190d59d5687d2c634047b562f6237626cfe0dcae0e229985b7ca236f781e1f	berilo/settings/src/registry.rs
+43	2	2a2deca3b829e9a288909afe76aa9ba4a66bf51a8707b6c30711d4d4f0633a1c	berilo/src/window.rs
+13	0	90c8f86f26191b8f1097a6c07abe312f132557c22bbff3d1a2674dda6fcc6910	berilo/src/window/data.rs
+11	3	22d71c2bdc40c0ed583fafd612f41b1f5058ab5773c5883fa1b0edb04a3ed77e	berilo/src/window/gesture.rs
+2	0	af8ad02cbd7fce37e162c65872f2d62815c987dc9927071af1e30d72e84a22c7	berilo/src/window/page_menu.rs
+255	37	f272800b35b07486d2bd8b4293374f894715a8f9fe7d6580fcf80b0669430cfa	berilo/src/window/pager.js
+359	20	c754ca93a3f3facf8fb46f428244acf889553040c73da06e06895565618ad9c8	berilo/src/window/pager.rs
+132	16	5b3e72a68e588188a16df80da73a12b3432c8584a9643729e316da5ed5ba9096	berilo/src/window/pager_tests.rs
+2	0	11377c51401c5080c9ffea5504e2bf1075fa336e77ea7d37e7262d80697f702a	berilo/src/window/profiles.rs
+1	0	d23bdfb6d2597e8a306290c53387432b69d64dd0beb2bfe1070c2eb53a3fa0f9	berilo/src/window/settings_flow.rs
+5	19	3e5c8bd14735ebdbe8259b16566ef851b977336d6b9a29eceb4fbb2ed060e675	berilo/src/window/viewer.rs
+1	0	edb47cc065e24f4afdb9c6f943fc34bfd817dbf3a23fd9c4a2da5ba503630d9c	berilo/src/window/windows.rs
+1	1	56d77d68a199600fa9a3a31ee88b4aa28720740737df5b23eb88af1ef04fb993	berilo/ui/src/address.rs
+22	0	8b7af28a6a8d0e6e1b522e54324708c37c1dc81d105735c8e64e15e7722cbdd8	berilo/ui/src/page_menu.rs
+12	0	25847cc9306a4cf3907990f25ec1274e00a61af6f7734ecb96be65ab6b84b4ba	berilo/ui/src/settings/mod.rs
+1	1	f02b23fb125506ab3712e96fb0cbc261bd6b26fa61b5a5b4620b6f0087b7661a	berilo/ui/src/tests.rs
+1	0	f4b6a83de79917d83defa6fc224cafa73649334997708b4567abf1e52d1c9006	berilo/web/src/gesture.rs
+2	0	2fcb24eae24bcb727e0c8644e6ecb4aaef52eab430a153099769ddc2f4155d59	berilo/web/src/lib.rs
+32	0	6b56f8d79ff045d34598c26d4fd9778ef03517841ba8cc6a1dd9c1b678e90c6c	berilo/web/src/video.rs
+46	0	7b5a9b3c98deb9f589ac0b4624bcf0229b3e12b73a15abeb6e56f174500537f5	docs/evidence/2027-01-02-ber-38.md
+71	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-38.numstat.tsv
+1	0	29f0f6c48703fb9186dd920d261eef7a11816c9be8e440566131401b20ddadfa	docs/plans/active/2026-11-25-cel-tracks-docs.md
+118	0	74f50da200128735a5f7736d29b6c909cfe26cf51d4d51d3d6fb5beb153ce991	docs/superpowers/plans/2027-01-02-berilo-paginator-chooser-plan.md
+36	8	246785f3f702c2bfac69ec6226257f0e548878a53c2fff6c8a01f5dcea75924f	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

@@ -12,6 +12,8 @@ use celestina_ui::{view, Key, View};
 
 /// How long the capsule stays, and how long it takes to go.
 pub const SHOWN_FOR: Duration = Duration::from_millis(800);
+/// Longer than any question stays unanswered.
+const ASKED_FOR: Duration = Duration::from_secs(86_400);
 const FADE: Duration = Duration::from_millis(120);
 /// The approved preview's measures.
 const HEIGHT: f32 = 40.0;
@@ -31,6 +33,8 @@ struct Shown {
     until: Instant,
     /// Its time is over and the window was told.
     over: bool,
+    /// A question: it stays until answered.
+    asking: bool,
 }
 
 #[derive(Default)]
@@ -95,7 +99,33 @@ impl Osd {
             rect,
             until: now + SHOWN_FOR,
             over: false,
+            asking: false,
         });
+    }
+
+    /// Asks `words` at the top of `view`'s page, until [`Self::hush`] or
+    /// something else is said.
+    pub fn ask(&mut self, view: ViewId, icon: &'static str, words: &str, now: Instant) {
+        self.put(view, icon, words.to_owned(), None, now);
+        if let Some(shown) = &mut self.shown {
+            (shown.until, shown.over, shown.asking) = (now + ASKED_FOR, true, true);
+        }
+    }
+
+    /// Whether `view`'s question is what shows.
+    pub fn asks(&self, view: ViewId) -> bool {
+        self.shown
+            .as_ref()
+            .is_some_and(|s| s.asking && s.view == view)
+    }
+
+    /// Takes `view`'s question down; `true` when it showed.
+    pub fn hush(&mut self, view: ViewId) -> bool {
+        let asked = self.asks(view);
+        if asked {
+            self.shown = None;
+        }
+        asked
     }
 
     /// The wait for the timer the window must start, if none is on its way.
@@ -111,6 +141,8 @@ impl Osd {
     /// True once, when the capsule's time is over: the window draws it go.
     pub fn ripen(&mut self, now: Instant) -> bool {
         let Some(shown) = self.shown.as_mut().filter(|s| !s.over) else {
+            // The timer of a cue that a question replaced is spent too.
+            self.armed = self.armed.filter(|at| now < *at);
             return false;
         };
         if now < shown.until {

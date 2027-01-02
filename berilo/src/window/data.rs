@@ -57,6 +57,14 @@ impl<E: Host> Browser<E> {
             }
         }
         pruned.iter().for_each(|p| self.save_zoom_memory(p));
+        let mut pruned = Vec::new();
+        for (profile, memory) in &mut self.pager_memory {
+            if memory.prune(cutoff) {
+                pruned.push(profile.clone());
+            }
+        }
+        pruned.iter().for_each(|p| self.save_pager_memory(p));
+        self.show_pagers();
         self.data_job(Job::Prune {
             data: self.data.clone(),
             now,
@@ -171,6 +179,11 @@ impl<E: Host> Browser<E> {
                 let memory = self.zoom_memory.get_mut(&profile);
                 if memory.is_some_and(|m| m.forget_since(since)) {
                     self.save_zoom_memory(&profile);
+                }
+                let memory = self.pager_memory.get_mut(&profile);
+                if memory.is_some_and(|m| m.forget_since(since)) {
+                    self.save_pager_memory(&profile);
+                    self.show_pagers();
                 }
                 self.notice(if icons {
                     copy::HISTORY_CLEARED

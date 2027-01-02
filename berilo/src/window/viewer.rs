@@ -1,9 +1,6 @@
 //! The window's side of the house image viewer (BER-22): the keys Berilo takes while one is open (`+`, `−`, `F`, `C`, `G`, Esc and Ctrl+wheel), the size it answers with, copying and saving what it shows, and the sharper pictures it looks for (BER-29). The page only says what its viewer shows; it cannot write a setting.
 
-use std::{
-    os::unix::fs::DirBuilderExt as _,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 use berilo_core::ProfileId;
 use berilo_data::zoom_memory;
@@ -15,7 +12,7 @@ use berilo_settings::DownloadFolder;
 use berilo_zoom::{Comparison, Plan};
 use celestina_app::{AppCx, AreaInput, Modifiers};
 
-use super::{library_dir, now_secs, page_key, Browser, Host, Message};
+use super::{now_secs, page_key, Browser, Host, Message};
 use crate::clipboard;
 use crate::copy;
 use crate::prefs::{IMAGE_ZOOM_MAX, IMAGE_ZOOM_MIN, IMAGE_ZOOM_STEP};
@@ -433,20 +430,9 @@ impl<E: Host> Browser<E> {
 
     /// Writes the profile's memory of sites on a worker.
     pub(super) fn save_zoom_memory(&self, profile: &ProfileId) {
-        let (Some(memory), Some(dir)) = (
-            self.zoom_memory.get(profile),
-            library_dir(&self.data, &profile.0),
-        ) else {
-            return;
-        };
-        let memory = memory.clone();
-        self.write_file(move || {
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(&dir)?;
-            memory.save(&dir)
-        });
+        if let Some(memory) = self.zoom_memory.get(profile).cloned() {
+            self.save_in_profile(profile, move |dir| memory.save(dir));
+        }
     }
 
     /// Whether `view` has an image viewer open and still saying so.

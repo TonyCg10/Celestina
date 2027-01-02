@@ -2358,7 +2358,7 @@ mod settings_page {
         assert!(has(&ui, copy::KEPT_NONE) && has(&ui, copy::KEPT_NONE_NOTE));
         ui.set_translation(Some(rules_shown()));
         assert!(has(&ui, copy::RULE_WAITS) && has(&ui, copy::RULE_THROUGH) && has(&ui, add));
-        assert!(!has(&ui, copy::RULES_NONE) && !has(&ui, copy::KEPT_NONE));
+        assert!(!has(&ui, copy::RULES_NONE) && !has(&ui, copy::KEPT_NONE_NOTE));
         assert!(has(&ui, copy::KEPT_ENGINE) && has(&ui, &copy::language_title("es")));
     }
 

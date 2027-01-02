@@ -211,7 +211,7 @@ impl Ui {
             && !self.address.items.is_empty()
     }
 
-    pub(super) fn active_url<'a>(&self, profile: &'a Profile) -> Option<&'a str> {
+    pub fn active_url<'a>(&self, profile: &'a Profile) -> Option<&'a str> {
         self.active
             .and_then(|t| profile.tab(t))
             .map(|t| t.url.as_str())

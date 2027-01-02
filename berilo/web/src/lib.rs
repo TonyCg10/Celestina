@@ -107,6 +107,8 @@ pub struct Web {
     pub floating: Option<berilo_core::TabId>,
     /// A video of the page in front plays and could float.
     pub floatable: bool,
+    /// A paginator is remembered for the page in front.
+    pub pager_kept: bool,
     /// This window's tabs whose page can be translated, and whether it is or
     /// its card is open.
     pub translate: Vec<(berilo_core::TabId, bool)>,

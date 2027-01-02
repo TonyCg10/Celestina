@@ -1,6 +1,6 @@
 # Berilo status
 
-- **Updated:** 2027-01-01
+- **Updated:** 2027-01-02
 - **Implementation:** `BER-1` (plan chunks 1–22) on branch `unit/suite/BER-1`;
   evidence [2026-12-20-ber-1.md](../docs/evidence/2026-12-20-ber-1.md).
 - **Author validation:** none yet; nobody has run Berilo. Rows `VAL-BER-1-*` in
@@ -58,6 +58,9 @@
 - The `>` and `<` gestures go to the page's next and previous page; `Ctrl+Alt+I` pauses the image
   zoom, and a small picture waits behind a spinner for its larger one (BER-36; threat model 6.17). Not
   seen on screen, not run against a real site.
+- A `v` gesture presses the page's "load more". With several paginators or "load more" buttons, Berilo
+  numbers them on the page, asks once and remembers the answer per site and kind of page; the page menu and a
+  settings row forget it (BER-38; threat model 6.17). Not seen on screen, not run against a real site.
 - Menu rows send a page's, a link's or an image to a connected phone through Magnetita (BER-32;
   `berilo-phone`, threat model 6.12). Not seen on screen, not run against a phone.
 - A site's own button floats its video in a layer over everything (BER-32; `web/src/float.rs`, threat

@@ -1411,3 +1411,39 @@ None yet.
 - **Pass condition:** paused, nothing opens; resumed, the zoom opens again; the capsule says each.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-36.md)
+
+## VAL-BER-38-1 — Asking which paginator
+- **Status:** pending
+- **Related implementation:** BER-38
+- **Requires:** BER-38 landed and Berilo restarted
+- **Procedure:** on a page with two paginators, draw `>`; pick with a click, then repeat on another such page and pick with a digit; try Esc.
+- **Pass condition:** each control has a numbered frame and the page is not dimmed; the click or digit turns that one; Esc removes the frames and nothing is pressed.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-38.md)
+
+## VAL-BER-38-2 — The pick is remembered
+- **Status:** pending
+- **Related implementation:** BER-38
+- **Requires:** BER-38 landed and Berilo restarted
+- **Procedure:** after picking, go to another page of the same list and draw `>` and `<`.
+- **Pass condition:** the same paginator turns without asking; on the first page `<` says there is no previous page instead of pressing another.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-38.md)
+
+## VAL-BER-38-3 — Forgetting the pick
+- **Status:** pending
+- **Related implementation:** BER-38
+- **Requires:** BER-38 landed and Berilo restarted
+- **Procedure:** forget from the page menu, draw `>` again; then forget everything from Settings.
+- **Pass condition:** after each, Berilo asks again; the menu row and the Settings note show only while something is remembered.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-38.md)
+
+## VAL-BER-38-4 — Loading more
+- **Status:** pending
+- **Related implementation:** BER-38
+- **Requires:** BER-38 landed and Berilo restarted
+- **Procedure:** on a list with a "load more" button, hold the right button and draw `v`; then on a page without one, and draw `←` and `→` short and curved.
+- **Pass condition:** the button is pressed and the capsule says so; without one it says none was found; curved `←` and `→` still go back and forward.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-38.md)
