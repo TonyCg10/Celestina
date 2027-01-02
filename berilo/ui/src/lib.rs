@@ -95,7 +95,6 @@ pub const TAB_GAP: f32 = 2.0;
 pub const BOTTOM_ROW: f32 = 40.0;
 pub const SPACE_CHIP: f32 = 28.0;
 pub const CHIP_GAP: f32 = 4.0;
-pub const PROFILE_LINE: f32 = 3.0;
 pub const POPOVER_PAD: f32 = 8.0;
 pub const POPOVER_ROW: f32 = 40.0;
 /// The pointer this close to the page's left edge shows the compact sidebar.

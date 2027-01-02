@@ -498,7 +498,7 @@ fn corner(right: bool, r: f32) -> View {
 pub fn beside_column(ui: &Ui, profile: &Profile, page: View, cx: &ViewCx<'_>) -> View {
     let right = ui.right();
     let (curve, thickness) = (corner_radius(ui, cx), ui.frame().thickness);
-    let mut frame = window::page_plate(profile, page, right, curve);
+    let mut frame = window::page_plate(page, curve);
     // The plate is rounded and clipped at all four corners, so it runs past
     // the window by the curve on the three that stay square.
     let out = taffy::LengthPercentageAuto::length(-curve);

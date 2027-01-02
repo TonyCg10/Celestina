@@ -307,7 +307,8 @@ fn sidebar_measures_follow_the_spec() {
     assert_eq!(rect_of(&tree, k_chip(SpaceId(1))).w, SPACE_CHIP);
     let page = rect_of(&tree, Key::named("page-plate"));
     assert_eq!(page.x, DEFAULT_WIDTH);
-    assert_eq!(rect_of(&tree, Key::named("profile-line")).w, PROFILE_LINE);
+    // Nothing is drawn between the sidebar and the page.
+    assert!(!has_key(&window_of(&ui, &p), Key::named("profile-line")));
 }
 
 #[test]
@@ -1626,14 +1627,14 @@ mod settings_page {
     }
 
     /// BER-3: Ajustes drew as a small card at the plate's corner; it fills
-    /// the plate beside the profile's line.
+    /// the whole plate.
     #[test]
     fn the_page_fills_the_plate() {
         let (ui, p) = opened();
         let tree = laid_out(window_of(&ui, &p), SIZE);
         let page = rect_of(&tree, Key::named("settings-page"));
         let plate = rect_of(&tree, Key::named("page-frame"));
-        assert_eq!((page.w, page.h), (plate.w - PROFILE_LINE, plate.h));
+        assert_eq!((page.w, page.h), (plate.w, plate.h));
         assert!(
             plate.h > SIZE.1 - 3.0 * Theme::dark().spacing.sm,
             "{plate:?}"
@@ -3284,7 +3285,7 @@ mod sidebar_width {
         let corner = rect_of(&tree, Key::named("frame-corner"));
         assert_eq!((corner.x, corner.y), (SIZE.0 - 66.0, 48.0));
         let page = rect_of(&tree, Key::named("page"));
-        assert_eq!((page.x, page.x + page.w), (0.0, SIZE.0 - 48.0 - 3.0));
+        assert_eq!((page.x, page.x + page.w), (0.0, SIZE.0 - 48.0));
         let (x, width) = rail::address_span(&ui, SIZE.0);
         let field = rect_of(&tree, address::k_address());
         assert!((field.x - x).abs() <= 1.0 && field.w == width, "{field:?}");

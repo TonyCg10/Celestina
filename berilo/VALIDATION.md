@@ -144,7 +144,7 @@ the real session. Nobody but the author runs Berilo against the session.
   then resize the window.
 - **Pass condition:** the page fills the plate beside the sidebar and follows
   the resize; Ajustes fills the same plate; the sidebar runs the window's full
-  height, with only the profile's thin line on the plate's left edge.
+  height, with no line between it and the plate.
 - **Result:** not run
 - **Evidence:** [BER-3](../docs/evidence/2026-12-24-ber-3.md)
 
@@ -209,7 +209,7 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Requires:** VAL-BER-3-1
 - **Procedure:** start Berilo on the `personal` profile.
 - **Pass condition:** the space header reads `"Predeterminado"`; the dot by the
-  profile name and the line at the page's left edge are green, not white.
+  profile name is green, not white.
 - **Result:** not run
 - **Evidence:** [BER-4](../docs/evidence/2026-12-24-ber-4.md)
 
@@ -331,7 +331,7 @@ the real session. Nobody but the author runs Berilo against the session.
   reach the pencil of a row and rename it, change its colour.
 - **Pass condition:** the dialog matches the approved preview (1A, 3A); the window switches to the
   new profile with one space `"Predeterminado"`; an empty or repeated name keeps the dialog open
-  with its error; the new name and colour show in the picker and on the page line.
+  with its error; the new name and colour show in the picker and on the profile's dot.
 - **Result:** not run
 - **Evidence:** [BER-5](../docs/evidence/2026-12-24-ber-5.md)
 
@@ -1375,3 +1375,12 @@ None yet.
 - **Pass condition:** only the new pin appears; no space, tab or bookmark is repeated.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-33.md)
+
+## VAL-BER-35-1 — No line beside the page
+- **Status:** pending
+- **Related implementation:** BER-35
+- **Requires:** BER-35 landed and Berilo restarted
+- **Procedure:** look at the page's edge with the icon column, the full sidebar and compact mode, each with the sidebar left and right.
+- **Pass condition:** no coloured line beside the page; the profile's dot keeps its colour.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-35.md)

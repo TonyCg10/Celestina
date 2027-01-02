@@ -1,38 +1,26 @@
-//! The whole window: sidebar (or the compact overlay), the page plate with the profile's line, panels and the dialog.
+//! The whole window: sidebar (or the compact overlay), the page plate, panels and the dialog.
 
 use berilo_core::{Profile, SidebarMode};
 use std::time::Duration;
 
 use celestina_app::{Glide, Key, ViewCx};
 use celestina_paint::{Role, Theme};
-use celestina_ui::{view, DrawPart, DrawShape, View};
+use celestina_ui::{view, View};
 
 use super::{
     address::{self, AddressPlace},
-    compact, profile_ink, rail, resize,
+    compact, rail, resize,
     sidebar::sidebar,
-    space_dialog, suggestions, Ui, PROFILE_LINE,
+    space_dialog, suggestions, Ui,
 };
 
-/// `page` inside its plate: rounded, with the profile's colour as a line on
-/// the edge the sidebar is on.
-pub fn page_plate(profile: &Profile, page: View, right: bool, radius: f32) -> View {
-    let line = view::draw(
-        Key::named("profile-line"),
-        vec![DrawPart {
-            shape: DrawShape::Plate {
-                radius: PROFILE_LINE / 2.0,
-            },
-            ink: profile_ink(&profile.colour),
-        }],
-    )
-    .width(PROFILE_LINE);
+/// `page` inside its plate: rounded and clipped.
+pub fn page_plate(page: View, radius: f32) -> View {
     let mut frame = view::row(Key::named("page-frame"))
         .grow()
         .radius(radius)
-        .clip();
-    let (first, last) = if right { (page, line) } else { (line, page) };
-    frame = frame.child(first).child(last);
+        .clip()
+        .child(page);
     // The plate shrinks with the window instead of holding its page's width.
     frame.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
     frame
@@ -166,12 +154,7 @@ pub fn frame(
         let mut plate = view::col(Key::named("page-plate"))
             .grow()
             .padding(page_inset(ui, cx.theme))
-            .child(page_plate(
-                profile,
-                page,
-                ui.right(),
-                cx.theme.metrics.radius.plate,
-            ));
+            .child(page_plate(page, cx.theme.metrics.radius.plate));
         plate.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
         plate
     };

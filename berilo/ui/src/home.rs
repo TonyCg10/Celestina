@@ -12,7 +12,7 @@ use celestina_ui::{view, ListKey, Plate, UiEvent, View};
 use super::{
     address::{self, AddressPlace},
     window::page_margins,
-    Effect, Ui, PROFILE_LINE,
+    Effect, Ui,
 };
 use super::{centred, glyph, line, text_style};
 use crate::copy;
@@ -265,9 +265,9 @@ fn field_box(ui: &Ui, window_w: f32, theme: &Theme) -> (f32, f32) {
     let left = if ui.right() {
         side
     } else {
-        ui.sidebar_width() + side + PROFILE_LINE
+        ui.sidebar_width() + side
     };
-    let inner = (window_w - ui.sidebar_width() - PROFILE_LINE - 2.0 * side).max(0.0);
+    let inner = (window_w - ui.sidebar_width() - 2.0 * side).max(0.0);
     let width = FIELD_WIDTH.min((inner - 2.0 * SIDE_MARGIN).max(0.0));
     (left + (inner - width) / 2.0, width)
 }

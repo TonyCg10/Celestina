@@ -10,7 +10,7 @@ use super::{
     address::{self, AddressPlace},
     copy, text_style,
     window::page_margins,
-    Effect, Ui, PROFILE_LINE,
+    Effect, Ui,
 };
 use crate::web::{finder, suggestions::Suggestion};
 
@@ -70,7 +70,7 @@ pub fn view(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
         return None;
     }
     let (side, ..) = page_margins(ui, cx.theme);
-    let page = cx.size.0 - ui.sidebar_width() - PROFILE_LINE - 2.0 * side;
+    let page = cx.size.0 - ui.sidebar_width() - 2.0 * side;
     let mut field = view::field(
         address::k_address_field(),
         address::FIELD,

@@ -14,7 +14,7 @@ use celestina_ui::{UiEvent, View};
 use super::{
     address::{Search, Sources},
     window::page_margins,
-    Effect, MenuAction, Ui, PROFILE_LINE,
+    Effect, MenuAction, Ui,
 };
 use crate::{
     copy,
@@ -272,7 +272,7 @@ pub fn page(ui: &Ui, profile: &berilo_core::Profile, cx: &ViewCx<'_>) -> Option<
     }
     let (side, top, bottom) = page_margins(ui, cx.theme);
     let room = (
-        (cx.size.0 - ui.sidebar_width() - 2.0 * side - PROFILE_LINE).max(0.0),
+        (cx.size.0 - ui.sidebar_width() - 2.0 * side).max(0.0),
         (cx.size.1 - top - bottom).max(0.0),
     );
     Some(prefs_ui::view(
