@@ -1,0 +1,29 @@
+# BER-39 exact change inventory
+
+Base revision	8a27df0e389e8646fad5283d56d00b625db1d6ef
+Pathspec	berilo/engine-harness/tests/cef_harness.rs
+Pathspec	berilo/engine-harness/tests/cef_harness_cases/policy.rs
+Pathspec	berilo/engine/src/cef/autoplay.rs
+Pathspec	berilo/engine/src/cef/client.rs
+Pathspec	berilo/engine/src/cef/mod.rs
+Pathspec	berilo/engine/src/cef/policy.rs
+Pathspec	berilo/engine/src/cef/popups.rs
+Pathspec	docs/evidence/2027-01-02-ber-39.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-39.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+4	0	b68e80e88a467b9a7a1180d2f3575cab755e78327972c4612fa9dc71f7c6c67b	berilo/engine-harness/tests/cef_harness.rs
+66	2	05df9aaa11a12178f10c091713bbe2d163f07a584cbcaafda0d74bf59f537936	berilo/engine-harness/tests/cef_harness_cases/policy.rs
+121	0	c32a3c33f76b63eb3eea5d7f19ad61ea3c3a5e0dbcf0d08d3894f060d22a7d6f	berilo/engine/src/cef/autoplay.rs
+2	5	5355a9cc5f2bb24a1d7b0b6b86a10c886663ea3ab4a9e986c769a53c4fc98f77	berilo/engine/src/cef/client.rs
+12	2	45fa5de29cb65645aaa308a5a82d532527c9da6bc771198d3b244c86db375441	berilo/engine/src/cef/mod.rs
+6	24	56da35513429763ae4b397d457fcf0ccc8f9752174c32844a9884aaea9c223df	berilo/engine/src/cef/policy.rs
+1	1	d45d78a78af322c60dad617f3444b0ea9d21d4f6cbf979be71d13576d9573b58	berilo/engine/src/cef/popups.rs
+50	0	8e653062525b88c104d388c300d76fcc99c23e7762428e437870e555035dcfc6	docs/evidence/2027-01-02-ber-39.md
+29	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-39.numstat.tsv
+1	0	30450ca0c9544aec72018efdf9e5e82b282310a4ba32f3991a792fcc9e45222c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	1	e4a817ca80f04ac272de765ab913e23ff86426954280535f7f2527cb61e317cd	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

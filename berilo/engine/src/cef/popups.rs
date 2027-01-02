@@ -74,7 +74,7 @@ pub fn prepare(
     info.shared_texture_enabled = std::ffi::c_int::from(!cpu_frames);
     info.runtime_style = RuntimeStyle::ALLOY;
     *client = Some(client::new_client(placeholder));
-    *extra = page_rules::extra_info();
+    *extra = super::autoplay::extra_info(page_rules::extra_info());
     true
 }
 

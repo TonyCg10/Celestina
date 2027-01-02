@@ -2,6 +2,7 @@
 //! handlers with the switch list (4.2), one request context per profile
 //! (4.5), views drawn off-screen into dmabuf pictures, and input.
 
+mod autoplay;
 mod bridge_cef;
 mod capture;
 pub mod cdp;
@@ -112,6 +113,12 @@ wrap_browser_process_handler! {
             }
         }
 
+        fn on_before_child_process_launch(&self, command_line: Option<&mut CommandLine>) {
+            if let Some(line) = command_line {
+                autoplay::child_launch(line);
+            }
+        }
+
         fn on_already_running_app_relaunch(
             &self,
             _command_line: Option<&mut CommandLine>,
@@ -205,7 +212,8 @@ wrap_render_process_handler! {
             // Runs before any script of the page; a failure leaves WebAuthn
             // to hang, which threat model 5.5 accepts.
             context.eval(Some(&code), None, 0, Some(&mut retval), Some(&mut exception));
-            // Last, so the bridge and the WebAuthn guard keep the natives.
+            autoplay::context_created(context);
+            // Last, so the bridge and the guards above keep the natives.
             if let Some(script) = script {
                 page_rules::run(context, &script);
             }
@@ -218,6 +226,7 @@ wrap_render_process_handler! {
         ) {
             confined::browser_created(browser.as_deref(), extra_info.as_deref());
             page_rules::browser_created(extra_info.as_deref());
+            autoplay::browser_created(extra_info.as_deref());
         }
 
         fn on_context_released(
@@ -251,6 +260,7 @@ wrap_render_process_handler! {
             match (frame.as_deref(), message.as_deref()) {
                 (Some(frame), Some(message)) => c_int::from(
                     share::deliver(frame, message)
+                        || autoplay::received(frame, message)
                         || page_rules::received(frame, message)
                         || bridge_cef::deliver(frame, message),
                 ),
@@ -495,7 +505,7 @@ impl CefEngine {
             )
         });
         state::with(|s| s.early = Some(Vec::new()));
-        let mut extra_info = page_rules::extra_info();
+        let mut extra_info = autoplay::extra_info(page_rules::extra_info());
         let browser = browser_host_create_browser_sync(
             Some(&window_info),
             Some(&mut client),

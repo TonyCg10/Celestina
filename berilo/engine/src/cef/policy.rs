@@ -4,25 +4,11 @@ use std::{collections::BTreeMap, os::raw::c_int};
 
 use cef::*;
 
-use super::{state, switches, switches::Pref, CefEngine};
+use super::{autoplay, state, switches, switches::Pref, CefEngine};
 use crate::{
-    policy::{AutoplayPolicy, Policy, ProxyPolicy, MAX_FRAME_RATE},
+    policy::{Policy, ProxyPolicy, MAX_FRAME_RATE},
     seam::{DataSession, EngineError},
 };
-
-/// Runs in a page that may not play by itself: what plays before the
-/// document had a gesture is paused, and `play()` refuses as Chromium's own
-/// policy does for sound.
-const AUTOPLAY_NEVER: &str = "(() => {\
-    const idle = () => !(navigator.userActivation && navigator.userActivation.hasBeenActive);\
-    const stop = (m) => { if (m instanceof HTMLMediaElement && idle()) m.pause(); };\
-    for (const kind of ['play', 'playing']) document.addEventListener(kind, (e) => stop(e.target), true);\
-    document.querySelectorAll('video,audio').forEach((m) => { if (!m.paused) stop(m); });\
-    const play = HTMLMediaElement.prototype.play;\
-    HTMLMediaElement.prototype.play = function () {\
-      return idle() ? Promise.reject(new DOMException('play() needs a user gesture', 'NotAllowedError'))\
-        : play.apply(this, arguments); };\
-    })();";
 
 /// The frame rate CEF is given.
 pub(super) fn frame_rate(rate: u32) -> c_int {
@@ -166,13 +152,6 @@ pub(super) fn apply_profile(context: &RequestContext, policy: &Policy) -> Result
     set_preferences(context, &switches::policy_preferences(policy))
 }
 
-/// A frame committed a document: what the policy runs in it.
-pub(super) fn on_document(frame: &Frame, autoplay: AutoplayPolicy) {
-    if autoplay == AutoplayPolicy::Never {
-        frame.execute_java_script(Some(&AUTOPLAY_NEVER.into()), None, 0);
-    }
-}
-
 /// Chromium's zoom level of a percentage: each level is a factor of 1.2.
 fn level(percent: u32) -> f64 {
     (f64::from(percent.clamp(25, 500)) / 100.0).ln() / 1.2_f64.ln()
@@ -253,6 +232,9 @@ impl CefEngine {
             }
         }
         state::with(|s| s.policy = policy.clone());
+        if old.autoplay != policy.autoplay {
+            autoplay::set(policy.autoplay);
+        }
         if old.zoom != policy.zoom {
             self.zoom_views();
         }
@@ -269,7 +251,7 @@ impl CefEngine {
                 for id in super::strings(Some(&mut ids), 1000) {
                     if let Some(frame) = live.browser.frame_by_identifier(Some(&id.as_str().into()))
                     {
-                        on_document(&frame, policy.autoplay);
+                        autoplay::tell(&frame);
                     }
                 }
             }

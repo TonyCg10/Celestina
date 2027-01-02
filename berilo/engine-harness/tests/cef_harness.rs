@@ -2985,6 +2985,10 @@ fn main() -> ExitCode {
             policy::autoplay_follows_the_policy,
         ),
         (
+            "autoplay_never_blocks_before_scripts",
+            policy::autoplay_never_blocks_before_scripts,
+        ),
+        (
             "webrtc_addresses_follow_the_policy",
             policy::webrtc_addresses_follow_the_policy,
         ),

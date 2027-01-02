@@ -344,7 +344,14 @@ const AUTOPLAY_PAGE: &str = "<body><script>\
       await new Promise((d) => setTimeout(d, 700));\
       document.title = 'auto:' + [loud, muted, own.paused ? 'no' : 'yes'].join(',');\
     };\
-    addEventListener('load', go); addEventListener('click', go);\
+    const inner = () => {\
+      const own = v((v) => { v.muted = true; v.autoplay = true; v.loop = true; });\
+      setTimeout(() => { parent.document.title = 'inner:' + (own.paused ? 'no' : 'yes'); }, 700);\
+    };\
+    if (location.search === '?inner') addEventListener('load', inner);\
+    else if (location.search === '?outer') {\
+      const f = document.createElement('iframe'); f.src = '/?inner'; document.body.append(f); void f.contentWindow.document;\
+    } else { addEventListener('load', go); addEventListener('click', go); }\
     </script>";
 
 /// Sound waits for a gesture, plays when the person says so, and with
@@ -382,9 +389,63 @@ pub fn autoplay_follows_the_policy(h: &mut Harness) -> Result<(), String> {
                 }
             }
             h.engine.close(view);
+            // A frame asked for its window before it loads keeps the window
+            // of the empty document it had.
+            if autoplay == AutoplayPolicy::Never {
+                let view = h.view("trabajo", &format!("http://localhost:{port}/?outer"))?;
+                let seen = title(h, view, "inner:", WAIT);
+                if seen.as_deref() != Some("inner:no") {
+                    return Err(format!("a frame under {autoplay:?}: {seen:?}"));
+                }
+                h.engine.close(view);
+            }
             Ok(())
         })?;
     }
+    Ok(())
+}
+
+/// What the page's first script finds: whether `play()` is still the
+/// browser's own. The address's query keeps each load's title apart.
+const EARLY_PAGE: &str = "<script>\
+    const open = HTMLMediaElement.prototype.play.toString().includes('[native code]');\
+    document.title = 'early' + location.search + ':' + (open ? 'open' : 'blocked');\
+    </script>";
+
+/// Under "never" the block is there before a page's own first script: in a
+/// new tab, and in one made before the setting changed that then goes to
+/// another site.
+pub fn autoplay_never_blocks_before_scripts(h: &mut Harness) -> Result<(), String> {
+    let port = serve(EARLY_PAGE)?;
+    let at = |host: &str, n: u32| format!("http://{host}:{port}/?{n}");
+    let wants = |h: &mut Harness, view: ViewId, wanted: &str| match title(h, view, wanted, WAIT) {
+        Some(_) => Ok(()),
+        None => Err(format!("wanted {wanted}, saw {:?}", h.titles.get(&view))),
+    };
+    let older = h.view("trabajo", &at("localhost", 1))?;
+    wants(h, older, "early?1:open")?;
+    let never = Policy {
+        autoplay: AutoplayPolicy::Never,
+        ..Policy::default()
+    };
+    under(h, never, |h| {
+        for n in 2..12 {
+            let view = h.view("trabajo", &at("localhost", n))?;
+            wants(h, view, &format!("early?{n}:blocked"))?;
+            h.engine.close(view);
+        }
+        h.engine.navigate(older, &at("localhost", 12));
+        wants(h, older, "early?12:blocked")?;
+        h.engine.navigate(older, &at("127.0.0.1", 13));
+        wants(h, older, "early?13:blocked")
+    })?;
+    // A renderer kept without a document through the change may block one
+    // more: that document's message brings it up to date.
+    h.engine.navigate(older, &at("localhost", 14));
+    wants(h, older, "early?14:")?;
+    h.engine.navigate(older, &at("localhost", 15));
+    wants(h, older, "early?15:open")?;
+    h.engine.close(older);
     Ok(())
 }
 
@@ -642,7 +703,10 @@ pub fn zoom_follows_the_policy_and_the_site(h: &mut Harness) -> Result<(), Strin
     )?;
     let other = h.view("zoom", &format!("http://127.0.0.1:{port}/"))?;
     let wide = |h: &mut Harness, view, width: &str, what: &str| match title(h, view, width, WAIT) {
-        Some(t) => Ok(eprintln!("  {what}: {t}")),
+        Some(t) => {
+            eprintln!("  {what}: {t}");
+            Ok(())
+        }
         None => Err(format!("{what}: {:?}, not {width}", h.titles.get(&view))),
     };
     wide(h, site, "wide:320", "at 100")?;

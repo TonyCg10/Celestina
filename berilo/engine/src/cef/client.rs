@@ -522,11 +522,8 @@ wrap_load_handler! {
             let (Some(browser), Some(frame)) = (browser, frame) else { return };
             let browser_id = browser.identifier();
             let frame_id = CefString::from(&frame.identifier()).to_string();
-            let autoplay = state::with(|s| {
-                s.flood.document(browser_id, &frame_id);
-                s.policy.autoplay
-            });
-            super::policy::on_document(frame, autoplay.unwrap_or_default());
+            state::with(|s| s.flood.document(browser_id, &frame_id));
+            super::autoplay::tell(frame);
             if frame.is_main() == 0 {
                 return;
             }

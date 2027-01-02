@@ -160,7 +160,10 @@ background mode) and is the one name allowed to be absent.
 The person may raise or lower, from the settings only: `net.network_prediction_options`, `webrtc.ip_handling_policy`, the
 cookie, autoplay, font size and proxy preferences (section 11). `Engine::set_policy` is the
 one path that writes them; a value refused at start stops the start, and one refused later leaves the
-old policy. The rest of the table is fixed. `prefs_all_accepted` runs over every value.
+old policy. "Never" autoplay is also a script of Berilo's that the renderer runs in each document before
+the page's own (`engine/src/cef/autoplay.rs`). A renderer kept without a document while the setting changes
+applies the old value to its next document, until the message for that document arrives. The script is a
+preference of the person's, not a barrier against a hostile page. The rest of the table is fixed. `prefs_all_accepted` runs over every value.
 
 Never passed, by Berilo or through its arguments or environment; `no_forbidden_switches` reads every
 child's command line: `no-sandbox`, `disable-gpu-sandbox`, `disable-seccomp-filter-sandbox`,
