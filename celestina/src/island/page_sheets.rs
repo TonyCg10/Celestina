@@ -806,6 +806,10 @@ impl Island {
                 };
                 Ok(match outcome {
                     StepKey::Nothing => Vec::new(),
+                    StepKey::Paste => {
+                        self.paste_wanted = true;
+                        Vec::new()
+                    }
                     StepKey::Redraw => {
                         self.stale = true;
                         Vec::new()

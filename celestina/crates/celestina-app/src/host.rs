@@ -59,8 +59,8 @@ use celestina_paint::{IconThemes, Painter, Rect, TextSystem, Theme};
 use celestina_settings::{Appearance, Material};
 use celestina_tokens::control;
 use celestina_ui::{
-    EditOp, EditorId, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey, Tree, UiEvent,
-    View, ViewKind,
+    is_paste_chord, EditOp, EditorId, FieldId, Interaction, Key, NodeId, OutsideClick, SecretKey,
+    Tree, UiEvent, View, ViewKind,
 };
 use celestina_wayland::{
     CursorShape, DragActions, FrameCx, GlassRect, InputEvent, KeyboardInteractivity,
@@ -2115,16 +2115,7 @@ impl<A: App> Host<A> {
             discard(ev);
             return;
         };
-        let asks_paste = matches!(
-            &ev,
-            InputEvent::Key {
-                keysym: XKB_KEY_LOWER_V | XKB_KEY_UPPER_V,
-                modifiers,
-                pressed: true,
-                ..
-            } if modifiers.ctrl
-        );
-        if asks_paste && input.takes_paste() {
+        if is_paste_chord(&ev) {
             // The text comes back as `InputEvent::Paste` to this field.
             fx.paste();
         }

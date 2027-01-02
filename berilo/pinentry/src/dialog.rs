@@ -92,7 +92,7 @@ impl Dialog {
             prompt,
             email,
             lock_minutes,
-            field: SecretInput::pasting(k_field()),
+            field: SecretInput::new(k_field()),
             answer,
             sender: None,
             generation: 0,

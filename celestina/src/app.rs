@@ -5354,6 +5354,9 @@ impl App {
         if outcome.redraw {
             ctl.request_redraw();
         }
+        if outcome.paste {
+            ctl.request_paste();
+        }
         if outcome.settle {
             // The keyboard and the pointer are released now; the surface
             // goes when the posted message arrives.
@@ -5546,6 +5549,9 @@ impl App {
         let outcome = keyring.input(surface, ev, now);
         if outcome.redraw {
             ctl.request_redraw();
+        }
+        if outcome.paste {
+            ctl.request_paste();
         }
         if outcome.settle {
             // The keyboard and the pointer are released now; the surface
@@ -5803,6 +5809,9 @@ impl App {
         let outcome = card.input(surface, ev, now);
         if outcome.redraw {
             ctl.request_redraw();
+        }
+        if outcome.paste {
+            ctl.request_paste();
         }
         if outcome.settle {
             // The keyboard and the pointer are released now; the surface

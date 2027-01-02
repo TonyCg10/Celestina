@@ -1,0 +1,91 @@
+# CLIP-1 exact change inventory
+
+Base revision	a4caf314b71e0f063612a1bef48b314c395086fc
+Pathspec	VALIDATION.md
+Pathspec	berilo/pinentry/src/dialog.rs
+Pathspec	celestina/crates/celestina-app-kit/src/secret.rs
+Pathspec	celestina/crates/celestina-app/src/host.rs
+Pathspec	celestina/crates/celestina-app/src/host/tests.rs
+Pathspec	celestina/crates/celestina-lock/Cargo.toml
+Pathspec	celestina/crates/celestina-lock/src/app.rs
+Pathspec	celestina/crates/celestina-lock/src/driver.rs
+Pathspec	celestina/crates/celestina-lock/src/machine.rs
+Pathspec	celestina/crates/celestina-lock/tests/guards.rs
+Pathspec	celestina/crates/celestina-ui/src/lib.rs
+Pathspec	celestina/crates/celestina-ui/src/secret.rs
+Pathspec	celestina/crates/celestina-ui/tests/secret.rs
+Pathspec	celestina/crates/celestina-wayland/Cargo.toml
+Pathspec	celestina/crates/celestina-wayland/src/data_device.rs
+Pathspec	celestina/crates/celestina-wayland/src/lib.rs
+Pathspec	celestina/crates/celestina-wayland/src/lock.rs
+Pathspec	celestina/crates/celestina-wayland/src/lock/handlers.rs
+Pathspec	celestina/crates/celestina-wayland/src/lock/paste.rs
+Pathspec	celestina/crates/celestina-wayland/src/paste_read.rs
+Pathspec	celestina/crates/celestina-wayland/tests/lock_profile.rs
+Pathspec	celestina/src/app.rs
+Pathspec	celestina/src/clipboard/keep.rs
+Pathspec	celestina/src/clipboard/mod.rs
+Pathspec	celestina/src/clipboard/worker.rs
+Pathspec	celestina/src/island/mod.rs
+Pathspec	celestina/src/island/page_sheets.rs
+Pathspec	celestina/src/island/step_state.rs
+Pathspec	celestina/src/island/tests/network_steps.rs
+Pathspec	celestina/src/keyring/state.rs
+Pathspec	celestina/src/keyring/state/tests.rs
+Pathspec	celestina/src/nm_secrets/state.rs
+Pathspec	celestina/src/nm_secrets/state/tests.rs
+Pathspec	celestina/src/polkit/state.rs
+Pathspec	celestina/src/polkit/state/tests.rs
+Pathspec	docs/evidence/2027-01-01-clip-1.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/CLIP-1.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-10-17-celestina-cel-2-h-session-lock-design.md
+Pathspec	docs/superpowers/specs/2026-10-17-celestina-polkit-agent-design.md
+Pathspec	siderita/parts/src/dialogs/password.rs
+Pathspec	siderita/parts/src/dialogs/tests.rs
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+50	0	dd03d4c7c2b26a7d0fd25be61ac64af02354f2d92bc7c341723439e384863463	VALIDATION.md
+1	1	7f6ecab40f52537e5ddd92cc195082c91f1336b76a454aa99870b41c95cda4e0	berilo/pinentry/src/dialog.rs
+5	27	205cdf073049e3093da46d402122242ef2f7e45593ad9e528a3f2c3070c1606c	celestina/crates/celestina-app-kit/src/secret.rs
+3	12	9bba95fdd15d728e5f4ec4f74a7118060a184779cc67217e1b7480659c939ab4	celestina/crates/celestina-app/src/host.rs
+7	6	441a9d02ea8af9cadecddce2ca94341819866dd082577f94851e66610064ce02	celestina/crates/celestina-app/src/host/tests.rs
+4	3	c6f9a94919eaa0b2f1a91fe612ef79836dfec39af6e4966ed637dd56728f6a0e	celestina/crates/celestina-lock/Cargo.toml
+4	0	1d977c05ecf2191be9ba655005f3cf7e37466999ca1dc01ce62cf3d1080c1feb	celestina/crates/celestina-lock/src/app.rs
+4	0	f4d148861581c6d4f636e1a015554e6c2deffcd3756a25117c3d295ea60c94be	celestina/crates/celestina-lock/src/driver.rs
+108	3	da305a12c154190ca21b6b9b23d03c711be2a86858f28176f95d398f230ff69d	celestina/crates/celestina-lock/src/machine.rs
+4	3	d21e8517dee47b711e76df4722b1daaacf3f342d9ddedce858a30c51a24e5b33	celestina/crates/celestina-lock/tests/guards.rs
+2	2	a3ceb8f906c9618e1085b113c31f2e47d0a21d94a7b0b9bb89b3cf7a539ceb0b	celestina/crates/celestina-ui/src/lib.rs
+30	29	e4e2965beff1a6be30d52de2ea6fdae5cafe254dd04ade50d376f2b5268b9573	celestina/crates/celestina-ui/src/secret.rs
+2	4	e731f57dbe9e034e43c9bd5608d8ad5bcc3556196e3d66e8fc285fb8f8ad415e	celestina/crates/celestina-ui/tests/secret.rs
+2	2	2a7ca1a6ea71ca83b13d32a07b0f43d78c53abb0972aba7adb9f30d5ff21feb0	celestina/crates/celestina-wayland/Cargo.toml
+7	97	68721cbd36dfbd555a64a91ed3a85ea7f7a3851d9a3d2817c02a3990fb31c1ea	celestina/crates/celestina-wayland/src/data_device.rs
+1	0	b17255d84439b8e2df41994bfba15b857c83aa912c4bfef491569b468ce1b288	celestina/crates/celestina-wayland/src/lib.rs
+34	4	0683c6f4d64eb58ee5ecbc8ae497085094f341dd87e8fcb381444ad8d07de9be	celestina/crates/celestina-wayland/src/lock.rs
+47	3	41111db4d4f0eea02474cd8bcaa8b0ad249635b2f3fce29b5073c1a0181d07d3	celestina/crates/celestina-wayland/src/lock/handlers.rs
+176	0	02401323d3c421f8394d8db8595e9fb4dd62422549c4c5b6ac4888c4678d5df6	celestina/crates/celestina-wayland/src/lock/paste.rs
+113	0	de240eef5726a2ccafdf21919d7a320cbf54bc66229ad57634dcba3e47716a72	celestina/crates/celestina-wayland/src/paste_read.rs
+20	4	1da7c0abfccda4b83bb247e2951c945364ab2272b256afaf60723611c63c1739	celestina/crates/celestina-wayland/tests/lock_profile.rs
+9	0	825ed9edab57bb6fefa725735c994b5cdd0a484f9f394d8b8ae55c6adbb7011c	celestina/src/app.rs
+92	0	9fdd4a9f10573faac6677114b39a9a298db6fe0afb39689abbd5c3fbae455be4	celestina/src/clipboard/keep.rs
+1	0	9fa156f90004fe58089f671018805171d07bafe717fda9b2266ba978492d2c76	celestina/src/clipboard/mod.rs
+318	79	24f64cf5de4847d6744230c442beacbcfc472f1e0e79a01a2edd78f229638dff	celestina/src/clipboard/worker.rs
+7	0	225f70b0abbbffa4f227cf775b9f6386da0abf99b2489ddf54e949f8514bb3c9	celestina/src/island/mod.rs
+4	0	1fc6bc79d2704d45a7cc3373a95990873deed1f756e791d208bc38555f3507f4	celestina/src/island/page_sheets.rs
+27	3	632a2b8c5db931f9bc7f387d5132f5d5ebbb1fcdc3f9e768decfdddda6413ebb	celestina/src/island/step_state.rs
+45	8	cc9fc891080f6a5aee5702ee0e091119a28067ce5eeb1ddab29308b97e40c351	celestina/src/island/tests/network_steps.rs
+48	2	e7f2816ce376f0d8c87163a14343e91195a609e408933b1a616eb8dd6ab5a4b7	celestina/src/keyring/state.rs
+21	3	0cbd77636c01aba2bde50b96f61a82dfeb198dd7b90d12578e16b2c92a3eee73	celestina/src/keyring/state/tests.rs
+60	8	b3368d598ba595050379d686cb2b06b9b51ded02f434557fd5185222c27feb02	celestina/src/nm_secrets/state.rs
+42	0	6f0877a97c3c5bc39b9c96810d1610fea1f6f40d200f9309ce345ea9b90dadb0	celestina/src/nm_secrets/state/tests.rs
+47	3	28a1791096d588ee83fd51ae5b56fbe3c70cd5165559044c8132c312aec1f84a	celestina/src/polkit/state.rs
+29	5	438fb2ac607a5572a6183e58df444019f63dd0c3b056f38ac2c9cec8df1f25d8	celestina/src/polkit/state/tests.rs
+73	0	2111a58d317bca0ec08759ec0cfac023a64004611acd92106f045877b031dc22	docs/evidence/2027-01-01-clip-1.md
+91	0	self	docs/inventories/2026-11-25-cel-tracks-docs/CLIP-1.numstat.tsv
+1	0	708e165ced46bc3076df032a857350f3bf111fb00863516eb7e0e0e832e41c1c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+4	0	31541704b36c6fcea5faa56e3db3730248853d746f887b859f8aa0ea5a916c03	docs/superpowers/specs/2026-10-17-celestina-cel-2-h-session-lock-design.md
+4	1	12479f84f168693f15d61bb5af51f5865bf13c88faebdd247bc40473b654aed2	docs/superpowers/specs/2026-10-17-celestina-polkit-agent-design.md
+1	1	28b11b8da194e96cdc57f32060f251fa8f3147b6deb00a7919e5463c51cca079	siderita/parts/src/dialogs/password.rs
+0	2	e7643cc61d712440be4c261df9d33e553ba6b775dd3d24ec166dd94d3aeb8acb	siderita/parts/src/dialogs/tests.rs

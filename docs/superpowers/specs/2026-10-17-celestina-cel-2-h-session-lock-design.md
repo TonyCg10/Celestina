@@ -1,5 +1,9 @@
 # Celestina session lock (CEL-2-H) — design
 
+> **Amended 2027-01-01 (CLIP-1):** the lock reads the clipboard's text on Ctrl+V, at the author's request; TM-14, §6
+> item 10 and the "no paste" sentences below are superseded for reading. It still offers no selection, and binds no
+> primary selection or text input.
+
 - **Date:** 2026-10-17
 - **Status:** drafted from the author's decisions of 2026-10-17 (restated in
   §2, not reopened) and revised after two reviews; OD-1 and OD-2 decided by

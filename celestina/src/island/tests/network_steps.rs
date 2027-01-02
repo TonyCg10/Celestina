@@ -326,12 +326,25 @@ fn typing_goes_to_the_secret_field_only() {
     }
 }
 
+fn paste_chord() -> InputEvent {
+    InputEvent::Key {
+        keysym: u32::from('v'),
+        code: 0,
+        utf8: Some("\u{16}".to_owned()),
+        modifiers: celestina_wayland::Modifiers {
+            ctrl: true,
+            ..Default::default()
+        },
+        pressed: true,
+        serial: 0,
+    }
+}
+
 #[test]
-fn text_from_the_input_method_or_the_clipboard_is_never_typed() {
+fn a_paste_is_typed_into_the_password_and_the_input_methods_text_never_is() {
     let (mut island, t) = page_island();
     click(&mut island, network_page::row_key("neigh"), t);
     for ev in [
-        InputEvent::Paste("pasted".to_owned()),
         InputEvent::CommitText("committed".to_owned()),
         InputEvent::Preedit {
             text: "pre".to_owned(),
@@ -341,6 +354,12 @@ fn text_from_the_input_method_or_the_clipboard_is_never_typed() {
         assert!(feed(&mut island, ev, t).is_empty());
     }
     assert_eq!(field_of(&island), Some(SecretFieldState::Empty));
+    assert!(feed(&mut island, paste_chord(), t).is_empty());
+    assert!(feed(&mut island, InputEvent::Paste("pasted".to_owned()), t).is_empty());
+    assert_eq!(
+        field_of(&island),
+        Some(SecretFieldState::HasContent { dots: 6 })
+    );
 }
 
 #[test]
@@ -883,13 +902,15 @@ fn a_click_on_a_pending_row_opens_no_step() {
 }
 
 #[test]
-fn commit_text_and_paste_fill_the_hidden_name_and_never_the_secret() {
+fn commit_text_fills_the_hidden_name_only_and_a_paste_either_field() {
     let state = state_of(section());
     let mut open = StepState::new(PageId::NETWORK, SheetStep::Hidden, StepFocus::Field(0));
     open.key(InputEvent::CommitText("Att".to_owned()), &state);
+    open.key(paste_chord(), &state);
     open.key(InputEvent::Paste("ic".to_owned()), &state);
     assert_eq!(open.typed(), "Attic");
     // Whole or nothing: a control character or too long a text enters none.
+    open.key(paste_chord(), &state);
     open.key(InputEvent::Paste("a\nb".to_owned()), &state);
     open.key(InputEvent::CommitText("x".repeat(1000)), &state);
     // Preedit stays out.
@@ -901,12 +922,14 @@ fn commit_text_and_paste_fill_the_hidden_name_and_never_the_secret() {
         &state,
     );
     assert_eq!(open.typed(), "Attic");
-    // The secret field takes none of it.
+    // The secret field takes a paste and no input-method text.
     open.key(key_event(TAB), &state);
     assert_eq!(open.focus(), StepFocus::Field(1));
     open.key(InputEvent::CommitText("committed".to_owned()), &state);
-    open.key(InputEvent::Paste("pasted".to_owned()), &state);
     assert_eq!(open.field_state(), SecretFieldState::Empty);
+    open.key(paste_chord(), &state);
+    open.key(InputEvent::Paste("pasted".to_owned()), &state);
+    assert_eq!(open.field_state(), SecretFieldState::HasContent { dots: 6 });
     assert_eq!(open.typed(), "Attic");
 }
 
@@ -1077,7 +1100,23 @@ fn ctrl(c: char) -> InputEvent {
 }
 
 #[test]
-fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_text() {
+fn ctrl_v_asks_for_the_clipboard_in_either_field() {
+    let state = state_of(section());
+    let mut open = StepState::new(PageId::NETWORK, SheetStep::Hidden, StepFocus::Field(0));
+    for focus in [0, 1] {
+        assert!(
+            matches!(
+                open.key(ctrl('v'), &state),
+                crate::island::step_state::StepKey::Paste
+            ),
+            "field {focus}"
+        );
+        open.key(key_event(TAB), &state);
+    }
+}
+
+#[test]
+fn ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_text() {
     let state = state_of(section());
     for (step, n) in [(password("neigh", false), 0), (SheetStep::Hidden, 1)] {
         let mut open = StepState::new(PageId::NETWORK, step, StepFocus::Field(n));
@@ -1086,7 +1125,6 @@ fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_te
         }
         let dots = open.field_state();
         for ev in [
-            InputEvent::Paste("pasted".to_owned()),
             InputEvent::CommitText("committed".to_owned()),
             InputEvent::Preedit {
                 text: "pre".to_owned(),
@@ -1095,7 +1133,6 @@ fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_te
             ctrl('c'),
             ctrl('x'),
             ctrl('a'),
-            ctrl('v'),
         ] {
             assert!(matches!(
                 open.key(ev, &state),

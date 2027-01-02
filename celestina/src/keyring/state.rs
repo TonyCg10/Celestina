@@ -31,7 +31,7 @@ use celestina_app::SurfaceLook;
 use celestina_paint::{Painter, Theme};
 use celestina_shell::keyring::prompter::{Event, PromptKind, PromptText, SessionId};
 use celestina_shell::polkit::{Moment, PromptClock, REGRAB_GAP};
-use celestina_ui::{Secret, SecretField, SecretKey, UiEvent};
+use celestina_ui::{is_paste_chord, Secret, SecretField, SecretKey, UiEvent};
 use celestina_wayland::{
     FrameCx, InputEvent, KeyboardInteractivity, OutputId, OutputInfo, SurfaceId,
 };
@@ -57,6 +57,9 @@ struct Shown {
 /// The card that is up: its surfaces (the card is always `surfaces[0]`) and
 /// everything typed into it.
 struct Card {
+    /// A paste was asked for and no key or click came since: one that
+    /// arrives later than that is dropped, not typed somewhere else.
+    awaiting_paste: bool,
     session: SessionId,
     kind: PromptKind,
     text: PromptText,
@@ -501,6 +504,7 @@ impl KeyringState {
         self.active = Some(Card {
             session: shown.session,
             kind: shown.kind,
+            awaiting_paste: false,
             focus: first_focus(shown.kind),
             // The box starts as the daemon last left it.
             chosen: shown.text.choice_chosen,
@@ -576,6 +580,14 @@ impl KeyringState {
             outcome.settle = self.needs_settle(now);
             return outcome;
         }
+        if matches!(
+            ev,
+            InputEvent::Key { pressed: true, .. } | InputEvent::PointerPress { .. }
+        ) {
+            if let Some(card) = self.active.as_mut() {
+                card.awaiting_paste = false;
+            }
+        }
         let act = match ev {
             InputEvent::FocusEnter { serial, at } => {
                 let moment = self.moment(at);
@@ -600,12 +612,16 @@ impl KeyringState {
                 Act::None
             }
             ev @ InputEvent::Key { .. } => self.key(ev, now, &mut outcome),
+            ev @ InputEvent::Paste(_) => {
+                self.paste(ev, &mut outcome);
+                Act::None
+            }
             ev @ (InputEvent::PointerMotion { .. }
             | InputEvent::PointerPress { .. }
             | InputEvent::PointerRelease { .. }
             | InputEvent::PointerLeave
             | InputEvent::Axis { .. }) => self.pointer(&ev, now, &mut outcome),
-            // The input method's text and the clipboard's are never accepted.
+            // The input method's text is never accepted.
             ev => {
                 discard(ev);
                 Act::None
@@ -626,6 +642,30 @@ impl KeyringState {
         }
         outcome.settle |= self.needs_settle(now);
         outcome
+    }
+
+    /// The clipboard's text, asked for on Ctrl+V: typed into the focused
+    /// field when the card still has the keyboard and still asks.
+    fn paste(&mut self, ev: InputEvent, outcome: &mut InputOutcome) {
+        let Some(card) = self.active.as_mut().filter(|card| {
+            card.awaiting_paste && card.enter_serial.is_some() && card.phase == Phase::Asking
+        }) else {
+            discard(ev);
+            return;
+        };
+        card.awaiting_paste = false;
+        let (secret, field) = match card.focus {
+            Focus::Field1 => (&mut card.secret1, &mut card.field1),
+            Focus::Field2 => (&mut card.secret2, &mut card.field2),
+            _ => {
+                discard(ev);
+                return;
+            }
+        };
+        if field.handle(secret, ev) == SecretKey::Edited {
+            card.mark_stale();
+            outcome.redraw = true;
+        }
     }
 
     fn key(&mut self, ev: InputEvent, now: Instant, outcome: &mut InputOutcome) -> Act {
@@ -707,6 +747,12 @@ impl KeyringState {
                 } else {
                     Act::Submit
                 }
+            }
+            Focus::Field1 | Focus::Field2 if is_paste_chord(&ev) => {
+                card.awaiting_paste = true;
+                discard(ev);
+                outcome.paste = true;
+                Act::None
             }
             focus @ (Focus::Field1 | Focus::Field2) => {
                 let (secret, field) = if focus == Focus::Field1 {

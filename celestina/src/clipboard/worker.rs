@@ -51,6 +51,13 @@
 //!   to; `select` and `remove` from a surface name that snapshot, and a
 //!   command for an older one is refused rather than applied to whatever
 //!   entry now sits at that position;
+//! - when the owner of the selection goes away (the application closed, and
+//!   with it the only copy of the bytes), this worker offers what it read of
+//!   it again ([`keep`](super::keep)): the clipboard outlives the
+//!   application. A hinted secret, a paused history and an entry the person
+//!   removed or cleared (from the history) are never brought back. Wayland
+//!   does not say why a selection went away, so one another program cleared
+//!   (`wl-copy --clear`, a `--paste-once` copy once pasted) is offered again;
 //! - once the entry this worker serves as the selection leaves the history
 //!   (removed, expired, evicted, cleared), the source and its data go too.
 //!
@@ -91,6 +98,7 @@ use crate::energy::wire::{
 };
 use crate::providers::Worker;
 
+use super::keep::{self, Snapshot};
 use super::thumb::{Thumb, Thumbs};
 
 /// How many protocol events one dispatch may carry before the compositor is
@@ -111,6 +119,9 @@ const STARTUP_SYNC_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many times the worker connects before it reports the duty unavailable,
 /// when only the compositor's answer was late.
 const CONNECT_ATTEMPTS: usize = 2;
+/// How long a selection may stay empty before the worker offers the last one
+/// again: an application that replaces its own source clears it first.
+const RESTORE_DELAY: Duration = Duration::from_millis(200);
 /// The most MIME types kept for one offer; exclusion hints are always kept.
 const MAX_OFFER_MIMES: usize = 64;
 /// The longest MIME type kept; a longer one is not a MIME type this worker
@@ -541,6 +552,7 @@ impl Identity {
 struct Deadlines {
     read: Duration,
     write: Duration,
+    restore: Duration,
 }
 
 impl Default for Deadlines {
@@ -548,6 +560,7 @@ impl Default for Deadlines {
         Self {
             read: READ_DEADLINE,
             write: WRITE_DEADLINE,
+            restore: RESTORE_DELAY,
         }
     }
 }
@@ -705,12 +718,7 @@ fn rows(history: &History, thumbs: &Thumbs) -> Vec<Row> {
 /// The source this worker holds the selection with, and what it serves.
 struct Owned {
     source: SourceId,
-    content: Content,
-    /// Whether the history held the content when it was offered. Only then
-    /// does the source go once the content leaves the history; a text
-    /// offered while paused was never an entry, and no change of the
-    /// history ends it.
-    kept: bool,
+    snapshot: Snapshot,
 }
 
 /// Everything the duty is built from besides its transport.
@@ -737,6 +745,10 @@ struct Duty<T, P, C, F> {
     listening: bool,
     paused: bool,
     owned: Option<Owned>,
+    /// The selection another client owns, to offer again if it goes away.
+    live: Option<Snapshot>,
+    /// When to offer `live` again; set once the selection is cleared.
+    restore_at: Option<Instant>,
     identity: Identity,
     deadlines: Deadlines,
     thumbs: Thumbs,
@@ -764,6 +776,8 @@ where
             listening: true,
             paused: false,
             owned: None,
+            live: None,
+            restore_at: None,
             identity: parts.identity,
             deadlines: parts.deadlines,
             thumbs: Thumbs::default(),
@@ -818,14 +832,39 @@ where
     /// in the history, as `clear` does: a removed or expired entry must not
     /// go on being served.
     fn release_if_gone(&mut self) {
-        let gone = self
+        let history = &self.history;
+        let left = |snapshot: &Snapshot| {
+            snapshot.held
+                && snapshot
+                    .content
+                    .as_ref()
+                    .is_some_and(|content| !history.holds(content))
+        };
+        let live_left = self.live.as_ref().is_some_and(left);
+        let owned_left = self
             .owned
             .as_ref()
-            .is_some_and(|owned| owned.kept && !self.history.holds(&owned.content));
-        if gone {
+            .is_some_and(|owned| left(&owned.snapshot));
+        if live_left {
+            self.forget_live();
+        }
+        if owned_left {
             tracing::debug!("clipboard: the selected entry left the history; its source goes");
             self.release();
         }
+    }
+
+    /// Nothing is to be offered again.
+    fn forget_live(&mut self) {
+        self.live = None;
+        self.restore_at = None;
+    }
+
+    /// How long the next poll may wait.
+    fn wait(&self, poll_every: Duration) -> Duration {
+        self.restore_at.map_or(poll_every, |at| {
+            poll_every.min(at.saturating_duration_since(Instant::now()))
+        })
     }
 
     /// Loads the persisted history when asked to, and publishes the starting
@@ -847,12 +886,21 @@ where
         }
     }
 
-    /// Drops entries that have expired since the last change.
-    fn tick(&mut self) {
+    /// Drops entries that have expired since the last change, and offers
+    /// again a selection whose owner has been gone long enough.
+    fn tick(&mut self) -> Result<(), Lost> {
         let now = (self.clock)();
         if self.history.expire(now) {
             self.commit(now);
         }
+        if self.restore_at.is_some_and(|at| at <= Instant::now()) {
+            if let Some(snapshot) = self.live.take() {
+                tracing::debug!("clipboard: the selection's owner went away; offering it again");
+                self.own(snapshot)?;
+            }
+            self.restore_at = None;
+        }
+        Ok(())
     }
 
     /// Whether a command naming snapshot `seen` still addresses the rows
@@ -891,6 +939,7 @@ where
                 // Clearing must not keep serving the cleared entry: the
                 // selection this worker owns, with its data, goes too.
                 self.release();
+                self.forget_live();
                 if self.history.clear() {
                     self.commit((self.clock)());
                 }
@@ -898,6 +947,9 @@ where
             Command::Pause | Command::Resume => {
                 // Logged once, by the loop, from the event.
                 self.paused = command == Command::Pause;
+                if self.paused {
+                    self.forget_live();
+                }
                 self.say(ClipboardEvent::Paused(self.paused));
             }
             Command::Offer { text } => return self.offer(text),
@@ -916,7 +968,7 @@ where
             return Ok(());
         };
         let content = selected.entry.content().clone();
-        self.own(content)?;
+        self.own_content(content)?;
         self.commit(now);
         Ok(())
     }
@@ -933,7 +985,7 @@ where
         };
         let now = (self.clock)();
         let recorded = !self.paused && self.history.record(content.clone(), now);
-        self.own(content)?;
+        self.own_content(content)?;
         tracing::debug!(recorded, "clipboard: an offered text became the selection");
         if recorded {
             self.commit(now);
@@ -941,25 +993,30 @@ where
         Ok(())
     }
 
-    /// Becomes the selection owner with a fresh source offering `content`'s
+    /// [`Duty::own`] for an entry of the history, or a text the shell offers.
+    fn own_content(&mut self, content: Content) -> Result<(), Lost> {
+        let held = self.history.holds(&content);
+        self.own(Snapshot {
+            content: Some(content),
+            extras: Vec::new(),
+            held,
+        })
+    }
+
+    /// Becomes the selection owner with a fresh source offering `snapshot`'s
     /// MIME types plus this worker's identity type, so the compositor's echo
     /// of it is skipped unread, and destroys the source it replaces.
-    fn own(&mut self, content: Content) -> Result<(), Lost> {
+    fn own(&mut self, snapshot: Snapshot) -> Result<(), Lost> {
+        self.forget_live();
         let identity = self.identity.next();
-        let mut mimes = content.mimes().to_vec();
+        let mut mimes = snapshot.mimes();
         mimes.push(&identity);
         let source = self.transport.own(&mimes)?;
         tracing::debug!(
-            kind = ?content.kind(),
-            bytes = content.len(),
+            types = mimes.len(),
             "clipboard: this worker owns the selection"
         );
-        let kept = self.history.holds(&content);
-        if let Some(previous) = self.owned.replace(Owned {
-            source,
-            content,
-            kept,
-        }) {
+        if let Some(previous) = self.owned.replace(Owned { source, snapshot }) {
             self.transport.disown(previous.source);
         }
         self.transport.flush()
@@ -980,8 +1037,13 @@ where
                 }
                 Signal::Cleared => {
                     if let Some((older, _)) = newest.take() {
+                        // Its owner went before it was read: what was there
+                        // before it is not brought back in its place.
                         self.transport.discard(older);
                         superseded += 1;
+                        self.forget_live();
+                    } else if self.live.is_some() {
+                        self.restore_at = Some(Instant::now() + self.deadlines.restore);
                     }
                 }
                 Signal::SendRequest { source, mime, fd } => self.send(source, &mime, fd, stop),
@@ -995,6 +1057,7 @@ where
             );
         }
         if let Some((offer, mimes)) = newest {
+            self.restore_at = None;
             self.selection(offer, &mimes, stop)?;
         }
         self.transport.flush()
@@ -1007,10 +1070,6 @@ where
         mimes: &[String],
         stop: &dyn Fn() -> bool,
     ) -> Result<(), Lost> {
-        if self.paused {
-            self.transport.discard(offer);
-            return Ok(());
-        }
         if self.identity.recognises(mimes) {
             // The echo of this worker's own source: reading it would wait on
             // this very thread to answer, and the history already has it.
@@ -1018,7 +1077,13 @@ where
             tracing::debug!("clipboard: skipped the echo of its own selection");
             return Ok(());
         }
-        let (mime, limit) = match choose(mimes) {
+        // Another client's selection replaces whatever was to be kept.
+        self.forget_live();
+        if self.paused {
+            self.transport.discard(offer);
+            return Ok(());
+        }
+        let primary = match choose(mimes) {
             Choice::Excluded => {
                 self.transport.discard(offer);
                 tracing::info!(
@@ -1027,20 +1092,68 @@ where
                 );
                 return Ok(());
             }
-            Choice::Nothing => {
-                self.transport.discard(offer);
-                tracing::debug!(
-                    mimes = mimes.len(),
-                    "clipboard: a selection offered neither text nor image/png"
-                );
-                return Ok(());
-            }
-            Choice::Text(mime) => (mime, MAX_TEXT_BYTES),
-            Choice::Png(mime) => (mime, MAX_IMAGE_BYTES),
+            Choice::Nothing => None,
+            Choice::Text(mime) => Some((mime, MAX_TEXT_BYTES)),
+            Choice::Png(mime) => Some((mime, MAX_IMAGE_BYTES)),
         };
-        let read = self.receive(offer, mime, limit, stop);
+        let mut snapshot = Snapshot::default();
+        let mut thumb = None;
+        if let Some((mime, limit)) = primary {
+            match self.read_primary(offer, mime, limit, stop) {
+                Ok(Some((content, drawn))) => {
+                    snapshot.content = Some(content);
+                    thumb = drawn;
+                }
+                Ok(None) => {
+                    self.transport.discard(offer);
+                    return Ok(());
+                }
+                Err(lost) => {
+                    self.transport.discard(offer);
+                    return Err(lost);
+                }
+            }
+        }
+        // The decode is bounded but not interruptible: a stop raised during
+        // it is honoured here, before anything is recorded or persisted.
+        if stop() {
+            self.transport.discard(offer);
+            return Ok(());
+        }
+        // Recorded before the other types are read: an owner slow to answer
+        // them delays neither the history row nor what can be restored.
+        if let Some(content) = snapshot.content.clone() {
+            let (kind, bytes) = (content.kind(), content.len());
+            let now = (self.clock)();
+            let recorded = self.history.record(content.clone(), now);
+            snapshot.held = self.history.holds(&content);
+            if recorded {
+                if let (Some(thumb), Some(entry)) = (thumb, self.history.entries().first()) {
+                    self.thumbs.insert(entry.content(), thumb);
+                }
+                tracing::debug!(?kind, bytes, "clipboard: recorded a selection");
+                self.commit(now);
+            }
+        }
+        let extras = self.read_extras(offer, mimes, primary.map(|(mime, _)| mime), stop);
         self.transport.discard(offer);
-        let bytes = match read? {
+        snapshot.extras = extras?;
+        if !snapshot.is_empty() {
+            self.live = Some(snapshot);
+        }
+        Ok(())
+    }
+
+    /// Reads the type the history records: its content and, for an image,
+    /// its thumbnail. `None` when it could not be read or is not worth keeping.
+    fn read_primary(
+        &mut self,
+        offer: OfferId,
+        mime: &str,
+        limit: usize,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Option<(Content, Option<Thumb>)>, Lost> {
+        let bytes = match self.receive(offer, mime, limit, stop)? {
             Ok(bytes) => bytes,
             Err(dropped) => {
                 tracing::debug!(
@@ -1048,7 +1161,7 @@ where
                     mime = loggable_mime(mime),
                     "clipboard: dropped a selection"
                 );
-                return Ok(());
+                return Ok(None);
             }
         };
         let read_bytes = bytes.len();
@@ -1063,11 +1176,11 @@ where
                 mime = loggable_mime(mime),
                 "clipboard: dropped a selection that is not recordable"
             );
-            return Ok(());
+            return Ok(None);
         };
         // An image is recorded only with a thumbnail: bytes the bounded
-        // decoder refuses are not an image worth keeping, and the decode runs
-        // here, on the worker, never on the loop.
+        // decoder refuses are not an image worth keeping, and the decode
+        // runs here, on the worker, never on the loop.
         let thumb = match content.as_png().map(Thumb::from_png) {
             Some(Ok(thumb)) => Some(thumb),
             Some(Err(error)) => {
@@ -1076,25 +1189,37 @@ where
                     reason = %crate::error_chain(&error),
                     "clipboard: dropped an image that does not decode within bounds"
                 );
-                return Ok(());
+                return Ok(None);
             }
             None => None,
         };
-        // The decode is bounded but not interruptible: a stop raised during
-        // it is honoured here, before anything is recorded or persisted.
-        if stop() {
-            return Ok(());
-        }
-        let kind = content.kind();
-        let now = (self.clock)();
-        if self.history.record(content, now) {
-            if let (Some(thumb), Some(entry)) = (thumb, self.history.entries().first()) {
-                self.thumbs.insert(entry.content(), thumb);
+        Ok(Some((content, thumb)))
+    }
+
+    /// Reads the types kept beside the recorded one.
+    fn read_extras(
+        &mut self,
+        offer: OfferId,
+        mimes: &[String],
+        recorded: Option<&str>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<Vec<(String, Vec<u8>)>, Lost> {
+        let mut extras = Vec::new();
+        for (mime, limit) in keep::extras(mimes, recorded) {
+            if stop() {
+                break;
             }
-            tracing::debug!(?kind, bytes = read_bytes, "clipboard: recorded a selection");
-            self.commit(now);
+            match self.receive(offer, mime, limit, stop)? {
+                Ok(bytes) if !bytes.is_empty() => extras.push((mime.to_owned(), bytes)),
+                Ok(_) => {}
+                Err(dropped) => tracing::debug!(
+                    %dropped,
+                    mime = loggable_mime(mime),
+                    "clipboard: a type of the selection was not kept"
+                ),
+            }
         }
-        Ok(())
+        Ok(extras)
     }
 
     /// Asks the owner of `offer` for `mime` through a fresh pipe and reads
@@ -1126,25 +1251,17 @@ where
         let Some(owned) = self.owned.as_ref().filter(|owned| owned.source == source) else {
             return;
         };
-        let offered = !Identity::is_identity(mime)
-            && owned
-                .content
-                .mimes()
-                .iter()
-                .any(|offered| offered.eq_ignore_ascii_case(mime));
-        if !offered {
+        let Some(bytes) = owned
+            .snapshot
+            .bytes(mime)
+            .filter(|_| !Identity::is_identity(mime))
+        else {
             tracing::debug!(
                 mime = loggable_mime(mime),
                 "clipboard: a paste asked for a type not offered"
             );
             return;
-        }
-        let bytes = owned
-            .content
-            .as_text()
-            .map(str::as_bytes)
-            .or_else(|| owned.content.as_png())
-            .unwrap_or_default();
+        };
         let deadline = Instant::now() + self.deadlines.write;
         if let Err(dropped) = write_bounded(fd, bytes, deadline, stop) {
             tracing::debug!(%dropped, bytes = bytes.len(), "clipboard: a paste was abandoned");
@@ -1225,9 +1342,9 @@ where
                 Err(TryRecvError::Disconnected) => return Ok(Exit::HandleGone),
             }
         }
-        let signals = duty.transport.poll(poll_every)?;
+        let signals = duty.transport.poll(duty.wait(poll_every))?;
         duty.signals(signals, &stop)?;
-        duty.tick();
+        duty.tick()?;
     }
 }
 
@@ -1770,6 +1887,7 @@ mod tests {
         Deadlines {
             read: Duration::from_millis(150),
             write: Duration::from_millis(150),
+            restore: Duration::ZERO,
         }
     }
 
@@ -1886,7 +2004,10 @@ mod tests {
 
         assert_eq!(
             bench.fake.state().receives,
-            [(1, "TEXT/PLAIN;charset=UTF-8".to_owned())]
+            [
+                (1, "TEXT/PLAIN;charset=UTF-8".to_owned()),
+                (1, "text/html".to_owned())
+            ]
         );
         assert_eq!(bench.fake.state().discarded, [1]);
         assert_eq!(bench.texts(), ["copied text"]);
@@ -2041,11 +2162,11 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_without_text_or_png_is_destroyed_unread() {
+    fn a_selection_with_nothing_worth_keeping_is_destroyed_unread() {
         let mut bench = Bench::new();
         bench
             .fake
-            .offer(1, &["text/uri-list", "image/jpeg"], Owner::Silent);
+            .offer(1, &["image/jpeg", "application/x-foo"], Owner::Silent);
         bench.pump();
         assert!(bench.fake.received().is_empty());
         assert_eq!(bench.fake.state().discarded, [1]);
@@ -2142,6 +2263,123 @@ mod tests {
         bench.pump();
         assert!(bench.fake.received().is_empty());
         assert_eq!(bench.fake.state().discarded, [1]);
+    }
+
+    // --- The owner of the selection goes away. ---
+
+    /// The owner's source is destroyed, and the loop has had its tick.
+    fn owner_closes(bench: &mut Bench) {
+        bench.fake.say(Signal::Cleared);
+        bench.pump();
+        assert!(bench.duty.tick().is_ok());
+    }
+
+    #[test]
+    fn a_text_survives_the_application_that_copied_it() {
+        let mut bench = Bench::new();
+        bench.fake.offer(
+            1,
+            &["text/plain", "text/html"],
+            Owner::Answer(b"copied".to_vec()),
+        );
+        bench.pump();
+        owner_closes(&mut bench);
+
+        let (source, mimes) = bench.fake.state().sources[0].clone();
+        assert!(mimes.iter().any(|mime| mime == "text/html"), "{mimes:?}");
+        assert_eq!(paste(&mut bench, source, "text/plain"), b"copied");
+        assert_eq!(paste(&mut bench, source, "text/html"), b"copied");
+        assert_eq!(bench.texts(), ["copied"], "no second entry");
+    }
+
+    #[test]
+    fn copied_files_survive_their_application_without_entering_the_history() {
+        let mut bench = Bench::new();
+        bench.fake.offer(
+            1,
+            &["x-special/gnome-copied-files", "text/uri-list"],
+            Owner::Answer(b"file:///tmp/a".to_vec()),
+        );
+        bench.pump();
+        assert!(bench.texts().is_empty());
+        owner_closes(&mut bench);
+
+        assert_eq!(paste(&mut bench, 1, "text/uri-list"), b"file:///tmp/a");
+        assert_eq!(
+            paste(&mut bench, 1, "x-special/gnome-copied-files"),
+            b"file:///tmp/a"
+        );
+    }
+
+    #[test]
+    fn a_secret_is_never_brought_back_nor_what_was_there_before_it() {
+        let mut bench = Bench::new();
+        bench
+            .fake
+            .offer(1, &["text/plain"], Owner::Answer(b"before".to_vec()));
+        bench.pump();
+        bench.fake.offer(
+            2,
+            &["text/plain", HINT],
+            Owner::Answer(SECRET.as_bytes().to_vec()),
+        );
+        bench.pump();
+        owner_closes(&mut bench);
+        assert!(bench.fake.state().sources.is_empty());
+    }
+
+    #[test]
+    fn a_new_copy_before_the_delay_is_not_taken_over() {
+        let mut bench = Bench::new();
+        bench.duty.deadlines.restore = Duration::from_secs(60);
+        bench
+            .fake
+            .offer(1, &["text/plain"], Owner::Answer(b"old".to_vec()));
+        bench.pump();
+        bench.fake.say(Signal::Cleared);
+        bench.pump();
+        bench
+            .fake
+            .offer(2, &["text/plain"], Owner::Answer(b"new".to_vec()));
+        bench.pump();
+        bench.duty.deadlines.restore = Duration::ZERO;
+        assert!(bench.duty.tick().is_ok());
+        assert!(bench.fake.state().sources.is_empty());
+    }
+
+    #[test]
+    fn a_cleared_removed_or_paused_history_brings_nothing_back() {
+        for command in [
+            Command::Clear,
+            Command::Pause,
+            Command::Remove {
+                index: 0,
+                seen: None,
+            },
+        ] {
+            let mut bench = Bench::new();
+            bench
+                .fake
+                .offer(1, &["text/plain"], Owner::Answer(b"gone".to_vec()));
+            bench.pump();
+            assert!(bench.duty.command(command).is_ok());
+            owner_closes(&mut bench);
+            assert!(bench.fake.state().sources.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_selection_gone_before_it_was_read_does_not_bring_back_an_older_one() {
+        let mut bench = Bench::new();
+        bench
+            .fake
+            .offer(1, &["text/plain"], Owner::Answer(b"older".to_vec()));
+        bench.pump();
+        bench
+            .fake
+            .offer(2, &["text/plain"], Owner::Answer(b"unread".to_vec()));
+        owner_closes(&mut bench);
+        assert!(bench.fake.state().sources.is_empty());
     }
 
     // --- Owning the selection. ---
@@ -2706,7 +2944,7 @@ mod tests {
         bench.pump();
         assert!(bench.duty.owned.is_some(), "still in the history");
         *lock(&clock) = NOW + MAX_AGE_SECS;
-        bench.duty.tick();
+        assert!(bench.duty.tick().is_ok());
         assert_eq!(bench.texts(), ["fresh"]);
         assert!(bench.duty.owned.is_none(), "an expired entry is not served");
         assert!(bench.fake.state().live_sources.is_empty());
@@ -3089,6 +3327,7 @@ mod tests {
         let deadlines = Deadlines {
             read: Duration::from_secs(30),
             write: Duration::from_secs(30),
+            restore: Duration::ZERO,
         };
         let rig = Rig::start(Ok(Fake::default()), History::new(), deadlines);
         rig.fake.offer(1, &["text/plain"], Owner::Silent);

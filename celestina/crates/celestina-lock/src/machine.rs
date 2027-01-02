@@ -42,7 +42,8 @@ use celestina_lock_proto::{
     Backoff, LockExit, StatusLine, ATTEMPT_DEADLINE, PROTOCOL_VERSION, REAP_WAIT,
 };
 use celestina_tokens::LockLook;
-use celestina_wayland::{InputEvent, OutputId, OutputInfo};
+use celestina_wayland::{InputEvent, Modifiers, OutputId, OutputInfo};
+use zeroize::Zeroize;
 
 use crate::field::{Field, Secret};
 use crate::reveal;
@@ -147,6 +148,8 @@ pub enum Action {
     StartAttempt { attempt: u64, secret: Secret },
     /// End the session lock. The only action that carries the token.
     Unlock(Authenticated),
+    /// Read the clipboard's text; it comes back as [`InputEvent::Paste`].
+    RequestPaste,
     /// Wake the machine at this instant with [`Input::Tick`] (`None` cancels).
     Arm(Option<Instant>),
     /// End the process with this status.
@@ -314,6 +317,9 @@ pub struct Machine {
     cfg: Config,
     state: State,
     field: Field,
+    /// A paste was asked for and no other key came since: a clipboard that
+    /// answers later than that is not typed into the next attempt.
+    awaiting_paste: bool,
     status: Status,
     backoff: Backoff,
     wait_until: Option<Instant>,
@@ -337,6 +343,7 @@ impl Machine {
             cfg,
             state: State::Connecting,
             field: Field::new(),
+            awaiting_paste: false,
             status: Status::Idle,
             backoff: Backoff::with_prior_failures(cfg.prior_failures),
             wait_until: None,
@@ -393,7 +400,14 @@ impl Machine {
             }
             Input::Keyboard { present } => self.keyboard = present,
             Input::Redraw => self.rendered = None,
-            Input::Input { output, event } => self.input(output, &event, now, &mut out),
+            Input::Input { output, mut event } => {
+                self.input(output, &event, now, &mut out);
+                // The pasted text may be the password; the field has its own
+                // copy.
+                if let InputEvent::Paste(text) = &mut event {
+                    text.zeroize();
+                }
+            }
             Input::Verdict { attempt, outcome } => self.verdict(attempt, outcome, now, &mut out),
             Input::UnlockConfirmed => {
                 if self.state == State::Unlocking {
@@ -522,10 +536,19 @@ impl Machine {
                 ..
             } => {
                 self.caps_lock = modifiers.caps_lock;
-                if *pressed {
+                if !*pressed {
+                } else if is_paste_chord(*keysym, *modifiers) {
+                    self.activity(now);
+                    if self.state == State::Prompt {
+                        self.awaiting_paste = true;
+                        out.push(Action::RequestPaste);
+                    }
+                } else {
+                    self.awaiting_paste = false;
                     self.key(*keysym, utf8.as_deref(), now, out);
                 }
             }
+            InputEvent::Paste(text) => self.paste(text, now),
             _ => {}
         }
     }
@@ -549,6 +572,15 @@ impl Machine {
                     let _ = self.field.push(text);
                 }
             }
+        }
+    }
+
+    /// A paste is typed into the field, without the line break it may end
+    /// with. It is taken whole or not at all, like a key's text.
+    fn paste(&mut self, text: &str, now: Instant) {
+        self.activity(now);
+        if std::mem::take(&mut self.awaiting_paste) && self.state == State::Prompt {
+            let _ = self.field.push(text.trim_end_matches(['\r', '\n']));
         }
     }
 
@@ -777,6 +809,11 @@ impl Machine {
     }
 }
 
+/// Ctrl+V or Ctrl+Shift+V (`v` or `V`).
+fn is_paste_chord(keysym: u32, modifiers: Modifiers) -> bool {
+    matches!(keysym, 0x76 | 0x56) && modifiers.ctrl && !modifiers.alt && !modifiers.logo
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -784,6 +821,56 @@ mod tests {
     use celestina_wayland::Modifiers;
 
     const SECS: fn(u64) -> Duration = Duration::from_secs;
+
+    fn submitted(actions: Vec<Action>) -> Option<Vec<u8>> {
+        actions.into_iter().find_map(|a| match a {
+            Action::StartAttempt { secret, .. } => Some(secret.as_bytes().to_vec()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn ctrl_v_asks_for_the_clipboard_and_types_no_v() {
+        let mut rig = Rig::locked();
+        assert!(rig
+            .chord()
+            .iter()
+            .any(|a| matches!(a, Action::RequestPaste)));
+        assert_eq!(submitted(rig.press(KEY_RETURN, Some("\r"))), None);
+    }
+
+    #[test]
+    fn a_paste_is_typed_without_its_final_line_break() {
+        let mut rig = Rig::locked();
+        rig.chord();
+        rig.paste("s3cr3t\r\n");
+        assert_eq!(
+            submitted(rig.press(KEY_RETURN, Some("\r"))),
+            Some(b"s3cr3t".to_vec())
+        );
+    }
+
+    #[test]
+    fn a_paste_that_arrives_after_another_key_is_dropped() {
+        let mut rig = Rig::locked();
+        rig.chord();
+        rig.press(KEY_ESCAPE, Some("\u{1b}"));
+        rig.paste("late");
+        assert!(rig.machine.field.is_empty());
+    }
+
+    #[test]
+    fn a_paste_while_verifying_is_dropped() {
+        let mut rig = Rig::locked();
+        rig.type_text("pw");
+        rig.press(KEY_RETURN, Some("\r"));
+        assert!(!rig
+            .chord()
+            .iter()
+            .any(|a| matches!(a, Action::RequestPaste)));
+        rig.paste("late");
+        assert!(rig.machine.field.is_empty());
+    }
 
     struct Rig {
         machine: Machine,
@@ -835,6 +922,24 @@ mod tests {
                 pressed: true,
                 serial: 0,
             }
+        }
+
+        fn chord(&mut self) -> Vec<Action> {
+            let mut event = Self::key_event(0x76, Some("\u{16}"));
+            if let InputEvent::Key { modifiers, .. } = &mut event {
+                modifiers.ctrl = true;
+            }
+            self.feed(Input::Input {
+                output: OutputId(1),
+                event,
+            })
+        }
+
+        fn paste(&mut self, text: &str) -> Vec<Action> {
+            self.feed(Input::Input {
+                output: OutputId(1),
+                event: InputEvent::Paste(text.to_owned()),
+            })
         }
 
         fn press(&mut self, keysym: u32, text: Option<&str>) -> Vec<Action> {

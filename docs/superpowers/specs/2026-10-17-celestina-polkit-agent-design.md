@@ -1,5 +1,8 @@
 # Celestina polkit agent (CEL-2-I) — design
 
+> **Amended 2027-01-01 (CLIP-1):** the secret field takes a paste (Ctrl+V), at the author's request; Q12 and the
+> "no paste" sentences below are superseded. Copy and cut stay refused.
+
 - **Date:** 2026-10-17
 - **Status:** drafted from the author's answers in brainstorming and revised
   after two reviews (§10.2); awaiting the author's review. **Amended
@@ -862,7 +865,7 @@ implements unless the author changes it, and every way fails closed.
 | Q7 | A niri `layer-rule` with `block-out-from` for `celestina-polkit-prompt`, and withholding the virtual-keyboard and input-method protocols from untrusted clients, in the author's own niri configuration (outside the repo; whether niri applies the rule to layer surfaces is unverified) | the author decides |
 | Q8 | No input method in the secret field in v1 | accept |
 | Q11 | When polkitd does not offer the person's own uid: refuse | refuse |
-| Q12 | Paste from a password manager into the secret field | refused in v1 |
+| Q12 | Paste from a password manager into the secret field | allowed since CLIP-1 |
 | Q14 | Extract the suite's `claimed_text` to a shared owner as a preceding `suite-maintenance:` unit (default), or keep a polkit-local sanitiser and write down why | extract |
 
 ## 13. Decisions recorded here (to become `celestina/docs/decisions/`)

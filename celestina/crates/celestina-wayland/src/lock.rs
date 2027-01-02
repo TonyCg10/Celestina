@@ -14,10 +14,14 @@
 //! * it does not stop on `SIGINT`, `SIGTERM` or `SIGHUP`: a signal any process
 //!   of the user can send must not unlock the session (it is logged).
 //!
-//! What it never binds: layer shell, `xdg_wm_base`, the data device, primary
-//! selection, text input, background effect, cursor shape or the
-//! single-pixel buffer. No paste, no input-method activation, no popup, no
-//! GPU: the globals are the list [`BOUND_GLOBALS`].
+//! It pastes into the password field when asked ([`LockCtl::request_paste`],
+//! [`paste`]) and never offers a selection of its own: nothing copies out of a
+//! locked session.
+//!
+//! What it never binds: layer shell, `xdg_wm_base`, primary selection, text
+//! input, background effect, cursor shape or the single-pixel buffer. No
+//! input-method activation, no popup, no GPU: the globals are the list
+//! [`BOUND_GLOBALS`].
 //!
 //! Painting is the product's, into memory the toolkit owns: after `locked` it
 //! calls [`LockCtl::present`] with a closure that draws on one of two
@@ -32,6 +36,7 @@ mod connect;
 mod cover;
 mod flow;
 mod handlers;
+mod paste;
 
 use calloop::{
     channel::{self, Event as ChannelEvent},
@@ -45,6 +50,7 @@ use smithay_client_toolkit::{
 };
 use wayland_client::{
     globals::{registry_queue_init, BindError, GlobalError},
+    protocol::wl_data_device_manager::WlDataDeviceManager,
     ConnectError, DispatchError, Proxy,
 };
 use wayland_protocols::{
@@ -77,6 +83,8 @@ pub const BOUND_GLOBALS: &[&str] = &[
     // frame is the logical size at scale 1.
     "wp_viewporter",
     "wp_fractional_scale_manager_v1",
+    // Optional: without it nothing can be pasted.
+    "wl_data_device_manager",
 ];
 
 /// Signals the lock profile logs and ignores instead of exiting: exactly
@@ -148,6 +156,7 @@ pub struct LockCtl<'a> {
     signal: &'a LoopSignal,
     keyboard: bool,
     surfaces: &'a mut dyn canvas::Surfaces,
+    paste: &'a mut bool,
 }
 
 impl LockCtl<'_> {
@@ -157,6 +166,13 @@ impl LockCtl<'_> {
     /// ending this client, and the session stays locked (fails secure).
     pub fn stop(&mut self) {
         self.signal.stop();
+    }
+
+    /// Asks for the clipboard's text. It arrives later as
+    /// [`InputEvent::Paste`] on the output holding the keyboard; nothing
+    /// arrives without a text selection.
+    pub fn request_paste(&mut self) {
+        *self.paste = true;
     }
 
     /// The seat currently has a keyboard.
@@ -195,11 +211,13 @@ impl<'a> LockCtl<'a> {
         signal: &'a LoopSignal,
         keyboard: bool,
         surfaces: &'a mut dyn canvas::Surfaces,
+        paste: &'a mut bool,
     ) -> Self {
         Self {
             signal,
             keyboard,
             surfaces,
+            paste,
         }
     }
 }
@@ -379,6 +397,8 @@ pub fn run_lock<S: LockShell>(
     };
     let viewporter = bind_optional::<WpViewporter, S>(&globals, &qh);
     let fractional_scale = bind_optional::<WpFractionalScaleManagerV1, S>(&globals, &qh);
+    let data_device_manager = bind_optional::<WlDataDeviceManager, S>(&globals, &qh);
+    let (pasted_tx, pasted_rx) = channel::channel();
     let shm = Shm::bind(&globals, &qh).map_err(missing("wl_shm"))?;
     let canvas = canvas::Canvas::new(
         Shm::from(shm.wl_shm().clone()),
@@ -401,6 +421,8 @@ pub fn run_lock<S: LockShell>(
         pointer: None,
         modifiers: crate::input::Modifiers::default(),
         keyboard_focus: None,
+        paste: paste::Paste::new(data_device_manager, pasted_tx),
+        paste_wanted: false,
     };
     let mut rt = LockRuntime::new(env, shell);
 
@@ -412,6 +434,14 @@ pub fn run_lock<S: LockShell>(
             }
         })
         .map_err(insert_error("insert the message channel"))?;
+
+    handle
+        .insert_source(pasted_rx, |event, _, rt| {
+            if let ChannelEvent::Msg(text) = event {
+                rt.pasted(text);
+            }
+        })
+        .map_err(insert_error("insert the paste channel"))?;
 
     // Two round trips, as the shell's runtime does: the first binds the
     // outputs and the seat, the second delivers their names and capabilities.

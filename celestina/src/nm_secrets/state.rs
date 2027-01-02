@@ -26,7 +26,7 @@ use celestina_shell::nm_secrets::{
     WAITING_FOR,
 };
 use celestina_shell::polkit::{Ending as ClockEnding, Moment, PromptClock};
-use celestina_ui::{Key, Secret, SecretField, SecretKey, UiEvent, BTN_LEFT};
+use celestina_ui::{is_paste_chord, Key, Secret, SecretField, SecretKey, UiEvent, BTN_LEFT};
 use celestina_wayland::{
     FrameCx, InputEvent, KeyboardInteractivity, OutputId, OutputInfo, SurfaceId,
 };
@@ -66,11 +66,12 @@ impl Typed {
 /// bytes, which a [`Secret`] tells; for the ASCII secrets that have a limit
 /// of their own (a passphrase, a PIN) bytes are characters.
 fn admits(spec: &FieldSpec, secret: &Secret, ev: &InputEvent) -> bool {
-    let InputEvent::Key {
-        utf8: Some(text), ..
-    } = ev
-    else {
-        return true;
+    let text = match ev {
+        InputEvent::Key {
+            utf8: Some(text), ..
+        } => text.as_str(),
+        InputEvent::Paste(text) => text.trim_end_matches(['\r', '\n']),
+        _ => return true,
     };
     // Backspace carries a control character: it edits, it types nothing.
     if text.chars().any(char::is_control) {
@@ -90,6 +91,9 @@ struct Queued {
 
 /// The card that is up; its surface is always `surfaces[0]`.
 struct Card {
+    /// A paste was asked for and no key or click came since: one that
+    /// arrives later than that is dropped, not typed somewhere else.
+    awaiting_paste: bool,
     /// The last request shown on it.
     id: RequestId,
     request: Request,
@@ -716,6 +720,7 @@ impl NmSecretState {
             request: queued.request,
             arrived: queued.arrived,
             typed: Vec::new(),
+            awaiting_paste: false,
             focus: Focus::Field(0),
             sent_at: None,
             answered: false,
@@ -764,6 +769,14 @@ impl NmSecretState {
             outcome.settle = self.needs_settle(now);
             return outcome;
         }
+        if matches!(
+            ev,
+            InputEvent::Key { pressed: true, .. } | InputEvent::PointerPress { .. }
+        ) {
+            if let Some(card) = self.active.as_mut() {
+                card.awaiting_paste = false;
+            }
+        }
         let act = match ev {
             InputEvent::FocusEnter { serial, at } => {
                 let moment = self.moment(at);
@@ -788,13 +801,16 @@ impl NmSecretState {
                 Act::None
             }
             ev @ InputEvent::Key { .. } => self.key(ev, now, &mut outcome),
+            ev @ InputEvent::Paste(_) => {
+                self.paste(ev, &mut outcome);
+                Act::None
+            }
             ev @ (InputEvent::PointerMotion { .. }
             | InputEvent::PointerPress { .. }
             | InputEvent::PointerRelease { .. }
             | InputEvent::PointerLeave
             | InputEvent::Axis { .. }) => self.pointer(&ev, now, &mut outcome),
-            // A repeat, the input method's text and the clipboard's are never
-            // accepted.
+            // A repeat and the input method's text are never accepted.
             ev => {
                 discard(ev);
                 Act::None
@@ -824,6 +840,36 @@ impl NmSecretState {
         }
         outcome.settle |= self.needs_settle(now);
         outcome
+    }
+
+    /// The clipboard's text, asked for on Ctrl+V: typed into the focused
+    /// field when the card still has the keyboard and still asks.
+    fn paste(&mut self, ev: InputEvent, outcome: &mut InputOutcome) {
+        let Some(card) = self.active.as_mut().filter(|card| {
+            card.awaiting_paste && card.enter_serial.is_some() && card.phase() == Phase::Asking
+        }) else {
+            discard(ev);
+            return;
+        };
+        card.awaiting_paste = false;
+        let Focus::Field(index) = card.focus else {
+            discard(ev);
+            return;
+        };
+        let (Some(spec), Some(typed)) = (card.request.fields.get(index), card.typed.get_mut(index))
+        else {
+            discard(ev);
+            return;
+        };
+        if !admits(spec, &typed.secret, &ev) {
+            discard(ev);
+            return;
+        }
+        if typed.field.handle(&mut typed.secret, ev) == SecretKey::Edited {
+            card.error = None;
+            card.mark_stale();
+            outcome.redraw = true;
+        }
     }
 
     fn key(&mut self, ev: InputEvent, now: Instant, outcome: &mut InputOutcome) -> Act {
@@ -875,6 +921,12 @@ impl NmSecretState {
                     // Submit asks whether the card is ready.
                     _ => Act::Submit,
                 }
+            }
+            Focus::Field(_) if is_paste_chord(&ev) => {
+                card.awaiting_paste = true;
+                discard(ev);
+                outcome.paste = true;
+                Act::None
             }
             Focus::Field(_) if enter => {
                 discard(ev);

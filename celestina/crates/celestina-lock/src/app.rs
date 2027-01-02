@@ -116,6 +116,10 @@ impl<P: Presenter> Host for ToolkitHost<'_, '_, P> {
         confirm_unlock(self.parts.capability.take(), token)
     }
 
+    fn request_paste(&mut self) {
+        self.ctl.request_paste();
+    }
+
     fn arm(&mut self, at: Option<Instant>) -> bool {
         match self.parts.wake.arm(at, Instant::now()) {
             Ok(()) => true,

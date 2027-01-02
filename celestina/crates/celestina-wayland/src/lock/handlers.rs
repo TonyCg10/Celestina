@@ -21,7 +21,10 @@ use smithay_client_toolkit::{
     shm::{Shm, ShmHandler},
 };
 use wayland_client::{
-    protocol::{wl_buffer, wl_keyboard, wl_output, wl_pointer, wl_seat, wl_surface},
+    protocol::{
+        wl_buffer, wl_data_device_manager::WlDataDeviceManager, wl_keyboard, wl_output, wl_pointer,
+        wl_seat, wl_surface,
+    },
     Connection, Proxy, QueueHandle,
 };
 use wayland_protocols::wp::{
@@ -37,6 +40,7 @@ use super::{
     capability::UnlockCapability,
     cover,
     flow::{Effects, Emit, Flow},
+    paste::Paste,
     LockCtl, LockError, LockEvent, LockShell,
 };
 use crate::{
@@ -63,6 +67,9 @@ pub(crate) struct Env<S: LockShell> {
     pub(crate) modifiers: Modifiers,
     /// The output whose lock surface holds the keyboard focus.
     pub(crate) keyboard_focus: Option<OutputId>,
+    pub(crate) paste: Paste,
+    /// The shell asked for a paste during the call being handled.
+    pub(crate) paste_wanted: bool,
 }
 
 /// The lock runtime with its shell: the loop's state type.
@@ -138,7 +145,12 @@ impl<S: LockShell> Effects for Live<'_, S> {
 }
 
 fn deliver_event<S: LockShell>(env: &mut Env<S>, shell: &mut S, event: LockEvent) {
-    let mut ctl = LockCtl::new(&env.signal, env.keyboard.is_some(), &mut env.canvas);
+    let mut ctl = LockCtl::new(
+        &env.signal,
+        env.keyboard.is_some(),
+        &mut env.canvas,
+        &mut env.paste_wanted,
+    );
     shell.event(event, &mut ctl);
 }
 
@@ -157,6 +169,7 @@ impl<S: LockShell> LockRuntime<S> {
             &self.env.signal,
             self.env.keyboard.is_some(),
             &mut self.env.canvas,
+            &mut self.env.paste_wanted,
         );
         self.shell.message(msg, &mut ctl);
     }
@@ -188,8 +201,32 @@ impl<S: LockShell> LockRuntime<S> {
             &self.env.signal,
             self.env.keyboard.is_some(),
             &mut self.env.canvas,
+            &mut self.env.paste_wanted,
         );
         self.shell.input(output, ev, &mut ctl);
+        if std::mem::take(&mut self.env.paste_wanted) {
+            self.env.paste.read(&self.env.conn);
+        }
+    }
+
+    /// The paste worker finished: the text goes to the output that holds the
+    /// keyboard now.
+    pub(crate) fn pasted(&mut self, text: Option<String>) {
+        self.env.paste.finished();
+        match (text, self.env.keyboard_focus) {
+            (Some(text), Some(output)) => self.input(output, InputEvent::Paste(text)),
+            // Nowhere to type it: wiped, it may be the password.
+            (Some(text), None) => {
+                let mut bytes = text.into_bytes();
+                bytes.fill(0);
+                std::hint::black_box(&bytes);
+            }
+            (None, _) => {}
+        }
+    }
+
+    pub(super) fn paste_mut(&mut self) -> &mut Paste {
+        &mut self.env.paste
     }
 
     fn output_of_surface(&self, surface: &wl_surface::WlSurface) -> Option<OutputId> {
@@ -337,6 +374,7 @@ impl<S: LockShell> SeatHandler for LockRuntime<S> {
                 match self.env.seat_state.get_keyboard(qh, &seat, None) {
                     Ok(keyboard) => {
                         self.env.keyboard = Some(keyboard);
+                        self.env.paste.seat_added(&seat, qh);
                         deliver_event(
                             &mut self.env,
                             &mut self.shell,
@@ -368,6 +406,7 @@ impl<S: LockShell> SeatHandler for LockRuntime<S> {
                 if let Some(keyboard) = self.env.keyboard.take() {
                     keyboard.release();
                     self.env.keyboard_focus = None;
+                    self.env.paste.seat_removed();
                     deliver_event(
                         &mut self.env,
                         &mut self.shell,
@@ -612,4 +651,9 @@ macro_rules! no_events {
     };
 }
 
-no_events!(WpViewporter, WpViewport, WpFractionalScaleManagerV1);
+no_events!(
+    WpViewporter,
+    WpViewport,
+    WpFractionalScaleManagerV1,
+    WlDataDeviceManager
+);

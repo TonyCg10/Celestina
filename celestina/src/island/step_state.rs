@@ -36,7 +36,7 @@
 use celestina_shell::connectivity::{BtAddress, BtRow, RowId};
 #[cfg(test)]
 use celestina_ui::SecretFieldState;
-use celestina_ui::{Secret, SecretField, SecretKey};
+use celestina_ui::{is_paste_chord, Secret, SecretField, SecretKey};
 use celestina_wayland::InputEvent;
 
 use super::pages::steps::{
@@ -96,6 +96,8 @@ pub(super) enum StepKey {
     Redraw,
     /// The step asks this of the Island.
     Ask(StepAsk),
+    /// A field asked for the clipboard.
+    Paste,
 }
 
 /// The open step of one Island and what was typed into it.
@@ -119,6 +121,8 @@ pub(super) struct StepState {
     field: SecretField,
     typed: String,
     settled: bool,
+    /// A paste was asked for and no key or click came since (see the cards).
+    awaiting_paste: bool,
     /// Whether the device of a passkey step was listed as paired at the last
     /// look: the step ends on the change to paired, not on the state.
     paired: bool,
@@ -148,6 +152,7 @@ impl StepState {
             // Its final size from the start: the value never moves.
             typed: String::with_capacity(MAX_TYPED_BYTES),
             settled: false,
+            awaiting_paste: false,
             paired: false,
         }
     }
@@ -228,6 +233,7 @@ impl StepState {
     pub(super) fn focus_field(&mut self, n: u8) -> bool {
         let has = field_kind(&self.step, n).is_some();
         if has {
+            self.awaiting_paste = false;
             self.focus = StepFocus::Field(n);
         }
         has
@@ -240,6 +246,18 @@ impl StepState {
             StepFocus::Field(n) => field_kind(&self.step, n),
             _ => None,
         };
+        if matches!(ev, InputEvent::Key { pressed: true, .. }) {
+            self.awaiting_paste = false;
+        }
+        if matches!(ev, InputEvent::Paste(_)) && !std::mem::take(&mut self.awaiting_paste) {
+            discard(ev);
+            return StepKey::Nothing;
+        }
+        if field.is_some() && is_paste_chord(&ev) {
+            self.awaiting_paste = true;
+            discard(ev);
+            return StepKey::Paste;
+        }
         let keysym = match &ev {
             InputEvent::Key {
                 keysym,
@@ -250,8 +268,14 @@ impl StepState {
             InputEvent::KeyRepeat { .. } if matches!(field, Some(FieldKind::Plain)) => {
                 return self.edit_plain(ev);
             }
-            // The input method's text and a paste enter the plain field
-            // only: the secret field never takes them.
+            // A paste enters either field; the input method's text the
+            // plain one only.
+            InputEvent::Paste(_) if matches!(field, Some(FieldKind::Secret)) => {
+                return match self.field.handle(&mut self.secret, ev) {
+                    SecretKey::Edited => StepKey::Redraw,
+                    _ => StepKey::Nothing,
+                };
+            }
             InputEvent::CommitText(_) | InputEvent::Paste(_)
                 if matches!(field, Some(FieldKind::Plain)) =>
             {

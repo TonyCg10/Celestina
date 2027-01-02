@@ -680,14 +680,16 @@ fn escape_on_a_secret_field_reaches_the_app() {
 }
 
 #[test]
-fn a_secret_field_takes_no_paste_and_no_input_method_text() {
+fn a_secret_field_takes_a_paste_and_no_input_method_text() {
     let (mut host, log) = host();
     let mut fx = Recorder::default();
     tab(&mut host, &mut fx, 3);
     send(&mut host, &mut fx, ctrl(XKB_KEY_LOWER_V));
-    assert_eq!(fx.pastes, 0, "no paste is asked for");
+    assert_eq!(fx.pastes, 1, "the clipboard is asked for");
+    send(&mut host, &mut fx, InputEvent::Paste("pw".to_owned()));
+    assert_eq!(secret_dots(&host), 2);
+    assert_eq!(log.borrow().secret_changes, vec![secret()]);
     for ev in [
-        InputEvent::Paste("pasted".to_owned()),
         InputEvent::CommitText("committed".to_owned()),
         InputEvent::Preedit {
             text: "composing".to_owned(),
@@ -696,9 +698,8 @@ fn a_secret_field_takes_no_paste_and_no_input_method_text() {
     ] {
         send(&mut host, &mut fx, ev);
     }
-    assert_eq!(secret_dots(&host), 0);
-    assert!(log.borrow().secret_changes.is_empty());
-    assert_eq!(field_text(&host), "");
+    assert_eq!(secret_dots(&host), 2);
+    assert_eq!(field_text(&host), "", "the text field saw nothing");
 }
 
 #[test]

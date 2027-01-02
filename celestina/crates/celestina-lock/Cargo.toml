@@ -36,9 +36,10 @@ required-features = ["fake-verifier"]
 
 [dependencies]
 # The Wayland runtime without the GPU: `default-features = false` drops the
-# `gl` feature, so no EGL, GL, popup or clipboard code is linked into the
-# process that can end the lock (design §4.6.1, §4.14). Its lock profile covers
-# every output, delivers the input and hands out the one unlock capability.
+# `gl` feature, so no EGL, GL, popup or clipboard-offering code is linked into
+# the process that can end the lock (design §4.6.1, §4.14). Its lock profile
+# covers every output, delivers the input and a requested paste, and hands out
+# the one unlock capability.
 celestina-wayland = { path = "../celestina-wayland", default-features = false }
 # The shared vocabulary: verdicts, exit codes, status lines, the bundle codec,
 # the backoff and the PAM service enum. No dependency of its own.

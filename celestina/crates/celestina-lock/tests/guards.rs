@@ -341,9 +341,10 @@ fn no_key_text_keysym_or_secret_is_ever_formatted() {
     }
 }
 
-/// TM-3, TM-14, TM-28, §6 item 10: the lock creates no layer surface, binds no
-/// clipboard, no text input, no popup role: it asks the toolkit's lock
-/// profile for a session lock and nothing else.
+/// TM-3, TM-14, TM-28, §6 item 10: the lock creates no layer surface, no text
+/// input and no popup role, and holds no clipboard object of its own: it asks
+/// the toolkit's lock profile for a session lock and, for a paste, for the
+/// clipboard's text, which the profile only ever reads.
 #[test]
 fn no_other_wayland_role_is_asked_for() {
     for needle in [

@@ -1221,13 +1221,32 @@ fn focus_loss_wipes_the_secret_and_the_dots_vanish() {
 }
 
 #[test]
-fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_text() {
+fn ctrl_v_asks_for_the_clipboard_and_the_paste_reaches_the_focused_field() {
+    let mut fx = Fx::new();
+    fx.ready();
+    let card = fx.card();
+    let outcome = fx.state.input(card, ctrl_key(11, 'v'), fx.at(700));
+    assert!(outcome.paste, "the field asked");
+    let outcome = fx
+        .state
+        .input(card, InputEvent::Paste("p4ss".to_owned()), fx.at(710));
+    assert!(outcome.redraw);
+    assert_eq!(
+        fx.fields(),
+        Some((
+            SecretFieldState::HasContent { dots: 4 },
+            SecretFieldState::Empty
+        ))
+    );
+}
+
+#[test]
+fn ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_text() {
     let mut fx = Fx::new();
     let session = fx.ready();
     fx.typed(11, "abc", 600);
     let card = fx.card();
     for (i, ev) in [
-        InputEvent::Paste("pasted".to_owned()),
         InputEvent::CommitText("committed".to_owned()),
         InputEvent::Preedit {
             text: "pre".to_owned(),
@@ -1236,7 +1255,6 @@ fn a_paste_ctrl_c_ctrl_x_ctrl_a_and_input_method_text_do_nothing_and_wipe_the_te
         ctrl_key(21, 'c'),
         ctrl_key(22, 'x'),
         ctrl_key(23, 'a'),
-        ctrl_key(24, 'v'),
     ]
     .into_iter()
     .enumerate()

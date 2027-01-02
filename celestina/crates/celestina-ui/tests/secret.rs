@@ -234,16 +234,14 @@ fn field_ignores_control_text_and_refuses_the_overflow_without_cutting() {
 }
 
 #[test]
-fn field_ignores_paste_copy_cut_and_select_all() {
+fn field_ignores_copy_cut_select_all_and_the_paste_keys_themselves() {
     let mut field = SecretField::new();
     let mut secret = Secret::new();
     assert_eq!(field.handle(&mut secret, typed_key('k')), SecretKey::Edited);
     let before = line_of(&secret);
 
     let ignored = [
-        // The clipboard's text, as the runtime would deliver a paste.
-        InputEvent::Paste("pasted".to_owned()),
-        // Ctrl+V, Ctrl+C, Ctrl+X, Ctrl+A with the text xkb gives them and
+        // Ctrl+V (its owner asks the clipboard, the key types nothing), Ctrl+C, Ctrl+X, Ctrl+A with the text xkb gives them and
         // with a compositor that gives the letter.
         press('v' as u32, Some("\u{16}"), ctrl()),
         press('c' as u32, Some("\u{3}"), ctrl()),

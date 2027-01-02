@@ -43,6 +43,8 @@ pub trait Host {
     ///
     /// [`UnlockFailure`] when the confirmation failed.
     fn unlock(&mut self, token: Authenticated) -> Result<(), UnlockFailure>;
+    /// Reads the clipboard's text; it comes back as an input event.
+    fn request_paste(&mut self);
     /// Arms the single deadline timer (`None` disarms it). `false` says the
     /// timer could not be armed: the machine then stops asking for frames of
     /// its own ([`Input::NoTimer`]).
@@ -91,6 +93,7 @@ impl Driver {
                             Err(failure) => Input::UnlockFailed(failure),
                         });
                     }
+                    Action::RequestPaste => host.request_paste(),
                     Action::Arm(at) => {
                         if !host.arm(at) {
                             queue.push_back(Input::NoTimer);
@@ -188,6 +191,7 @@ mod tests {
             self.events.push(Event::Unlock);
             self.unlock_result
         }
+        fn request_paste(&mut self) {}
         fn arm(&mut self, _at: Option<Instant>) -> bool {
             !self.timer_dead
         }

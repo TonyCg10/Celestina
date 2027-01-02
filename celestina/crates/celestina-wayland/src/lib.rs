@@ -44,6 +44,7 @@ pub mod input;
 pub mod lock;
 pub mod metrics;
 mod output;
+mod paste_read;
 #[cfg(feature = "gl")]
 pub mod popup;
 #[cfg(feature = "gl")]

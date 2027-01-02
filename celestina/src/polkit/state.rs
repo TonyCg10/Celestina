@@ -42,8 +42,8 @@ use celestina_shell::polkit::{
     Ended, Ending, Moment, Promotion, PromptClock, RequestId, MAX_ATTEMPTS, REGRAB_GAP,
 };
 use celestina_ui::{
-    focus_ring, Interaction, Key, Secret, SecretField, SecretFieldState, SecretKey, Tree, UiEvent,
-    View, FOCUS_WIDTH,
+    focus_ring, is_paste_chord, Interaction, Key, Secret, SecretField, SecretFieldState, SecretKey,
+    Tree, UiEvent, View, FOCUS_WIDTH,
 };
 use celestina_wayland::{
     Anchoring, FrameCx, InputEvent, KeyboardInteractivity, Layer, LayerSpec, OutputId, OutputInfo,
@@ -89,6 +89,9 @@ pub struct InputOutcome {
     /// The prompt ended: the app posts a [`crate::message::Message::PolkitSettle`]
     /// and releases the keyboard of the surface the event came on.
     pub settle: bool,
+    /// The field asked for the clipboard: the app requests it of the surface
+    /// the event came on, and it comes back as `InputEvent::Paste`.
+    pub paste: bool,
 }
 
 /// An output a prompt can go on.
@@ -230,6 +233,9 @@ impl Surf {
 /// The active request: its card (always `surfaces[0]`), its dims and
 /// everything the person has typed or been told.
 struct Active {
+    /// A paste was asked for and no key or click came since: one that
+    /// arrives later than that is dropped, not typed somewhere else.
+    awaiting_paste: bool,
     id: RequestId,
     prompt: Prompt,
     surfaces: Vec<Surf>,
@@ -767,6 +773,7 @@ impl PolkitState {
             enter_serial: None,
             secret: Secret::new(),
             field: SecretField::new(),
+            awaiting_paste: false,
             focus: Focus::Field,
             phase: Phase::Preparing,
             pam_prompt: None,
@@ -850,6 +857,14 @@ impl PolkitState {
             discard(ev);
             return outcome;
         }
+        if matches!(
+            ev,
+            InputEvent::Key { pressed: true, .. } | InputEvent::PointerPress { .. }
+        ) {
+            if let Some(active) = self.active.as_mut() {
+                active.awaiting_paste = false;
+            }
+        }
         let act = match ev {
             InputEvent::FocusEnter { serial, at } => {
                 self.keyboard_entered(serial, at);
@@ -862,12 +877,16 @@ impl PolkitState {
                 Act::None
             }
             ev @ InputEvent::Key { .. } => self.key(ev, now, &mut outcome),
+            ev @ InputEvent::Paste(_) => {
+                self.paste(ev, &mut outcome);
+                Act::None
+            }
             ev @ (InputEvent::PointerMotion { .. }
             | InputEvent::PointerPress { .. }
             | InputEvent::PointerRelease { .. }
             | InputEvent::PointerLeave
             | InputEvent::Axis { .. }) => self.pointer(&ev, now, &mut outcome),
-            // The input method's text and the clipboard's are never accepted.
+            // The input method's text is never accepted.
             ev => {
                 discard(ev);
                 Act::None
@@ -887,6 +906,25 @@ impl PolkitState {
         }
         outcome.settle |= self.needs_settle(now);
         outcome
+    }
+
+    /// The clipboard's text, asked for on Ctrl+V: typed into the field when
+    /// it still has the keyboard and still asks.
+    fn paste(&mut self, ev: InputEvent, outcome: &mut InputOutcome) {
+        let Some(active) = self.active.as_mut().filter(|active| {
+            active.awaiting_paste
+                && active.enter_serial.is_some()
+                && active.focus == Focus::Field
+                && active.phase == Phase::Asking
+        }) else {
+            discard(ev);
+            return;
+        };
+        active.awaiting_paste = false;
+        if active.field.handle(&mut active.secret, ev) == SecretKey::Edited {
+            active.mark_stale();
+            outcome.redraw = true;
+        }
     }
 
     fn keyboard_entered(&mut self, serial: u32, at: Instant) {
@@ -983,6 +1021,12 @@ impl PolkitState {
                 } else {
                     Act::None
                 }
+            }
+            Focus::Field if is_paste_chord(&ev) => {
+                active.awaiting_paste = true;
+                discard(ev);
+                outcome.paste = true;
+                Act::None
             }
             Focus::Field => match active.field.handle(&mut active.secret, ev) {
                 SecretKey::Submit => Act::Submit,

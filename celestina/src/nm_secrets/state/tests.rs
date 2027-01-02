@@ -656,6 +656,48 @@ fn digits_only_drops_letters() {
     assert_eq!(fx.typed(0), 7, "a full field still deletes");
 }
 
+#[test]
+fn ctrl_v_asks_and_a_paste_obeys_the_fields_limits() {
+    let mut fx = Fx::new();
+    fx.ready(1, sim(), 0);
+    let chord = || InputEvent::Key {
+        keysym: u32::from('v'),
+        code: 0,
+        utf8: Some("\u{16}".to_owned()),
+        modifiers: Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        },
+        pressed: true,
+        serial: 99,
+    };
+    let outcome = fx.input(chord(), 600);
+    assert!(outcome.paste, "the field asked");
+    assert_eq!(fx.typed(0), 0);
+    fx.input(InputEvent::Paste("12ab".to_owned()), 610);
+    assert_eq!(fx.typed(0), 0, "a PIN takes digits only");
+    fx.input(chord(), 615);
+    fx.input(InputEvent::Paste("1234\n".to_owned()), 620);
+    assert_eq!(fx.typed(0), 4);
+    // One that answers after another key is dropped.
+    fx.input(chord(), 630);
+    let mut tab = chord();
+    if let InputEvent::Key {
+        keysym,
+        utf8,
+        modifiers,
+        ..
+    } = &mut tab
+    {
+        *keysym = 0xff09;
+        *utf8 = None;
+        modifiers.ctrl = false;
+    }
+    fx.input(tab, 631);
+    fx.input(InputEvent::Paste("5".to_owned()), 640);
+    assert_eq!(fx.typed(0), 4, "a late paste");
+}
+
 // ---- asked again ------------------------------------------------------------------------------
 
 #[test]

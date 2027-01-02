@@ -70,8 +70,8 @@ pub use pointer::{
 pub use reconcile::{SWAP_BLUR, SWAP_IN, SWAP_SHARPEN};
 pub use scroll::{Glide, Scroll, Velocity, GLIDE_MS};
 pub use secret::{
-    Secret, SecretField, SecretFieldState, SecretKey, SecretRefused, MAX_SECRET_BYTES,
-    MAX_SECRET_DOTS,
+    is_paste_chord, Secret, SecretField, SecretFieldState, SecretKey, SecretRefused,
+    MAX_SECRET_BYTES, MAX_SECRET_DOTS,
 };
 pub use slider::Slider;
 pub use tree::{Held, HeldPlate, NodeId, Tree, TreeError};

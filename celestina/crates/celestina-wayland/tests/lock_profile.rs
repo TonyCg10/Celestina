@@ -71,7 +71,11 @@ fn t_w2_the_lock_profile_binds_exactly_its_list() {
         // for frames at a fractional scale (absent: scale 1).
         (
             "globals.bind::<I,",
-            &["wp_viewporter", "wp_fractional_scale_manager_v1"],
+            &[
+                "wp_viewporter",
+                "wp_fractional_scale_manager_v1",
+                "wl_data_device_manager",
+            ],
         ),
     ];
     let mut covered: Vec<&str> = Vec::new();
@@ -104,15 +108,19 @@ fn t_w2_the_lock_profile_binds_exactly_its_list() {
     listed.sort_unstable();
     assert_eq!(covered, listed, "BOUND_GLOBALS is the union of the calls");
 
-    // TM-14 / TM-28: no paste, no input method, no popup, no GPU path.
+    // TM-14 / TM-28: nothing leaves the lock (no source, no selection of its
+    // own), no input method, no popup, no GPU path. The clipboard is read, and
+    // only by `lock/paste.rs`.
     let forbidden = [
         "LayerShell",
         "wlr_layer",
         "WmBase",
         "xdg_wm_base",
         "XdgWmBase",
-        "data_device",
-        "DataDevice",
+        "data_source",
+        "DataSource",
+        "set_selection",
+        "start_drag",
         "primary_selection",
         "PrimarySelection",
         "text_input",
@@ -134,6 +142,14 @@ fn t_w2_the_lock_profile_binds_exactly_its_list() {
             for word in forbidden {
                 assert!(!line.contains(word), "{name} mentions {word}: {line}");
             }
+            let reads = line.contains("data_device") || line.contains("DataDevice");
+            let allowed = name.ends_with("paste.rs")
+                || line.contains("DataDeviceManager")
+                || line.contains("data_device_manager");
+            assert!(
+                !reads || allowed,
+                "{name} reaches for the clipboard: {line}"
+            );
         }
     }
 }

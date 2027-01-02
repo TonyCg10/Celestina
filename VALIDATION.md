@@ -18,6 +18,56 @@ remains historical and remediation is planned as a new unit.
 
 ## Active queue
 
+### VAL-CLIP-1-1 — The clipboard outlives the application
+
+- **Status:** pending
+- **Related implementation:** CLIP-1
+- **Requires:** the shell installed from CLIP-1, restarted
+- **Procedure:** copy text in Grafita, close Grafita, paste in another application without opening the history; repeat with a file copied in Siderita and an image copied in Fluorita
+- **Pass condition:** each pastes, without touching the history
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-CLIP-1-2 — X applications keep the clipboard
+
+- **Status:** pending
+- **Related implementation:** CLIP-1
+- **Requires:** the satellite fork built and installed, and a new login
+- **Procedure:** copy in a Wayland application, then in an X application select some text and close that application; paste in another X application
+- **Pass condition:** the copied content pastes in X and Wayland applications without choosing it again in the history
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-CLIP-1-3 — Paste in the shell's password cards
+
+- **Status:** pending
+- **Related implementation:** CLIP-1
+- **Requires:** the shell installed from CLIP-1, restarted
+- **Procedure:** copy a word and press Ctrl+V in the polkit card (`pkexec true`), a keyring prompt, the Island's Wi-Fi password, hidden network and a Bluetooth PIN; press Escape instead of Enter
+- **Pass condition:** each field shows one dot per character and no `v`
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-CLIP-1-4 — Paste in the applications' password fields
+
+- **Status:** pending
+- **Related implementation:** CLIP-1
+- **Requires:** the applications installed from CLIP-1, reopened
+- **Procedure:** Ctrl+V in Cuprita's Wi-Fi password, a protected PDF in Calcita, a protected archive in Siderita and Berilo's safety sheet
+- **Pass condition:** each field takes the text
+- **Result:** not run
+- **Evidence:** not yet written
+
+### VAL-CLIP-1-5 — Paste on the lock screen
+
+- **Status:** pending
+- **Related implementation:** CLIP-1
+- **Requires:** the shell installed from CLIP-1, restarted
+- **Procedure:** copy the login password, lock, press Ctrl+V then Enter; then lock again with an image on the clipboard and press Ctrl+V
+- **Pass condition:** the first unlocks; with an image the field stays empty and typing still works
+- **Result:** not run
+- **Evidence:** not yet written
+
 ### VAL-GOV-1 — Navigation and terminology
 
 - **Status:** pending

@@ -35,6 +35,7 @@
 //! the latest rows, previews only, and the snapshot number they belong to,
 //! for the surfaces.
 
+mod keep;
 pub mod store;
 pub mod thumb;
 pub mod verbs;

@@ -13,7 +13,7 @@ workspace = true
 default = ["gl"]
 # The shell profile: the layer-shell runtime and everything that needs a GPU
 # or a surface role the session lock must not have (EGL windows, the blur
-# regions, xdg popups, xdg windows, the clipboard, text input). The lock profile
+# regions, xdg popups, xdg windows, copy and paste, text input). The lock profile
 # (`lock`) is what remains with this feature off; `celestina-lock` depends
 # on this crate with `default-features = false`, so no EGL, GL or femtovg
 # code is linked into the process that can end the lock (design §4.6.1).
@@ -70,7 +70,7 @@ calloop = { version = "0.14", features = ["signals"] }
 signal-hook = { version = "0.3", default-features = false, optional = true }
 # Adapts the Wayland queue to a calloop source.
 calloop-wayland-source = "0.4"
-# `poll` with a timeout on the clipboard pipes, so the paste worker and the
+# `poll` with a timeout on the clipboard pipes, so the paste workers and the
 # copy writers honour their deadline and stop flag and their joins stay
 # bounded (`event`, shell profile; a writer's pipe is made non-blocking with
 # `ioctl_fionbio`, which needs no feature); `SO_PEERCRED` and the process's

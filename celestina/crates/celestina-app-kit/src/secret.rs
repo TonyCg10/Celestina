@@ -7,7 +7,7 @@
 //! What reaches the field is what `SecretField::handle` takes: typed
 //! characters and Backspace edit, Enter on a non-empty secret submits and
 //! Escape cancels; the input method's text, Ctrl+C, Ctrl+X and Ctrl+A do
-//! nothing, a paste only reaches a [`SecretInput::pasting`] field, and the text such an event carried is wiped. The
+//! nothing, a paste is typed into the field, and the text such an event carried is wiped. The
 //! keyboard leaving the window wipes the secret of the focused field.
 #![forbid(unsafe_code)]
 
@@ -38,13 +38,13 @@ impl SecretInput {
         }
     }
 
-    /// A pasting field that starts with `text`, for a value being edited.
+    /// A field that starts with `text`, for a value being edited.
     /// The keyboard leaving does not wipe it: its owner keeps the value
     /// anyway. `None` when `text` does not fit a `Secret` or has a line break.
     pub fn filled(key: Key, text: &str) -> Option<SecretInput> {
         let mut input = SecretInput {
             keeps: true,
-            ..SecretInput::pasting(key)
+            ..SecretInput::new(key)
         };
         for c in text.chars() {
             input.secret.push(c).ok()?;
@@ -57,28 +57,6 @@ impl SecretInput {
     /// The content, written to `out` as it is.
     pub fn write_to(&self, out: &mut impl std::io::Write) -> std::io::Result<()> {
         self.secret.write_to(out)
-    }
-
-    /// [`SecretInput::new`] that also takes a paste (`SecretField::pasting`).
-    pub fn pasting(key: Key) -> SecretInput {
-        SecretInput {
-            field: SecretField::pasting(),
-            ..SecretInput::new(key)
-        }
-    }
-
-    /// Whether Ctrl+V reaches this field.
-    pub fn takes_paste(&self) -> bool {
-        self.field.takes_paste()
-    }
-
-    /// An empty field of the same kind.
-    fn emptied(&self) -> SecretField {
-        if self.field.takes_paste() {
-            SecretField::pasting()
-        } else {
-            SecretField::new()
-        }
     }
 
     /// The key of the node that shows the field.
@@ -114,14 +92,14 @@ impl SecretInput {
     /// Moves the secret out and leaves the field empty, as the prompts move
     /// their answer: the one copy goes to the caller.
     pub fn take(&mut self) -> Secret {
-        self.field = self.emptied();
+        self.field = SecretField::new();
         std::mem::replace(&mut self.secret, Secret::new())
     }
 
     /// Wipes the secret and empties the field.
     pub fn clear(&mut self) {
         self.secret.clear();
-        self.field = self.emptied();
+        self.field = SecretField::new();
     }
 
     /// Applies `ev`, which the field spends: see `SecretField::handle`.

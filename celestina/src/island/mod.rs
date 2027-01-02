@@ -607,6 +607,9 @@ pub struct Island {
     /// else ([`Island::step_input`]); a click on one of its nodes is read
     /// by [`Island::step_activate`].
     step: Option<StepState>,
+    /// An open step's field asked for the clipboard: requested of the surface
+    /// whose input asked ([`Island::route`]).
+    paste_wanted: bool,
     /// The network row this Island last asked to join from a step, kept
     /// while its page stays shown: a refused password on it reopens the
     /// password step with the reason ([`Island::follow_connectivity`]).
@@ -710,6 +713,7 @@ impl Island {
             card_spun: 0.0,
             stale: true,
             page_sheet_stale: false,
+            paste_wanted: false,
             live_only: None,
             moving: false,
             tray_rows: Vec::new(),
@@ -2152,6 +2156,9 @@ impl Island {
         measure: &mut Measure<'_>,
     ) -> Vec<IslandAction> {
         let (mut actions, owes_frame) = self.dispatch_for_frame(ev, now, measure);
+        if std::mem::take(&mut self.paste_wanted) {
+            ctl.request_paste();
+        }
         // A page this input opened asks for what its opening asks.
         actions.extend(self.take_pending());
         if owes_frame {
