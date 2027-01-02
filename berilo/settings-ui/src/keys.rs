@@ -26,6 +26,9 @@ pub enum Shortcut {
     Reserved,
     Finder,
     Reader,
+    Back,
+    Forward,
+    Reload,
 }
 
 const ID_TAB_DIGIT: u16 = 10;
@@ -55,6 +58,9 @@ impl Shortcut {
             Shortcut::Reserved => 42,
             Shortcut::Finder => 43,
             Shortcut::Reader => 44,
+            Shortcut::Back => 45,
+            Shortcut::Forward => 46,
+            Shortcut::Reload => 47,
         }
     }
 
@@ -81,6 +87,9 @@ impl Shortcut {
             42 => Shortcut::Reserved,
             43 => Shortcut::Finder,
             44 => Shortcut::Reader,
+            45 => Shortcut::Back,
+            46 => Shortcut::Forward,
+            47 => Shortcut::Reload,
             _ => return None,
         })
     }
@@ -106,6 +115,22 @@ impl Shortcut {
         }
     }
 
+    /// The fixed combination of back, forward and reload (Alt+Left, Alt+Right,
+    /// Ctrl+R); `None` for any other action, and while the person gave that
+    /// combination to an action of their own.
+    pub fn page_combo(self, settings: &Settings) -> Option<Combo> {
+        let combo = match self {
+            Shortcut::Back => Combo::pressed(0xff51, false, false, true),
+            Shortcut::Forward => Combo::pressed(0xff53, false, false, true),
+            Shortcut::Reload => Combo::pressed(u32::from(b'r'), true, false, false),
+            _ => return None,
+        };
+        let taken = ShortcutId::ALL
+            .into_iter()
+            .any(|id| settings.combo(id) == Some(combo));
+        (!taken).then_some(combo)
+    }
+
     /// Every registered key combination under `settings`. None of them
     /// reaches the page.
     pub fn all(settings: &Settings) -> Vec<celestina_app::Shortcut> {
@@ -117,6 +142,11 @@ impl Shortcut {
         for id in ShortcutId::ALL {
             if let Some(combo) = settings.combo(id) {
                 register(&mut out, Shortcut::of(id), combo);
+            }
+        }
+        for action in [Shortcut::Back, Shortcut::Forward, Shortcut::Reload] {
+            if let Some(combo) = action.page_combo(settings) {
+                register(&mut out, action, combo);
             }
         }
         // The vault's gesture never reaches the page, whoever has it (7.5).

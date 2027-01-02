@@ -239,6 +239,15 @@ the real session. Nobody but the author runs Berilo against the session.
 - **Result:** not run
 - **Evidence:** [BER-6](../docs/evidence/2026-12-24-ber-6.md)
 
+### VAL-BER-34-1 — The page menu's keys
+- **Status:** pending
+- **Related implementation:** BER-34
+- **Requires:** BER-34 landed and Berilo restarted
+- **Procedure:** follow a link, press Alt+Left, then Alt+Right, then Ctrl+R, with the focus on the page and again in the address field; then repeat inside a glance (Alt+click a link).
+- **Pass condition:** back, forward and reload happen and the reload button turns; in a glance they act on the glance and the tab under it does not move.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-34.md)
+
 ### VAL-BER-6-3 — Removing and restoring sites
 
 - **Status:** pending

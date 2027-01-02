@@ -91,6 +91,8 @@ mod gesture_tests;
 mod glance;
 #[cfg(test)]
 mod glance_tests;
+#[cfg(test)]
+mod history_keys_tests;
 mod live;
 mod page_files;
 #[cfg(test)]
@@ -2826,6 +2828,9 @@ impl<E: Host + 'static> App for Browser<E> {
             // Closing closes what is in front.
             if action == Shortcut::CloseTab && self.tabs.glance().is_some() {
                 return self.close_glance(cx);
+            }
+            if self.glance_navigates(action) {
+                return;
             }
             let effects = self.ui.shortcut(action, &mut self.profile);
             self.apply(effects, cx);

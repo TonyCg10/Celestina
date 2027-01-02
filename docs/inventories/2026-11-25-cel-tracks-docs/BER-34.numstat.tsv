@@ -1,0 +1,33 @@
+# BER-34 exact change inventory
+
+Base revision	4c222fd6e8c7064a7cf92a1ea897b2b9c60ca5f1
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/settings-ui/src/keys.rs
+Pathspec	berilo/settings-ui/src/tests.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/bench.rs
+Pathspec	berilo/src/window/glance.rs
+Pathspec	berilo/src/window/history_keys_tests.rs
+Pathspec	berilo/ui/src/lib.rs
+Pathspec	berilo/ui/src/page_menu.rs
+Pathspec	berilo/ui/src/tests.rs
+Pathspec	docs/evidence/2027-01-02-ber-34.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-34.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+9	0	6162fc2a0f23ffd2a4dd8be075b9e87d26ce4ea6beb633c0760952fd364c955c	berilo/VALIDATION.md
+30	0	6d0acb7c279d79e058e8e9c7fba8f9a4fd6aa29cf73accf0114789003362e863	berilo/settings-ui/src/keys.rs
+3	0	c7135757b0a0a84111757e9b0b122cc5b8e7dd4064a79d30571545f534c9078a	berilo/settings-ui/src/tests.rs
+5	0	a3862f030d7a877810829286044994e39e30994dc2e0a2062dc295eb2fa7039e	berilo/src/window.rs
+4	1	0b8d16060787b6ca687a901f59fbb30f1e8b75f2e77a512e42b92e39457fb97e	berilo/src/window/bench.rs
+18	0	5e8b37787acbc4ece565f04253e34b192444235030aca3f4a6f5a3154e230470	berilo/src/window/glance.rs
+94	0	181e856f9d32f5fefc2160824b1dca2213b3601575d990b35c66eb3b0707740c	berilo/src/window/history_keys_tests.rs
+14	16	467260fdbfd3a38552ab2083a9ebe392d1b93c58a745f7f06d4b5305bce77b82	berilo/ui/src/lib.rs
+31	4	35ed8d02d97a92f7dd6e8f5f6d8f3b08d3bd72e51ada9da11c1cdc2956c797dc	berilo/ui/src/page_menu.rs
+1	1	88e442bdbe2196f97871d4970385f7d89d4d3f0e63c41715a43e2f836434edc6	berilo/ui/src/tests.rs
+40	0	a2f24487694fc7be79874d77f980a879505d41a28fce64540dde5a173dd47d9e	docs/evidence/2027-01-02-ber-34.md
+33	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-34.numstat.tsv
+1	0	bb71675642f24065f89690e0a3a49d7dd66bfbd764fd26858575cfbb9bcb87c6	docs/plans/active/2026-11-25-cel-tracks-docs.md

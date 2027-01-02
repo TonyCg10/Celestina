@@ -914,6 +914,12 @@ impl Ui {
             Shortcut::ZoomOut => vec![Effect::Zoom(Step::Out)],
             Shortcut::ZoomReset => vec![Effect::Zoom(Step::Reset)],
             Shortcut::Home => self.home_button(profile),
+            Shortcut::Back => self.history.0.then_some(Effect::Back).into_iter().collect(),
+            Shortcut::Forward => {
+                let walk = self.history.1.then_some(Effect::Forward);
+                walk.into_iter().collect()
+            }
+            Shortcut::Reload => vec![Effect::Reload],
             Shortcut::Reserved => Vec::new(),
         }
     }
@@ -982,22 +988,14 @@ impl Ui {
         if let Some(effects) = self.safety_click(key) {
             return effects;
         }
-        if key == k_back() {
-            return if self.history.0 {
-                vec![Effect::Back]
-            } else {
-                Vec::new()
-            };
-        }
-        if key == k_forward() {
-            return if self.history.1 {
-                vec![Effect::Forward]
-            } else {
-                Vec::new()
-            };
-        }
-        if key == k_reload() {
-            return vec![Effect::Reload];
+        for (button, action) in [
+            (k_back(), Shortcut::Back),
+            (k_forward(), Shortcut::Forward),
+            (k_reload(), Shortcut::Reload),
+        ] {
+            if key == button {
+                return self.shortcut_effects(action, profile);
+            }
         }
         if key == address::k_address() {
             return self.begin_address(profile);

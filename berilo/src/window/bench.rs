@@ -59,6 +59,7 @@ pub(super) struct Fake {
     pub(super) inputs: Vec<InputEvent>,
     /// `back` and `forward`, in order (`true`: forward).
     pub(super) history: Vec<bool>,
+    pub(super) reloads: Vec<ViewId>,
     /// What `take_popup` hands over: opener, pop-up.
     pub(super) popup: Option<(ViewId, ViewId)>,
     /// What `take_float` hands over: opener, floating window.
@@ -178,7 +179,9 @@ impl Engine for Fake {
     fn forward(&mut self, _: ViewId) {
         self.history.push(true);
     }
-    fn reload(&mut self, _: ViewId) {}
+    fn reload(&mut self, view: ViewId) {
+        self.reloads.push(view);
+    }
     fn stop(&mut self, _: ViewId) {}
     fn take_float(&mut self, opener: ViewId) -> Option<ViewId> {
         self.float.take_if(|(from, _)| *from == opener).map(|p| p.1)

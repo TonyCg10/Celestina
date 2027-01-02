@@ -9,7 +9,7 @@ use celestina_app::MenuItem;
 use super::{
     settings::engine_label,
     tabs::{item, known_icon, Menu},
-    MenuAction, Ui,
+    MenuAction, Shortcut, Ui,
 };
 use crate::copy;
 use crate::prefs::ShortcutId;
@@ -274,21 +274,28 @@ impl Ui {
             rows.push(row, PageAction::Float);
         }
         let (back, forward) = self.history;
+        let keyed_as = |mut row: MenuItem, action: Shortcut| {
+            row.key = copy::KEY_NAMES.label(action.page_combo(self.settings_values()));
+            row
+        };
         rows.push(
-            enabled(keyed(item(copy::PAGE_BACK, "chevron-left"), "Alt+←"), back),
+            enabled(
+                keyed_as(item(copy::PAGE_BACK, "chevron-left"), Shortcut::Back),
+                back,
+            ),
             PageAction::Back,
         );
         if on_page {
             rows.push(
                 enabled(
-                    keyed(item(copy::PAGE_FORWARD, "chevron-right"), "Alt+→"),
+                    keyed_as(item(copy::PAGE_FORWARD, "chevron-right"), Shortcut::Forward),
                     forward,
                 ),
                 PageAction::Forward,
             );
         }
         rows.push(
-            keyed(item(copy::PAGE_RELOAD, "view-refresh"), &ctrl('r')),
+            keyed_as(item(copy::PAGE_RELOAD, "view-refresh"), Shortcut::Reload),
             PageAction::Reload,
         );
         if !on_page {
@@ -378,6 +385,26 @@ mod tests {
                 copy::PAGE_PRINT
             ]
         );
+    }
+
+    #[test]
+    fn the_history_and_reload_rows_name_their_keys_while_free() {
+        let mut profile = Profile::new(ProfileId("p".into()), "P");
+        profile.add_space("Uno", "folder");
+        let mut ui = Ui::new(&profile);
+        let keys = |ui: &mut Ui| {
+            let items = ui.page_menu(VIEW, PageMenu::default(), &profile, &[]);
+            let keys = items.into_iter().take(3).map(|i| i.key);
+            keys.collect::<Vec<_>>()
+        };
+        let named = |k: &str| Some(k.to_owned());
+        let all = [named("Alt+←"), named("Alt+→"), named("Ctrl+R")];
+        assert_eq!(keys(&mut ui), all);
+        let mut values = ui.settings_values().clone();
+        let reload = Shortcut::Reload.page_combo(&values);
+        assert_eq!(values.set_combo(ShortcutId::Print, reload), Ok(()));
+        ui.set_settings_values(values);
+        assert_eq!(keys(&mut ui)[2], None);
     }
 
     #[test]

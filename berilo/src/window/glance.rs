@@ -9,6 +9,7 @@ use celestina_ui::View;
 use super::{now_secs, page_key, windows::Drawn, Browser, Host};
 use crate::{
     blocker::shorteners,
+    prefs_ui::Shortcut,
     ui,
     web::glance::{self, Gesture, Head},
 };
@@ -18,6 +19,23 @@ impl<E: Host> Browser<E> {
     pub(super) fn front_view(&self) -> Option<ViewId> {
         let glance = self.tabs.glance().map(|g| g.view);
         glance.or_else(|| self.active_view())
+    }
+
+    /// Back, forward and reload act on a glance in front, never on the page
+    /// it covers. True when `action` was one of them and a glance took it.
+    pub(super) fn glance_navigates(&mut self, action: Shortcut) -> bool {
+        let Some(view) = self.tabs.glance().map(|g| g.view) else {
+            return false;
+        };
+        let (back, forward) = self.history.get(&view).copied().unwrap_or_default();
+        match action {
+            Shortcut::Back if back => self.engine.back(view),
+            Shortcut::Forward if forward => self.engine.forward(view),
+            Shortcut::Reload => self.engine.reload(view),
+            Shortcut::Back | Shortcut::Forward => {}
+            _ => return false,
+        }
+        true
     }
 
     /// Whether the tab's page is covered, by Berilo or by a glance.
