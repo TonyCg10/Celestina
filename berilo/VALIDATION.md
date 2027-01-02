@@ -1357,3 +1357,12 @@ None yet.
 - **Pass condition:** pages follow each change and the model is asked for again when needed.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-33-1 — Importing again adds only what is new
+- **Status:** pending
+- **Related implementation:** BER-33
+- **Requires:** BER-33 landed and Berilo restarted
+- **Procedure:** import from the settings, count the pins, tabs and bookmarks, add one pinned tab in Floorp, close Floorp and import again.
+- **Pass condition:** only the new pin appears; no space, tab or bookmark is repeated.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-33.md)

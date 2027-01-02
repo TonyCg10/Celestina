@@ -1,0 +1,21 @@
+# BER-33 exact change inventory
+
+Base revision	5817e03d478ad837b17588b838b3359eaaf87967
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/ui/src/import.rs
+Pathspec	berilo/ui/src/tests.rs
+Pathspec	docs/evidence/2027-01-02-ber-33.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-33.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+2	0	5db42c19fecef5b8d47c7965ce820f62a4d47d31b88107fe06831934c4e94901	berilo/STATUS.md
+9	0	f61beb334dc6e289f43d707b9c96b3962e3c5a16e22515a185f82a09d7de3be6	berilo/VALIDATION.md
+107	11	2f75d77fdfcf85aca3ba53b914640365ab53f7485c533ccd3c1f38bf9ac5e5c2	berilo/ui/src/import.rs
+108	0	b0cf69bde48107a92be48bb32c5b752d3a664dbe11d47838ff088d200ea10020	berilo/ui/src/tests.rs
+43	0	13a25ab0367e3d3e1e1b35692ac9a9d3e4b91d53b5a34b127f4cca077097243e	docs/evidence/2027-01-02-ber-33.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-33.numstat.tsv
+1	0	fd55f1d5884505b9209392114dfbd66df756d2f0fc6d7d447f0f0e3c9c98d2f7	docs/plans/active/2026-11-25-cel-tracks-docs.md

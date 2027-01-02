@@ -68,6 +68,8 @@
   its place. Inner frames stay as they were. `it_translates_a_fixture` of the CEF harness needs
   `BERILO_TEST_MODELS`, a folder of models as Berilo keeps them, and skips itself without it. Not seen on screen,
   not run against a real site.
+- Importing again adds only what the profile lacks: pins and tabs by address, spaces and bookmark folders
+  by name (BER-33). Not seen on screen.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

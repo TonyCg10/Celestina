@@ -1416,6 +1416,114 @@ fn import_card_skip_closes_and_go_asks_for_the_browsers() {
     assert_eq!(ui.request_import(), vec![Effect::ImportScan]);
 }
 
+/// What a browser hands over: one pin and one space with the given pages.
+fn browsed(space_urls: &[&str]) -> berilo_core::import::Imported {
+    let mut space = Space::new(SpaceId(1), "Zen space");
+    for (id, url) in (2..).zip(space_urls) {
+        space.tabs.push(Tab::new(TabId(id), *url));
+    }
+    berilo_core::import::Imported {
+        profile: ProfileId("personal".into()),
+        spaces: vec![space],
+        pinned: vec![Tab::new(TabId(1), "https://pinned.example/")],
+        bookmarks: Default::default(),
+        next_id: 9,
+    }
+}
+
+#[test]
+fn importing_again_adds_only_the_new_pages() {
+    let mut p = profile(2);
+    let first = ["https://z.example/", "https://y.example/"];
+    assert_eq!(import::merge(&mut p, browsed(&first)), 3);
+    let once = p.clone();
+    assert_eq!(import::merge(&mut p, browsed(&first)), 0);
+    assert_eq!(p, once);
+    let more = [
+        "https://z.example/",
+        "https://pinned.example/",
+        "https://new.example/",
+    ];
+    assert_eq!(import::merge(&mut p, browsed(&more)), 1);
+    assert_eq!(p.spaces.len(), once.spaces.len());
+    let urls: Vec<&str> = p.spaces[2].tabs.iter().map(|t| t.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://z.example/",
+            "https://y.example/",
+            "https://new.example/"
+        ]
+    );
+}
+
+#[test]
+fn importing_bookmarks_again_repeats_nothing() -> Result<(), Box<dyn std::error::Error>> {
+    use berilo_core::{bookmarks::Node, Bookmarks};
+    let mark = |url: &str| Node::Bookmark {
+        title: url.into(),
+        url: url.into(),
+    };
+    let folder = |title: &str, children: Vec<Node>| Node::Folder {
+        title: title.into(),
+        children,
+    };
+    let dir = std::env::temp_dir().join(format!("berilo-reimport-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let tree = |extra: &[&str]| {
+        let mut work = vec![mark("https://a.example/")];
+        work.extend(extra.iter().map(|u| mark(u)));
+        Bookmarks {
+            roots: vec![
+                folder("Menu", vec![folder("Work", work)]),
+                // Firefox allows two folders of one name side by side.
+                folder("Twin", vec![mark("https://one.example/")]),
+                folder("Twin", vec![mark("https://two.example/")]),
+                mark("https://loose.example/"),
+            ],
+        }
+    };
+    import::store_bookmarks(&dir, tree(&[]))?;
+    let path = dir.join("marcadores.json");
+    let once = Bookmarks::load(&path)?;
+    assert_eq!(once, tree(&[]));
+    import::store_bookmarks(&dir, tree(&[]))?;
+    assert_eq!(Bookmarks::load(&path)?, once);
+    import::store_bookmarks(&dir, tree(&["https://b.example/"]))?;
+    assert_eq!(Bookmarks::load(&path)?, tree(&["https://b.example/"]));
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
+#[test]
+fn a_full_bookmark_file_keeps_what_it_had() -> Result<(), Box<dyn std::error::Error>> {
+    use berilo_core::{
+        bookmarks::{Node, MAX_NODES},
+        Bookmarks,
+    };
+    let mark = |url: String| Node::Bookmark {
+        title: String::new(),
+        url,
+    };
+    let menu = |url: &str| Node::Folder {
+        title: "Menu".into(),
+        children: vec![mark(url.into())],
+    };
+    let dir = std::env::temp_dir().join(format!("berilo-full-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut roots = vec![menu("https://a.example/")];
+    roots.extend((2..MAX_NODES).map(|n| mark(format!("https://{n}.example/"))));
+    let full = Bookmarks { roots };
+    import::store_bookmarks(&dir, full.clone())?;
+    let more = Bookmarks {
+        roots: vec![menu("https://new.example/")],
+    };
+    import::store_bookmarks(&dir, more)?;
+    assert_eq!(Bookmarks::load(&dir.join("marcadores.json"))?, full);
+    std::fs::remove_dir_all(&dir)?;
+    Ok(())
+}
+
 #[test]
 fn imported_spaces_and_pins_get_fresh_ids() {
     let mut p = profile(2);
