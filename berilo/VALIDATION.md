@@ -1285,3 +1285,75 @@ None yet.
 - **Pass condition:** Selenita opens the PNG with the whole page painted; the view returns to its size and scroll; the card says so when the page grew.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-31.md)
+
+## VAL-BER-32-1 — A page and a link reach the phone
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted; Magnetita daemon restarted, a phone paired
+- **Procedure:** with a phone connected, use the page menu and a link menu row that sends to the phone; disconnect it and open the menus again.
+- **Pass condition:** the address is on the phone's clipboard; with no phone Berilo says so and sends nothing.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-2 — An image reaches the phone
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted; Magnetita daemon restarted, a phone paired
+- **Procedure:** use an image's menu row that sends it to the phone, accept it there, then close Berilo.
+- **Pass condition:** the picture arrives whole and `~/.cache/berilo/telefono/` is empty.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-3 — The floating video from Berilo
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted
+- **Procedure:** on a playing video press `"Ventana flotante"`, move and resize the window, use its controls, bring it back from the address bar button; repeat from the menu row.
+- **Pass condition:** the video plays in the small window over other apps and returns to the page still playing.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-4 — A site's own button and a video in a frame
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted
+- **Procedure:** use a site's own picture in picture button, then float a video embedded from another site; lock the session while one floats.
+- **Pass condition:** both float and return; the lock covers the window.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-5 — Translation models are asked for first
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted
+- **Procedure:** open a page in English, press the translate button, refuse, press again and accept.
+- **Pass condition:** nothing is downloaded before you accept; the card shows the size and progress; a cancelled download leaves nothing.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-6 — A page is translated on this machine
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted
+- **Procedure:** translate a long page with forms and links, press `"Ver original"`, set `"Traducir siempre"` and reload.
+- **Pass condition:** the text changes in place with the layout kept, fields keep what you typed, the original comes back, the rule translates by itself.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-7 — Translation with no network
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted
+- **Procedure:** with the models present, disconnect the network and translate a page already loaded.
+- **Pass condition:** the page is translated.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)
+
+## VAL-BER-32-8 — The translation settings
+- **Status:** pending
+- **Related implementation:** BER-32
+- **Requires:** BER-32 landed and Berilo restarted
+- **Procedure:** in General, turn the offer off and on, change the target language, remove a rule and delete a downloaded model.
+- **Pass condition:** pages follow each change and the model is asked for again when needed.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-01-ber-32.md)

@@ -365,6 +365,8 @@ impl<E: Host> Browser<E> {
             Event::ChooseFolder(id) => return self.ui.settings_type(id),
             Event::Action(action) => match action {
                 ActionId::VaultNever => self.forget_never(),
+                ActionId::TranslateAlways => self.rule_adding(),
+                ActionId::TranslateNever => return self.never_adding(),
                 ActionId::HomeRestore => self.profile.settings.home_hidden.clear(),
                 ActionId::DarkSites => {
                     return self.ui.open_dark_sites(self.guard.dark_sites());
@@ -444,7 +446,7 @@ impl<E: Host> Browser<E> {
             }
             Event::ListAdd(..) | Event::ListRemove(..) | Event::ListExtra(..) => {}
             // Turned into effects by the page's own state.
-            Event::Changed(_) | Event::Menu(..) | Event::Fill(..) => {}
+            Event::Changed(_) | Event::Menu(..) | Event::Languages(_) | Event::Fill(..) => {}
         }
         Vec::new()
     }

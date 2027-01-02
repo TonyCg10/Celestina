@@ -2212,6 +2212,47 @@ mod settings_page {
     }
 
     /// The window for `ui`, built for `theme` at `size`.
+    fn rules_shown() -> crate::web::translate_rules::Shown {
+        use crate::web::translate_rules::{Models, RuleRow, Shown};
+        use berilo_translate::Lang;
+        let (en, es) = (Lang::ENGLISH, Lang::SPANISH);
+        let rule = |from, to, models| RuleRow { from, to, models };
+        Shown {
+            always: vec![
+                rule(en, es, Models::Waiting),
+                rule(es, en, Models::ThroughEnglish),
+            ],
+            never: vec![en],
+            kept: berilo_translate::catalogue::models()
+                .iter()
+                .take(2)
+                .map(|model| (model, false))
+                .collect(),
+            dialog: None,
+        }
+    }
+
+    #[test]
+    fn the_translation_rows_wait_for_pages_that_can_be_translated() {
+        let (mut ui, p) = opened();
+        let mut words = copy::SETTINGS_WORDS.iter();
+        let add = words.find(|w| w.id == "translate_never");
+        let add = add.map_or("", |w| w.title);
+        assert!(!add.is_empty());
+        let has = |ui: &Ui, text: &str| shown_texts(ui, &p).iter().any(|t| t == text);
+        assert!(!has(&ui, add));
+        ui.settings_search(add);
+        assert!(!has(&ui, add), "the search finds no row that is not there");
+        ui.settings_search("");
+        ui.set_translation(Some(crate::web::translate_rules::Shown::default()));
+        assert!(has(&ui, copy::RULES_NONE) && has(&ui, copy::RULES_NONE_NOTE));
+        assert!(has(&ui, copy::KEPT_NONE) && has(&ui, copy::KEPT_NONE_NOTE));
+        ui.set_translation(Some(rules_shown()));
+        assert!(has(&ui, copy::RULE_WAITS) && has(&ui, copy::RULE_THROUGH) && has(&ui, add));
+        assert!(!has(&ui, copy::RULES_NONE) && !has(&ui, copy::KEPT_NONE));
+        assert!(has(&ui, copy::KEPT_ENGINE) && has(&ui, &copy::language_title("es")));
+    }
+
     #[test]
     fn every_page_fits() {
         use crate::MIN_SIZE;
@@ -2259,6 +2300,14 @@ mod settings_page {
         let (mut hits, _) = opened();
         hits.settings_search("sin");
         pages.push(("search".to_owned(), hits));
+
+        let (mut ruled, _) = opened();
+        ruled.set_translation(Some(rules_shown()));
+        pages.push(("General with rules".to_owned(), ruled));
+
+        let (mut bare, _) = opened();
+        bare.set_translation(Some(crate::web::translate_rules::Shown::default()));
+        pages.push(("General without rules".to_owned(), bare));
 
         let (mut ask, mut q) = opened();
         goes_to(&mut ask, &mut q, Section::Privacy);
@@ -2698,6 +2747,8 @@ mod sidebar_width {
                         let mut ui = at_width(&p, width);
                         ui.note_active(&p, Some(id));
                         ui.safety.share_active = true;
+                        ui.web.floating = Some(id);
+                        ui.web.translate = vec![(id, true)];
                         ui.set_recording([(id, true)].into());
                         let what = format!("{url} {density:?} {scale} {width}");
                         let size = theme.type_scale.body;
@@ -2720,6 +2771,42 @@ mod sidebar_width {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_floating_video_lights_its_own_tabs_button_alone() {
+        let (p, id) = page_tab("https://example.com/");
+        let mut ui = at_width(&p, 276);
+        ui.note_active(&p, Some(id));
+        let key = address::k_float();
+        ui.web.floating = Some(TabId(id.0 + 1));
+        assert!(node(&window_of(&ui, &p), key).is_none());
+        ui.web.floating = Some(id);
+        assert!(node(&window_of(&ui, &p), key).is_some());
+        let mut p = p;
+        let effects = ui.event(&UiEvent::Click(key), &mut p);
+        assert_eq!(effects, vec![Effect::BringFloat]);
+        // At rest again, a video that plays offers the same button.
+        ui.web.floating = None;
+        assert!(node(&window_of(&ui, &p), key).is_none());
+        ui.web.floatable = true;
+        assert!(node(&window_of(&ui, &p), key).is_some());
+        let effects = ui.event(&UiEvent::Click(key), &mut p);
+        assert_eq!(effects, vec![Effect::FloatVideo]);
+    }
+
+    #[test]
+    fn a_page_that_can_be_translated_has_its_button_in_its_own_tab() {
+        let (mut p, id) = page_tab("https://example.com/");
+        let mut ui = at_width(&p, 276);
+        ui.note_active(&p, Some(id));
+        let key = translate::k_translate();
+        ui.web.translate = vec![(TabId(id.0 + 1), false)];
+        assert!(node(&window_of(&ui, &p), key).is_none());
+        ui.web.translate = vec![(id, false)];
+        assert!(node(&window_of(&ui, &p), key).is_some());
+        let effects = ui.event(&UiEvent::Click(key), &mut p);
+        assert_eq!(effects, vec![Effect::TranslateCard]);
     }
 
     #[test]

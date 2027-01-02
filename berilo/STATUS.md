@@ -55,6 +55,19 @@
   SponsorBlock (off from the factory); right-button mouse gestures; full-page capture opened in
   Selenita. The page work runs in Berilo's isolated world without `Runtime.enable` (BER-31; threat
   model 6.7 to 6.11). Not seen on screen, not run against a real site.
+- Menu rows send a page's, a link's or an image to a connected phone through Magnetita (BER-32;
+  `berilo-phone`, threat model 6.12). Not seen on screen, not run against a phone.
+- A site's own button floats its video in a layer over everything (BER-32; `web/src/float.rs`, threat
+  model 6.13). Berilo's own button and page menu row do it for a video that plays, through a script in the
+  isolated world (`src/window/float_offer.rs`, `world/script/float.js`); a video of another site's frame fills its
+  tab's view there, without playback controls. The CEF harness covers both requests. Not seen on screen, not run
+  against a real site.
+- Pages are translated on this machine (BER-32; `berilo-translate`, threat model 6.14 to 6.16): a button offers it
+  or a rule does it alone, the models are fetched after a yes and run in a confined view
+  (`engine/src/cef/translator.rs`), and a script in the isolated world reads the text and puts the translation in
+  its place. Inner frames stay as they were. `it_translates_a_fixture` of the CEF harness needs
+  `BERILO_TEST_MODELS`, a folder of models as Berilo keeps them, and skips itself without it. Not seen on screen,
+  not run against a real site.
 - Every choice lives in `ajustes.toml` (BER-11): `berilo-settings` holds the
   registry and the file, `berilo-settings-ui` draws the page from it, and each
   consumer reads its values there. The eight cases no setting reaches are in

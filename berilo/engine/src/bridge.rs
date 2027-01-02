@@ -266,6 +266,8 @@ pub enum BridgeMessage {
     ViewerAct(ViewerAct),
     /// A video key, or the script that takes them; no setting changes by it.
     Video(VideoMessage),
+    /// What the floating window's video does, for Berilo's controls.
+    FloatState(FloatState),
     /// The page's images, as `berilo-gallery` reads them; all of it is the
     /// page's word.
     GalleryList(String),
@@ -367,6 +369,19 @@ fn viewer_source(arg: Option<Arg>) -> Option<ViewerSource> {
         url: url.to_owned(),
         media,
     })
+}
+
+/// The longest video the controls tell the time of.
+const MAX_FLOAT_SECONDS: f64 = 359_999.0;
+
+/// What the floating window's video does now, in whole seconds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloatState {
+    pub paused: bool,
+    pub muted: bool,
+    pub at: u32,
+    /// 0 when it has no end, as a live one.
+    pub length: u32,
 }
 
 fn video(args: impl Iterator<Item = Arg>, arity: usize) -> Option<VideoMessage> {
@@ -552,6 +567,21 @@ pub fn parse(kind: &str, args: Vec<Arg>) -> Option<BridgeMessage> {
             })
         }
         "video" => BridgeMessage::Video(video(it, arity)?),
+        "float-state" => {
+            exact(4)?;
+            let mut flag = || match it.next() {
+                Some(Arg::Bool(on)) => Some(on),
+                _ => None,
+            };
+            let (paused, muted) = (flag()?, flag()?);
+            let mut seconds = || Some(number(it.next())?.clamp(0.0, MAX_FLOAT_SECONDS) as u32);
+            BridgeMessage::FloatState(FloatState {
+                paused,
+                muted,
+                at: seconds()?,
+                length: seconds()?,
+            })
+        }
         "zoom-find" => {
             exact(1)?;
             BridgeMessage::ZoomFind(Box::new(zoom_find(it.next())?))
@@ -1037,5 +1067,25 @@ mod tests {
         assert_eq!(flood.len(), 1);
         flood.forget(1);
         assert!(flood.is_empty());
+    }
+
+    #[test]
+    fn the_floating_video_s_state_is_whole_and_bounded() {
+        let said = |args: [Arg; 4]| match parse("float-state", args.into()) {
+            Some(BridgeMessage::FloatState(s)) => Some((s.paused, s.muted, s.at, s.length)),
+            _ => None,
+        };
+        let (yes, no) = (|| Arg::Bool(true), || Arg::Bool(false));
+        let num = Arg::Num;
+        assert_eq!(
+            said([yes(), no(), num(84.0), num(250.0)]),
+            Some((true, false, 84, 250))
+        );
+        assert_eq!(
+            said([no(), no(), num(-3.0), num(1e12)]),
+            Some((false, false, 0, 359_999))
+        );
+        assert_eq!(said([no(), no(), num(f64::NAN), num(0.0)]), None);
+        assert_eq!(said([no(), num(0.0), num(0.0), num(0.0)]), None);
     }
 }

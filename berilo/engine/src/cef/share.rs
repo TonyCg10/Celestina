@@ -7,7 +7,7 @@ use std::{cell::RefCell, collections::HashSet};
 
 use cef::*;
 
-use super::bridge_cef;
+use super::{bridge_cef, region};
 
 pub const FRAME: &str = "berilo-share-frame";
 pub const ACK: &str = "berilo-share-ack";
@@ -37,22 +37,8 @@ pub fn send(browser: &Browser, frame_id: &str, width: u32, height: u32, rgba: &[
     let Some(frame) = browser.frame_by_identifier(Some(&frame_id.into())) else {
         return false;
     };
-    let Some(builder) = shared_process_message_builder_create(Some(&FRAME.into()), HEADER + pixels)
-    else {
-        return false;
-    };
-    let memory = builder.memory().cast::<u8>();
-    if builder.is_valid() == 0 || memory.is_null() || builder.size() < HEADER + pixels {
-        return false;
-    }
-    // SAFETY: the builder owns `size()` writable bytes at `memory` until
-    // `build`, checked above to hold the header and the pixels; nothing else
-    // aliases them on this thread.
-    let region = unsafe { std::slice::from_raw_parts_mut(memory, HEADER + pixels) };
-    region[..4].copy_from_slice(&width.to_le_bytes());
-    region[4..HEADER].copy_from_slice(&height.to_le_bytes());
-    region[HEADER..].copy_from_slice(rgba);
-    let Some(mut message) = builder.build() else {
+    let (width, height) = (width.to_le_bytes(), height.to_le_bytes());
+    let Some(mut message) = region::message(FRAME, &[&width, &height, rgba]) else {
         return false;
     };
     frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
@@ -87,22 +73,17 @@ pub fn deliver(frame: &Frame, message: &ProcessMessage) -> bool {
 }
 
 fn take(frame: &Frame, message: &ProcessMessage) -> Option<()> {
-    let region = message.shared_memory_region()?;
-    let memory = region.memory().cast::<u8>();
-    if region.is_valid() == 0 || memory.is_null() || region.size() < HEADER {
-        return None;
-    }
-    // SAFETY: the region maps `size()` readable bytes at `memory` while the
-    // message lives, which outlasts this call.
-    let bytes = unsafe { std::slice::from_raw_parts(memory, region.size()) };
-    let width = u32::from_le_bytes(bytes[..4].try_into().ok()?);
-    let height = u32::from_le_bytes(bytes[4..HEADER].try_into().ok()?);
-    let pixels = (width as usize)
-        .checked_mul(height as usize)?
-        .checked_mul(4)?;
-    if width > MAX_WIDTH || height > MAX_HEIGHT || bytes.len() < HEADER + pixels {
-        return None;
-    }
-    bridge_cef::deliver_frame(frame, width, height, &bytes[HEADER..HEADER + pixels]);
-    Some(())
+    region::read(message, |bytes| {
+        let (size, pixels) = bytes.split_at_checked(HEADER)?;
+        let width = u32::from_le_bytes(size[..4].try_into().ok()?);
+        let height = u32::from_le_bytes(size[4..].try_into().ok()?);
+        let len = (width as usize)
+            .checked_mul(height as usize)?
+            .checked_mul(4)?;
+        if width > MAX_WIDTH || height > MAX_HEIGHT {
+            return None;
+        }
+        bridge_cef::deliver_frame(frame, width, height, pixels.get(..len)?);
+        Some(())
+    })?
 }

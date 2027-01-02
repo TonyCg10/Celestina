@@ -3,6 +3,8 @@
 
 use std::{collections::BTreeMap, path::PathBuf};
 
+use berilo_translate::{Batch, BatchId, Kind, Model, Route, Told};
+
 use crate::policy::Policy;
 
 pub use berilo_zoom::{Look, Sample, Unseen};
@@ -22,6 +24,10 @@ pub const RESOLVED_MAX: usize = 16;
 
 /// The samples taken at once, in every window: two of the zoom's searches.
 pub const SAMPLES_MAX: usize = 10;
+
+/// The files of a translation model, as `berilo_translate::store::load` reads
+/// and checks them.
+pub type ModelFiles = Vec<(Kind, Vec<u8>)>;
 
 /// `text` cut to `max` characters; `None` when empty.
 pub fn page_text(text: &str, max: usize) -> Option<String> {
@@ -439,6 +445,11 @@ pub enum EngineEvent {
         id: FetchId,
         result: Result<Vec<u8>, FetchError>,
     },
+    /// A model's fetch (`CefEngine::fetch_model`) has this many bytes so far.
+    FetchProgress {
+        id: FetchId,
+        received: u64,
+    },
     /// A site icon asked with `fetch_icon` ended: its RGBA pixels within the
     /// favicon bounds, or `None`.
     Icon {
@@ -459,6 +470,12 @@ pub enum EngineEvent {
         id: u32,
         look: Look,
     },
+    /// The translator needs this model's files: answered with
+    /// [`Engine::hand_model`], within 30 s. It comes again each time the
+    /// translator opens.
+    ModelWanted(&'static Model),
+    /// What came back of an [`Engine::translate`].
+    Translated(Told),
     /// A page bridge message (a hint; see `bridge`), from the frame CEF
     /// attributes it to.
     Bridge {
@@ -553,6 +570,10 @@ pub enum Request {
         /// link the person opened in a tab.
         popup: bool,
     },
+    /// The page's `documentPictureInPicture.requestWindow`: the window is
+    /// made and waits in [`Engine::take_float`]. The size it asked for is
+    /// not told.
+    Float,
     /// Permissions Berilo may ask about (5.3); every other kind was denied
     /// in the engine without asking. `Allow` grants all of `kinds`.
     Permission {
@@ -737,7 +758,7 @@ pub enum FetchError {
     Status(u16),
     #[error("the answer was larger than allowed")]
     TooLarge,
-    #[error("the address is not https")]
+    #[error("the address is not one this fetch may go to")]
     NotHttps,
     #[error("the fetch took too long")]
     TimedOut,
@@ -816,7 +837,11 @@ pub trait Engine {
     fn take_popup(&mut self, _opener: ViewId, _url: &str) -> Option<ViewId> {
         None
     }
-    /// Closes every pop-up nobody took: Berilo refused it.
+    /// The floating window `opener`'s page just made, still joined to it.
+    fn take_float(&mut self, _opener: ViewId) -> Option<ViewId> {
+        None
+    }
+    /// Closes every pop-up and floating window nobody took: Berilo refused it.
     fn close_unclaimed_popups(&mut self) {}
     /// Whether a click may make a joined pop-up at all (the settings).
     fn set_popups(&mut self, _allowed: bool) {}
@@ -912,7 +937,8 @@ pub trait Engine {
     /// script and nothing of it is heard. Where it runs it is not stopped.
     fn world_off(&mut self, _view: ViewId, _feature: berilo_world::Feature) {}
     /// Sends a text to a feature's script in the document `frame` of a
-    /// [`EngineEvent::World`]; `false` when that document is gone. Never a
+    /// [`EngineEvent::World`], waiting there while it navigates; `false` when
+    /// that document is gone or has no more room for what waits. Never a
     /// secret: a page might read it (threat model 6.7).
     fn world_send(
         &mut self,
@@ -923,9 +949,46 @@ pub trait Engine {
     ) -> bool {
         false
     }
+    /// [`Engine::world_send`], in the place of what of that feature still
+    /// waits in the document.
+    fn world_send_anew(
+        &mut self,
+        _view: ViewId,
+        _frame: berilo_world::FrameId,
+        _feature: berilo_world::Feature,
+        _text: &str,
+    ) -> bool {
+        false
+    }
+    /// The person pressed Berilo's own control to float the video of `frame`, a
+    /// document whose [`berilo_world::Feature::Float`] script spoke: its page
+    /// is lent that press, for this one call. Never for anything else a page
+    /// or a script says (threat model 6.13).
+    fn world_float(
+        &mut self,
+        _view: ViewId,
+        _frame: berilo_world::FrameId,
+    ) -> berilo_world::Pressed {
+        berilo_world::Pressed::Gone
+    }
     /// Reads what the site of the view's top page stored about consent; the
     /// answer comes as one [`EngineEvent::Consent`] with `id`.
     fn read_consent(&mut self, _view: ViewId, _id: u32) {}
+    /// Translates `batch` by `route`, on this machine, in a confined view
+    /// without network. Batches go one after another, each block coming back as
+    /// it is ready ([`EngineEvent::Translated`]) until the batch's end, which
+    /// always comes unless it is stopped. The models are asked for with
+    /// [`EngineEvent::ModelWanted`]. Batch 0: nothing will come (an engine that
+    /// translates nothing).
+    fn translate(&mut self, _route: Route, _batch: Batch) -> BatchId {
+        BatchId(0)
+    }
+    /// Nobody waits for `batch` any more: it gives no more events.
+    fn stop_translating(&mut self, _batch: BatchId) {}
+    /// The files of a model the translator asked for; `None` when they cannot
+    /// be read, which ends every batch that needs it. Dropped when it waits for
+    /// none or another.
+    fn hand_model(&mut self, _model: &'static Model, _files: Option<ModelFiles>) {}
     /// What happened since the last call, oldest first.
     fn drain(&mut self) -> Vec<EngineEvent>;
 }

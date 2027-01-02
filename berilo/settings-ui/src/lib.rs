@@ -43,6 +43,10 @@ pub const LIST_FIELDS: [FieldId; 3] = [FieldId(0xBE22), FieldId(0xBE23), FieldId
 pub struct Facts {
     /// A row's line under its title, in place of the copy's.
     pub notes: Vec<(&'static str, String)>,
+    /// A row's title, in place of the copy's.
+    pub titles: Vec<(&'static str, &'static str)>,
+    /// A card's label, by section and group, in place of the copy's.
+    pub groups: Vec<(Section, usize, String)>,
     pub disabled: Vec<&'static str>,
     pub hidden: Vec<&'static str>,
     pub live: Vec<(LiveId, bool)>,
@@ -70,6 +74,8 @@ pub enum Event {
     ListExtra(ActionId, usize),
     /// Open this menu under `Key`; the picked index goes to [`Page::pick`].
     Menu(Key, &'static str, Vec<MenuItem>),
+    /// Open the menu of languages under `Key`; the window sets the value.
+    Languages(Key),
     ChooseFolder(&'static str),
     /// The search field changed: give its text to [`Page::search`].
     ReadSearch,
@@ -225,6 +231,9 @@ pub(crate) fn label_of(
     settings: &Settings,
     texts: &Texts,
 ) -> String {
+    if let Value::Language(lang) = value {
+        return (texts.language)(lang.code());
+    }
     if let Value::Engine(keyword) = value {
         let house = texts.engines.iter().find(|(k, _)| *k == keyword.as_str());
         return house
@@ -490,6 +499,7 @@ impl Page {
                 self.offer(setting, settings, Value::Switch(on))
             }
             Kind::Choice { .. } | Kind::Engine => self.menu(key, setting, settings),
+            Kind::Language => vec![Event::Languages(key)],
             Kind::Action(action) if lists::owned(action) => self.open_list(action),
             Kind::Action(action) => vec![Event::Action(action)],
             Kind::Shortcut(id) => {

@@ -50,6 +50,8 @@ pub enum Value {
     Text(usize, String),
     /// A search engine, by keyword.
     Engine(String),
+    /// A language pages are translated into.
+    Language(berilo_translate::Lang),
 }
 
 /// Where the text of an option is asked for.
@@ -83,6 +85,10 @@ pub enum ActionId {
     PackageBlocked,
     ImportBrowsers,
     VaultNever,
+    /// Adds an "always translate" rule.
+    TranslateAlways,
+    /// Adds a language translation is never offered for.
+    TranslateNever,
 }
 
 /// A switch whose value lives outside the file (the profile).
@@ -99,6 +105,8 @@ pub enum Kind {
         text: Option<TextId>,
     },
     Engine,
+    /// A language of the translation catalogue, from a menu of the window's.
+    Language,
     Action(ActionId),
     Shortcut(ShortcutId),
     /// A single character of the video keys, recorded on the page.
@@ -138,7 +146,7 @@ impl Setting {
         match value {
             Value::Switch(on) => usize::from(*on),
             Value::Choice(i) | Value::Text(i, _) => *i,
-            Value::Engine(_) => 0,
+            Value::Engine(_) | Value::Language(_) => 0,
         }
     }
 
@@ -410,6 +418,27 @@ pub static ALL: &[Setting] = &[
     row!(General 1, "globe", action "default_browser" DefaultBrowser),
     row!(General 2, "printer", choice print: Print),
     row!(General 3, "mouse", switch mouse_gestures),
+    row!(General 4, "languages", switch translate_offer),
+    Setting {
+        id: "translate_to",
+        section: Section::General,
+        group: 4,
+        icon: "globe",
+        kind: Kind::Language,
+        risky: &[],
+        get: Some(|s| Value::Language(s.translate_to)),
+        set: Some(|s, v| match v {
+            Value::Language(lang) if lang.is_target() => {
+                s.translate_to = lang;
+                true
+            }
+            _ => false,
+        }),
+        kept: None,
+        hold: None,
+    },
+    row!(General 5, "plus", action "translate_always" TranslateAlways),
+    row!(General 6, "plus", action "translate_never" TranslateNever),
     row!(Appearance 0, "view-list", choice sidebar_side: Side),
     row!(Appearance 0, "view-details", choice density: Density),
     row!(Appearance 0, "view-list", choice bar_thickness: BarThickness),

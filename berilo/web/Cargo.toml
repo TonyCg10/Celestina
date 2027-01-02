@@ -13,10 +13,13 @@ workspace = true
 
 [dependencies]
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+berilo-bridge = { path = "../bridge" }
 berilo-engine = { path = "../engine" }
 berilo-gallery = { path = "../gallery" }
 berilo-gesture = { path = "../gesture" }
 berilo-copy = { path = "../copy" }
+# What the translation models' card shows.
+berilo-translate = { path = "../translate" }
 berilo-settings = { path = "../settings" }
 berilo-settings-ui = { path = "../settings-ui" }
 berilo-vault-io = { path = "../vault-io" }
@@ -36,6 +39,8 @@ url = "2.5.9"
 zeroize = "1"
 
 [dev-dependencies]
+# The pointer events a view test sends.
+celestina-wayland = { path = "../../celestina/crates/celestina-wayland" }
 # The page list a gallery test builds.
 serde_json = "1"
 # The control surface and layout a view test builds its views with.

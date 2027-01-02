@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::{
     call::{Call, Wire, BINDING},
     capture::{measure, sizes, CaptureError, Captured, Measured, ANSWER_MAX},
+    float::{Pressed, GO},
     message::{parse, Message, TEXT_MAX},
     script::{Feature, Frames, Receiver, Script},
 };
@@ -22,7 +23,11 @@ const LAST_CALL: i64 = i32::MAX as i64;
 const SESSIONS_MAX: usize = 256;
 const DOCUMENTS_MAX: usize = 256;
 const PER_SECOND: u32 = 100;
+/// Texts of one feature that wait for a document's hello.
 const HELD_MAX: usize = 8;
+/// A translation's are many, and a lost one leaves a hole in the page: they
+/// are counted in bytes.
+const HELD_TRANSLATION_MAX: usize = 4 * 1024 * 1024;
 /// Longer DevTools messages are not read: six bytes of JSON escape for each
 /// of a payload, and room. An attached frame is read whatever its length, or
 /// it would stay paused.
@@ -98,6 +103,18 @@ struct Document {
 }
 
 impl Document {
+    /// Whether one more text of `feature` may wait. No feature takes the
+    /// room of another.
+    fn has_room(&self, feature: Feature, text: &str) -> bool {
+        let own = self.held.iter().filter(|(of, _)| *of == feature);
+        match feature {
+            Feature::Translate => {
+                own.map(|(_, held)| held.len()).sum::<usize>() + text.len() <= HELD_TRANSLATION_MAX
+            }
+            _ => own.count() < HELD_MAX,
+        }
+    }
+
     /// Over the limit once, it stays over it until it is gone.
     fn admit(&mut self, now: Instant) -> bool {
         if self.count > PER_SECOND {
@@ -266,12 +283,49 @@ impl World {
         if document.live {
             let context = document.context;
             self.evaluate(&session, context, feature, text, &mut turn);
-        } else if document.held.len() < HELD_MAX {
+        } else if document.has_room(feature, text) {
             document.held.push_back((feature, text.to_owned()));
         } else {
             return (false, turn);
         }
         (true, turn)
+    }
+
+    /// [`World::send`], in the place of what of that feature still waits in
+    /// the document: for a text that makes the ones before it moot.
+    pub fn send_anew(&mut self, to: FrameId, feature: Feature, text: &str) -> (bool, Turn) {
+        let mut documents = self.sessions.values_mut().flat_map(|s| &mut s.documents);
+        if let Some(document) = documents.find(|d| d.frame.id == to) {
+            document.held.retain(|(of, _)| *of != feature);
+        }
+        self.send(to, feature, text)
+    }
+
+    /// The person pressed Berilo's own control to float the video of one
+    /// document: the one call that lends a page a gesture. It never waits for
+    /// a hello, or the press would be lent later.
+    pub fn float(&mut self, to: FrameId) -> (Pressed, Turn) {
+        let mut turn = Turn::default();
+        if !self.is_on(Feature::Float) {
+            return (Pressed::Gone, turn);
+        }
+        let found = self.sessions.iter().find_map(|(name, session)| {
+            let document = session.documents.iter().find(|d| d.frame.id == to)?;
+            Some((name.clone(), document.context, document.live))
+        });
+        let Some((session, context, live)) = found else {
+            return (Pressed::Gone, turn);
+        };
+        if !live {
+            return (Pressed::NotNow, turn);
+        }
+        let expression = self.receiver.call(Feature::Float, GO);
+        let call = Call::Float {
+            context,
+            expression: &expression,
+        };
+        self.call(&session, call, &mut turn);
+        (Pressed::Sent, turn)
     }
 
     /// Starts a PNG of the whole page of a view `view` logical pixels tall,

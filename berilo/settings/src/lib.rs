@@ -100,6 +100,10 @@ settings! {
     /// The right button drawn over a page goes back, forward, reloads and
     /// opens or closes tabs; off, the press is the page's at once.
     mouse_gestures: bool = true,
+    /// Pages in other languages have the button that translates them.
+    translate_offer: bool = true,
+    /// The language a page without a rule is offered in.
+    translate_to: berilo_translate::Lang = berilo_translate::Lang::SPANISH,
 
     sidebar_side: Side = Side::default(),
     density: Density = Density::default(),

@@ -22,6 +22,9 @@ impl<E: Host> Browser<E> {
             return;
         }
         let now = Instant::now();
+        if self.float_filled(view, now, cx) {
+            return;
+        }
         let url = self
             .tabs
             .tab_of(view)

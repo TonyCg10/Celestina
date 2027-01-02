@@ -9,7 +9,7 @@ use berilo::{
     prefs::{Start, WindowSize},
     session_io::Opening,
     tabs::Lifecycle,
-    window::{window_options, Browser, Message, PumpLink, MIN_SIZE, OPEN_SIZE},
+    window::{watch_phones, window_options, Browser, Message, PumpLink, MIN_SIZE, OPEN_SIZE},
 };
 use berilo_engine::{
     cef::{harden_process, run_subprocess, CefEngine, StartOptions},
@@ -149,6 +149,7 @@ fn main() -> ExitCode {
             }
         }
         let _ = sender.send(Message::Link(sender.clone()));
+        watch_phones(sender.clone());
         let pumps = sender.clone();
         match PumpClock::start(move || pumps.send(Message::Pump).is_ok()) {
             Ok(clock) => {

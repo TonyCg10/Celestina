@@ -1,5 +1,6 @@
-//! Pop-ups that keep their opener (sign-ins): made windowless by CEF, held
-//! until Berilo takes one for a tab or refuses it (threat model 5.5).
+//! Pop-ups that keep their opener (sign-ins) and floating windows
+//! (`documentPictureInPicture`): made windowless by CEF, held until Berilo
+//! takes one or refuses it (threat model 5.5, 6.13).
 
 use cef::*;
 
@@ -19,16 +20,26 @@ pub fn adoptable(url: &str) -> bool {
         || url.starts_with("http://")
 }
 
+/// What the page asked for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Asked<'a> {
+    /// A window at this address.
+    Window(&'a str),
+    /// A floating window, which has none.
+    Float,
+}
+
 /// Sets up the pop-up `opener`'s page asked for. False: do not make it.
 pub fn prepare(
     opener: i32,
-    url: &str,
+    asked: Asked<'_>,
     info: &mut WindowInfo,
     client: &mut Option<Client>,
     extra: &mut Option<DictionaryValue>,
 ) -> bool {
     let placeholder = state::with(|s| {
-        if s.popups_blocked {
+        // Who may float is Berilo's to say, by who asked.
+        if s.popups_blocked && asked != Asked::Float {
             return None;
         }
         let from = s.views.get(&opener).filter(|v| !v.devtools)?;
@@ -49,7 +60,10 @@ pub fn prepare(
                 devtools: false,
             },
         );
-        s.popups.push((opener, id, url.to_owned()));
+        match asked {
+            Asked::Window(url) => s.popups.push((opener, id, url.to_owned())),
+            Asked::Float => s.floats.push((opener, id)),
+        }
         Some((placeholder, s.cpu_frames))
     })
     .flatten();
@@ -76,9 +90,22 @@ pub fn take(opener: ViewId, url: &str) -> Option<ViewId> {
     .flatten()
 }
 
-/// The pop-ups nobody took.
+/// The floating window `opener` asked for, waiting for Berilo.
+pub fn take_float(opener: ViewId) -> Option<ViewId> {
+    state::with(|s| {
+        let at = s.floats.iter().position(|(from, _)| *from == opener)?;
+        Some(s.floats.remove(at).1)
+    })
+    .flatten()
+}
+
+/// The pop-ups and floating windows nobody took.
 pub fn unclaimed() -> Vec<ViewId> {
-    state::with(|s| s.popups.drain(..).map(|(_, id, _)| id).collect()).unwrap_or_default()
+    state::with(|s| {
+        let popups = s.popups.drain(..).map(|(_, id, _)| id);
+        popups.chain(s.floats.drain(..).map(|(_, id)| id)).collect()
+    })
+    .unwrap_or_default()
 }
 
 pub fn is_popup(view: ViewId) -> bool {

@@ -524,6 +524,7 @@ pub const BRIDGE: &str = concat!(
     if (kind === "gallery-find") { beriloListImages((list) => post("gallery-list", JSON.stringify(list))); return; }
     let data = null;
     try { data = payload ? JSON.parse(payload) : null; } catch (e) { return; }
+    if (kind === "float-do") { if (data) beriloFloat(data); return; }
     if (kind === "config" && data) {
       if (data.notify === "granted" || data.notify === "denied") permission = data.notify;
       applyCss(typeof data.css === "string" ? data.css : "");

@@ -18,7 +18,7 @@ use celestina_app::{
 use celestina_paint::{Role, Theme, Weight};
 use celestina_ui::{view, ListKey, Plate, View};
 
-use super::{centred, glyph, text_style, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS};
+use super::{centred, glyph, text_style, translate, Effect, Ui, ADDRESS_HEIGHT, ADDRESS_RADIUS};
 use crate::copy;
 pub(super) use crate::web::kit::BUTTON;
 use crate::web::suggestions::{self, Pick, Suggestion};
@@ -52,6 +52,11 @@ pub fn k_shield() -> Key {
 /// The sharing indicator; a click ends the share (6.4).
 pub fn k_share_stop() -> Key {
     Key::named("address-share-stop")
+}
+/// The shown tab's video plays and can float, or floats and a click brings it
+/// back (6.13).
+pub fn k_float() -> Key {
+    Key::named("address-float")
 }
 /// The camera or the microphone is on in the shown tab.
 pub fn k_recording() -> Key {
@@ -469,7 +474,11 @@ fn lead_of(kind: &Kind, excepted: bool) -> &'static str {
 
 /// The width the resting bar leaves its text in a column `inner` px wide.
 fn resting_room(ui: &Ui, inner: f32, stop: bool, theme: &Theme) -> f32 {
-    let buttons = 2 + usize::from(stop) + ui.reader_buttons();
+    let buttons = 2
+        + usize::from(stop)
+        + ui.reader_buttons()
+        + usize::from(floats(ui).is_some())
+        + usize::from(translate::lit(ui).is_some());
     // The recording mark is one more child before the buttons.
     let mark = ui.active.and_then(|tab| ui.recording_icon(tab));
     let mark_px = mark.map_or(0.0, |_| LEAD + theme.spacing.sm);
@@ -485,6 +494,10 @@ struct Resting {
     tight: bool,
     /// The vault's key still has its place.
     key: bool,
+    /// So has the floating video's button, which the window itself repeats.
+    float: bool,
+    /// And the translation's.
+    translate: bool,
 }
 
 fn resting(ui: &Ui, shown: &Display, inner: f32, stop: bool, cx: &ViewCx<'_>) -> Resting {
@@ -516,7 +529,7 @@ fn resting(ui: &Ui, shown: &Display, inner: f32, stop: bool, cx: &ViewCx<'_>) ->
     let mut port_px = site_width::of(&port, size);
     let need = site_width::of(name, size) + port_px;
     // What gives way for the site, in this order: the chips' words, the
-    // bar's spacing, the vault's key, the subdomains, a port that would leave
+    // bar's spacing, the vault's key, the translation's button, the floating video's button, the subdomains, a port that would leave
     // the site under six letters and, last, the start of the site itself (author, 2026-12-26: always one line).
     let mut room = resting_room(ui, inner, stop, cx.theme);
     let words_px: f32 = wanted.iter().map(|(_, t, _)| chip_px(t)).sum();
@@ -534,15 +547,26 @@ fn resting(ui: &Ui, shown: &Display, inner: f32, stop: bool, cx: &ViewCx<'_>) ->
         })
         .collect();
     let tight = need > room;
-    let mut key = true;
+    let (mut key, mut float) = (true, floats(ui).is_some());
+    let mut translate = translate::lit(ui).is_some();
     if tight {
         // Padding and gaps: one gap for each child past the first.
-        let marks =
-            usize::from(stop) + usize::from(ui.active.and_then(|t| ui.recording_icon(t)).is_some());
+        let marks = usize::from(stop)
+            + usize::from(float)
+            + usize::from(translate)
+            + usize::from(ui.active.and_then(|t| ui.recording_icon(t)).is_some());
         let gaps = (4 + chips.len() + marks) as f32;
         room += 2.0 * (cx.theme.spacing.md - TIGHT_PAD) + gaps * (gap - TIGHT_GAP);
         if need > room {
             key = false;
+            room += BUTTON + TIGHT_GAP;
+        }
+        if translate && need > room {
+            translate = false;
+            room += BUTTON + TIGHT_GAP;
+        }
+        if float && need > room {
+            float = false;
             room += BUTTON + TIGHT_GAP;
         }
     }
@@ -582,7 +606,13 @@ fn resting(ui: &Ui, shown: &Display, inner: f32, stop: bool, cx: &ViewCx<'_>) ->
         if danger { Role::Danger } else { Role::TextLo },
     );
     let parts = [lead, label].into_iter().chain(chips).collect();
-    Resting { parts, tight, key }
+    Resting {
+        parts,
+        tight,
+        key,
+        float,
+        translate,
+    }
 }
 
 /// The bar: at rest the site of the active tab (never the path), in
@@ -653,13 +683,13 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
             .child(field);
         // The top bar's field keeps its key and shield (D11).
         return if framed {
-            editing.children(trailing(ui, true, false, cx))
+            editing.children(trailing(ui, (true, floats(ui).is_some(), true), false, cx))
         } else {
             editing
         };
     }
     plate = plate.interactive().focusable();
-    let mut key = true;
+    let (mut key, mut float, mut translate) = (true, false, false);
     if let Some(section) = ui.settings_page() {
         let title = crate::copy::SETTINGS_TEXTS
             .sections
@@ -689,7 +719,7 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
                 if shows.tight {
                     plate = plate.padding_xy(TIGHT_PAD, 0.0).gap(TIGHT_GAP);
                 }
-                key = shows.key;
+                (key, float, translate) = (shows.key, shows.float, shows.translate);
                 plate = plate.children(shows.parts);
             }
             None => {
@@ -713,13 +743,25 @@ pub fn bar_in(ui: &Ui, profile: &Profile, cx: &ViewCx<'_>, inner: f32, framed: b
     }
     plate = plate
         .child(view::row(Key::named("address-fill")).grow())
-        .children(trailing(ui, key, stop, cx));
+        .children(trailing(ui, (key, float, translate), stop, cx));
     plate
 }
 
+/// Whether the shown tab's video is in the floating window; `None` when it
+/// has none that could be.
+pub(super) fn floats(ui: &Ui) -> Option<bool> {
+    let away = ui.active.is_some() && ui.active == ui.web.floating;
+    (away || ui.web.floatable).then_some(away)
+}
+
 /// The bar's end: stop sharing while a page shares, the mark of a page that
-/// records, the vault key and the shield.
-fn trailing(ui: &Ui, key: bool, stop: bool, cx: &ViewCx<'_>) -> Vec<View> {
+/// records, the floating video's button, the translation's, the vault key and the shield.
+fn trailing(
+    ui: &Ui,
+    (key, float, translate): (bool, bool, bool),
+    stop: bool,
+    cx: &ViewCx<'_>,
+) -> Vec<View> {
     let mut out = Vec::new();
     if stop {
         out.push(share_stop_button(cx));
@@ -728,6 +770,11 @@ fn trailing(ui: &Ui, key: bool, stop: bool, cx: &ViewCx<'_>) -> Vec<View> {
         out.push(glyph(k_recording(), icon, LEAD, Role::Accent));
     }
     out.extend(super::reader::address_buttons(ui, cx));
+    if let Some(away) = floats(ui).filter(|_| float) {
+        out.push(float_button(away, cx));
+    }
+    let lit = translate::lit(ui).filter(|_| translate);
+    out.extend(lit.map(|lit| translate::translate_button(lit, cx)));
     out.extend(key.then(|| super::vault::key_button(cx)));
     out.push(super::shield::shield_button(ui, cx));
     out
@@ -743,6 +790,21 @@ pub(super) fn share_stop_button(cx: &ViewCx<'_>) -> View {
         cx,
     )
     .size(BUTTON, BUTTON)
+}
+
+/// The button that floats the page's video or, lit, brings it back.
+fn float_button(away: bool, cx: &ViewCx<'_>) -> View {
+    let says = Label::new(if away {
+        copy::FLOAT_BRING
+    } else {
+        copy::FLOAT_ASK
+    });
+    let mut button = icon_button(k_float(), "picture-in-picture-2", says, true, cx);
+    if away {
+        let glyphs = std::mem::take(&mut button.children);
+        button.children = glyphs.into_iter().map(|g| g.tint(Role::Accent)).collect();
+    }
+    button.size(BUTTON, BUTTON)
 }
 
 /// Where the suggestions card hangs in a window `window_w` wide: under the

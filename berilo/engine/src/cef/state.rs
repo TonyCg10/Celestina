@@ -62,6 +62,7 @@ pub struct Shared {
     pub samples: super::samples::Samples,
     pub worlds: super::world::Worlds,
     pub captures: super::capture::Captures,
+    pub translator: super::translator::Translator,
     pub flood: crate::bridge::Flood,
     /// The browser the person holds the left button on: only its page may
     /// start a drag.
@@ -74,6 +75,8 @@ pub struct Shared {
     pub adopt: Vec<(crate::seam::ViewId, cef::Browser)>,
     /// Pop-ups made and not yet taken: opener, pop-up, address asked.
     pub popups: Vec<(crate::seam::ViewId, crate::seam::ViewId, String)>,
+    /// Floating windows made and not yet taken: opener, window.
+    pub floats: Vec<(crate::seam::ViewId, crate::seam::ViewId)>,
     /// Pop-ups refused before CEF finished making them.
     pub refused: Vec<crate::seam::ViewId>,
     /// How many pop-ups have been made, for their ids.

@@ -1118,3 +1118,41 @@ fn a_blocked_listed_page_has_no_way_through() -> Checked {
     assert_eq!(show_and_choose(&mut p, now, Choice::Allow)?, vec![ALLOWED]);
     Ok(())
 }
+
+fn floats(p: &mut Prompts, now: Instant) -> bool {
+    p.request(V, RequestId(1), Request::Float, now)
+        .contains(&Action::Float { view: V })
+}
+
+#[test]
+fn a_floating_window_needs_the_person() {
+    let (mut p, now) = setup("https://a.example/");
+    let after = |ms| now + Duration::from_millis(ms);
+    assert!(!floats(&mut p, now), "a page alone");
+    p.input(V, now);
+    assert!(floats(&mut p, after(900)));
+    assert!(!floats(&mut p, after(900)), "one for each input");
+    p.input(V, now);
+    assert!(!floats(&mut p, after(1_100)));
+    // Asked from Berilo's own controls: longer, and once.
+    p.float_asked(V, after(5_000));
+    assert!(floats(&mut p, after(6_900)));
+    assert!(!floats(&mut p, after(6_900)));
+    p.float_asked(V, after(8_000));
+    assert!(!floats(&mut p, after(10_100)));
+    p.float_asked(ViewId(99), after(11_000));
+    assert!(!floats(&mut p, after(11_000)), "another page's");
+}
+
+#[test]
+fn blocked_popups_leave_only_berilos_own_floating_window() {
+    let rules = Rules {
+        popups: Popups::Block,
+        ..Rules::default()
+    };
+    let (mut p, now) = with_rules("https://a.example/", rules);
+    p.input(V, now);
+    assert!(!floats(&mut p, now));
+    p.float_asked(V, now);
+    assert!(floats(&mut p, now));
+}

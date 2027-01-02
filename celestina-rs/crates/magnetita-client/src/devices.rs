@@ -509,6 +509,15 @@ pub fn send_file(
         .map_err(|error| error.to_string())
 }
 
+/// Sends `text` to `device_id`'s clipboard (`SendText`).
+pub fn send_text(connection: &Connection, device_id: &str, text: &str) -> Result<(), String> {
+    let proxy =
+        Proxy::new(connection, SERVICE, OBJECT, INTERFACE).map_err(|error| error.to_string())?;
+    proxy
+        .call("SendText", &(device_id, text))
+        .map_err(|error| error.to_string())
+}
+
 /// Ask Magnetita to drop the pairing (best-effort).
 pub fn unpair(device_id: &str) -> Result<(), String> {
     call_method("Unpair", device_id)

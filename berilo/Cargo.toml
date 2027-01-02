@@ -36,6 +36,8 @@ members = [
     "sponsor",
     "consent",
     "reader",
+    "phone",
+    "translate",
 ]
 resolver = "2"
 
@@ -79,6 +81,14 @@ berilo-gallery = { path = "gallery" }
 berilo-gesture = { path = "gesture" }
 berilo-reader = { path = "reader" }
 berilo-sponsor = { path = "sponsor" }
+# Send to phone: the address rule and the image cache.
+berilo-phone = { path = "phone" }
+# Page translation: the models a person allows, and the rules of each profile.
+berilo-translate = { path = "translate" }
+# The suite's one client of `org.celestina.Devices1`: which phones are
+# connected, and the two calls that send to one. Adds no transport of its own
+# (the zbus this package already links).
+magnetita-client = { path = "../celestina-rs/crates/magnetita-client" }
 # The shared command line words (`celestina_app::args`): `--exit-after`,
 # `--metrics`.
 celestina-app = { path = "../celestina/crates/celestina-app", default-features = false }

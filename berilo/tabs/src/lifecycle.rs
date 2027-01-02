@@ -20,6 +20,11 @@ pub struct Lifecycle {
     /// Views that may not close now: recording, sharing the screen,
     /// downloading or with a form not sent.
     busy: HashSet<ViewId>,
+    /// The view whose video floats: a hidden page freezes it.
+    floating: Option<ViewId>,
+    /// The same view, when it is itself what the floating window shows: its
+    /// size is that window's.
+    filling: Option<ViewId>,
     /// Views still to be pictured: `sleep` leaves them for `close_pictured`.
     pictured: HashSet<ViewId>,
     pub(super) closing: Vec<ViewId>,
@@ -94,6 +99,8 @@ impl Lifecycle {
             by_view: HashMap::new(),
             rules: SleepRules::default(),
             busy: HashSet::new(),
+            floating: None,
+            filling: None,
             pictured: HashSet::new(),
             closing: Vec::new(),
             shown: Vec::new(),
@@ -108,6 +115,25 @@ impl Lifecycle {
 
     pub fn set_busy(&mut self, views: HashSet<ViewId>) {
         self.busy = views;
+    }
+
+    /// The scale the pages are drawn at.
+    pub fn scale(&self) -> f32 {
+        self.size.scale
+    }
+
+    /// The view that neither hides nor sleeps while its video floats.
+    pub fn set_floating(&mut self, view: Option<ViewId>) {
+        self.floating = view;
+    }
+
+    /// The view the floating window shows itself. The one it was, if of this
+    /// window, takes the page's size back.
+    pub fn set_filling<E: Engine>(&mut self, engine: &mut E, view: Option<ViewId>) {
+        let was = std::mem::replace(&mut self.filling, view);
+        if let Some(back) = was.filter(|v| view != was && self.by_view.contains_key(v)) {
+            engine.resize(back, self.size);
+        }
     }
 
     /// The views whose page is still to be pictured: one that sleeps stays
@@ -160,7 +186,7 @@ impl Lifecycle {
             return;
         }
         self.size = size;
-        for view in self.views.values() {
+        for view in self.views.values().filter(|v| self.filling != Some(**v)) {
             engine.resize(*view, size);
         }
     }
@@ -193,7 +219,8 @@ impl Lifecycle {
             }
         }
         for (tab, view) in &self.views {
-            engine.set_hidden(*view, !self.shown.contains(tab));
+            let hidden = !self.shown.contains(tab) && self.floating != Some(*view);
+            engine.set_hidden(*view, hidden);
         }
         Ok(())
     }
@@ -248,8 +275,9 @@ impl Lifecycle {
         now: u64,
     ) -> Result<(), TabsError> {
         self.wake(engine, profile, id, now)?;
+        let kept = self.floating;
         if let Some(view) = self.views.get(&id).filter(|_| !self.shown.contains(&id)) {
-            engine.set_hidden(*view, true);
+            engine.set_hidden(*view, kept != Some(*view));
         }
         Ok(())
     }
@@ -267,7 +295,10 @@ impl Lifecycle {
         let blocked = self.shown.contains(&id)
             || tab.audio
             || self.rules.keeps_awake(&tab.url)
-            || self.views.get(&id).is_some_and(|v| self.busy.contains(v));
+            || self
+                .views
+                .get(&id)
+                .is_some_and(|v| self.busy.contains(v) || self.floating == Some(*v));
         let Some(view) = self.views.get(&id).copied().filter(|_| !blocked) else {
             return Ok(false);
         };

@@ -36,6 +36,9 @@ berilo-consent = { path = "../consent" }
 # Berilo's isolated world in pages: what to send over DevTools and whom to
 # hear (threat model 6.7).
 berilo-world = { path = "../world" }
+# The catalogue a translation model is fetched by and the one host it may
+# come from (threat model 6.14).
+berilo-translate = { path = "../translate" }
 # The host of a navigation for the per-tab phishing pass; the version
 # berilo-core already locks (approved).
 url = "2.5.9"

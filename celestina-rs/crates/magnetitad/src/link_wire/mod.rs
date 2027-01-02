@@ -51,6 +51,7 @@ use magnetita_proto::daily::notifications::Action;
 use magnetita_proto::daily::notifications::{
     NotificationAction, NotificationDismissed, NotificationPosted, NotificationReply,
 };
+use magnetita_proto::daily::share::ShareText;
 use magnetita_proto::mirror::{MirrorStarted, MirrorStop};
 use magnetita_proto::pair::{kind as pair_kind, Fingerprint, QrPairing};
 use magnetita_proto::phone::app_icons::{AppIcons, AppIconsRequest};
@@ -1470,6 +1471,7 @@ impl Wire {
                     None
                 }
             },
+            Command::SendText(text) => Some(share_text(text)),
             Command::Ring => Some(envelope(
                 capability::FIND,
                 FindRing::KIND,
@@ -1497,6 +1499,12 @@ impl Wire {
             }
         }
     }
+}
+
+/// `SendText` on the wire; the phone puts it on its clipboard.
+fn share_text(text: String) -> magnetita_proto::Envelope {
+    let body = ShareText { text }.encode();
+    envelope(capability::SHARE, ShareText::KIND, body)
 }
 
 /// An envelope for the writer, which numbers it.

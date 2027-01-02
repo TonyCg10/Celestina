@@ -51,6 +51,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     rc::Rc,
     time::Instant,
 };
@@ -70,8 +71,9 @@ use celestina_wayland::{
 };
 
 use crate::app::{
-    shows, App, AppCx, Asks, Effects, HostMessage, ImageCx, LayerId, LayerOutput, LayerSpec,
-    Shortcut, SurfaceAsk, TickCx, ViewCx, WindowId, WindowInput, WindowOptions,
+    shows, App, AppCx, Asks, Effects, HostMessage, ImageCx, LayerDrawn, LayerId, LayerOutput,
+    LayerPlace, LayerSpec, Shortcut, SurfaceAsk, TickCx, ViewCx, WindowId, WindowInput,
+    WindowOptions,
 };
 use crate::appearance::Reading;
 use crate::drag::DragWatch;
@@ -154,6 +156,10 @@ pub(crate) trait Surfaces {
     fn destroy(&mut self, id: SurfaceId);
     /// Asks the surface `id` for its next frame.
     fn redraw_surface(&mut self, id: SurfaceId);
+    /// The connector of the output the window `id` is on; `None` by default.
+    fn output_of(&mut self, _id: SurfaceId) -> Option<String> {
+        None
+    }
     /// Sets the title of the window `id`; nothing by default.
     fn set_surface_title(&mut self, _id: SurfaceId, _title: &str) {}
     /// Asks for fullscreen on or off for the window `id`; nothing by default.
@@ -192,6 +198,10 @@ impl Surfaces for RuntimeFx<'_, '_> {
         if let Some(mut surface) = self.ctl.surface(id) {
             surface.request_redraw();
         }
+    }
+    fn output_of(&mut self, id: SurfaceId) -> Option<String> {
+        let surface = self.ctl.surface(id)?;
+        Some(surface.output_name().to_owned()).filter(|name| !name.is_empty())
     }
     fn aim(&mut self, id: Option<SurfaceId>) -> Option<SurfaceId> {
         std::mem::replace(&mut self.window, id)
@@ -673,6 +683,8 @@ pub(crate) struct Host<A: App> {
     /// The outputs the runtime announced: connector name and refresh in mHz
     /// (0 unknown).
     outputs: Vec<(OutputId, String, i32)>,
+    /// Each output's logical size.
+    screens: HashMap<OutputId, (u32, u32)>,
     /// The loop's own channel, from the first message on.
     wake: Option<LoopSender<HostMessage<A::Message>>>,
     /// A handler run from one surface asked for a redraw: the others are
@@ -740,6 +752,7 @@ impl<A: App> Host<A> {
             namespace: options.app_id,
             layers: Vec::new(),
             outputs: Vec::new(),
+            screens: HashMap::new(),
             wake: None,
             redraw_all: false,
             drag: DragWatch::default(),
@@ -777,7 +790,23 @@ impl<A: App> Host<A> {
                 SurfaceAsk::ShowWindow => self.show_window(ops),
                 SurfaceAsk::HideWindow => self.hide_window(ops, now),
                 SurfaceAsk::MainOutput(output) => self.set_main_output(&output, ops, now),
-                SurfaceAsk::OpenLayer(id, spec) => self.open_layer(id, spec, ops),
+                SurfaceAsk::OpenLayer(id, spec) => self.open_layer(id, spec, ShellLayer::Top, ops),
+                SurfaceAsk::OpenOverlay(id, window, mut spec) => {
+                    let surface = match window {
+                        None => self.window,
+                        Some(window) => self.second_window_surface(window),
+                    };
+                    if let Some(name) = surface.and_then(|surface| ops.output_of(surface)) {
+                        spec.output = LayerOutput::Named(name);
+                    }
+                    self.open_layer(id, spec, ShellLayer::Overlay, ops);
+                }
+                SurfaceAsk::RedrawLayer(id) => {
+                    let layer = self.layers.iter().find(|layer| layer.id == id);
+                    if let Some(surface) = layer.and_then(|layer| layer.surface) {
+                        ops.redraw_surface(surface);
+                    }
+                }
                 SurfaceAsk::OpenWindow(id, spec) => self.open_second_window(id, spec, ops),
                 SurfaceAsk::CloseWindow(id) => self.close_second_window(id, ops),
                 SurfaceAsk::WindowTitle(id, title) => self.second_window_title(id, &title, ops),
@@ -939,14 +968,20 @@ impl<A: App> Host<A> {
     }
 
     /// Creates the layer `id` on the output `spec` names (the compositor's
-    /// choice for an output it does not know), on the top layer, with no
+    /// choice for an output it does not know), on the layer `level`, with no
     /// keyboard and no exclusive zone.
-    fn open_layer(&mut self, id: LayerId, spec: LayerSpec, ops: &mut impl Surfaces) {
+    fn open_layer(
+        &mut self,
+        id: LayerId,
+        spec: LayerSpec,
+        level: ShellLayer,
+        ops: &mut (impl Surfaces + Effects),
+    ) {
         let output = self.output_id(&spec.output);
         let shell = ShellLayerSpec {
             output,
             namespace: self.namespace,
-            layer: ShellLayer::Top,
+            layer: level,
             anchor: spec.anchors,
             size: spec.size,
             exclusive_zone: 0,
@@ -967,6 +1002,11 @@ impl<A: App> Host<A> {
             surface,
             content,
         });
+        if surface.is_none() {
+            let tree = &mut self.layer.tree;
+            self.app
+                .layer_gone(id, &mut AppCx::new(ops, &mut self.asks, tree, None));
+        }
     }
 
     /// Hands what a handler run from one surface left over to the loop: the
@@ -1523,6 +1563,9 @@ impl<A: App> Host<A> {
             // The runtime destroys the surface right after this.
             self.layers[at].surface = None;
             self.surface_gone(surface, fx);
+            let (id, tree) = (self.layers[at].id, &mut self.layer.tree);
+            self.app
+                .layer_gone(id, &mut AppCx::new(fx, &mut self.asks, tree, None));
             return;
         }
         if let InputEvent::DragEnded { dropped, action } = ev {
@@ -1573,7 +1616,9 @@ impl<A: App> Host<A> {
             fx.redraw();
         }
         if matches!(ev, InputEvent::PointerMotion { .. }) {
-            fx.set_cursor(CursorShape::Default);
+            let content = &self.layers[at].content;
+            let shape = content.interaction.cursor(&content.tree);
+            fx.set_cursor(shape.unwrap_or(CursorShape::Default));
         }
     }
 
@@ -1938,7 +1983,8 @@ impl<A: App> Host<A> {
         painter: &mut Painter,
         cx: &FrameCx<'_>,
         window: Option<crate::WindowId>,
-    ) {
+        layer: Option<(LayerId, LayerDrawn)>,
+    ) -> Option<LayerPlace> {
         self.graveyard.empty(painter);
         // A second window's player wakes that window only; the main
         // window's one, every surface.
@@ -1949,17 +1995,20 @@ impl<A: App> Host<A> {
                 let _ = wake.send(HostMessage::RedrawWindow(id));
             }))
         });
-        if let Some(waker) = waker.as_ref().or(self.video_waker.as_ref()) {
-            let mut video = celestina_app_kit::video::VideoCx::new(
-                painter,
-                cx.gl,
-                cx.buffer,
-                window,
-                waker,
-                &self.graveyard,
-            );
-            self.app.video(&mut video);
+        let waker = waker.as_ref().or(self.video_waker.as_ref())?;
+        let mut video = celestina_app_kit::video::VideoCx::new(
+            painter,
+            cx.gl,
+            cx.buffer,
+            window,
+            waker,
+            &self.graveyard,
+        );
+        if let Some((id, drawn)) = layer {
+            return self.app.layer_frame(id, drawn, &mut video);
         }
+        self.app.video(&mut video);
+        None
     }
 
     /// The topmost node under (`x`, `y`) the app accepts drops on.
@@ -2634,6 +2683,18 @@ impl<A: App> Host<A> {
             return;
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
+        let (id, output) = (self.layers[at].id, self.layers[at].output);
+        let screen = output.and_then(|output| self.screens.get(&output).copied());
+        let drawn = LayerDrawn {
+            size,
+            scale: dpr,
+            screen,
+        };
+        if let Some(place) = self.video_step(painter, cx, None, Some((id, drawn))) {
+            cx.ctl.set_layer_margin(place.margins);
+            cx.ctl.set_layer_size(place.size);
+            cx.ctl.request_redraw();
+        }
         self.app.images(&mut ImageCx::new(painter));
         self.scale = dpr;
         // The app's clock runs on the layers' frames too, so it moves
@@ -2771,7 +2832,7 @@ impl<A: App> Host<A> {
             cx.ctl.set_drop_mime(self.drop_mime);
             cx.ctl.set_drop_accepts_moves(self.app.drop_moves());
         }
-        self.video_step(painter, cx, self.asks.window);
+        self.video_step(painter, cx, self.asks.window, None);
         // The pictures the app decoded go up first, so this frame's view
         // can show them.
         self.app.images(&mut ImageCx::new(painter));
@@ -2844,10 +2905,12 @@ impl<A: App> Shell for Host<A> {
     fn output(&mut self, ev: OutputEvent, ctl: &mut RuntimeCtl<'_>) {
         match ev {
             OutputEvent::Added(info) | OutputEvent::Changed(info) => {
+                self.screens.insert(info.id, info.logical_size);
                 self.output_known(info.id, info.name, info.refresh_mhz);
             }
             OutputEvent::Removed(gone) => {
                 self.outputs.retain(|(id, ..)| *id != gone);
+                self.screens.remove(&gone);
                 self.tell_refresh();
                 // The runtime destroyed the layers on it; a drag from one of
                 // them ends for the app.

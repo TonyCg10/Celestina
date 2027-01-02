@@ -44,6 +44,7 @@ fn texts() -> Texts {
         sections: &[],
         words: words.leak(),
         engines: &[("d", "Pato")],
+        language: str::to_owned,
         lists: &[],
         order: OrderWords {
             bar_title: "",

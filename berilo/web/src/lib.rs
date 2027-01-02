@@ -1,7 +1,7 @@
 //! What a page expects and Berilo draws or decides: full screen, the hovered
 //! link's address, page tooltips, the loading line, drags, dropped files, the dim over a page, the page sunk
 //! behind what floats over it (and the stack that lays one over the other), the glance
-//! card, the full-page capture's capsule and cards, the video keys' capsule, a mouse gesture's trail and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
+//! card, the full-page capture's capsule and cards, the video keys' capsule, the floating video window, the question for translation models, the translation card and its rules in the settings, a mouse gesture's trail and the tab preview, plus the cards that hang from the bar (suggestions, vault menu) or a page field and
 //! their view helpers. State and views, without a window.
 
 #![forbid(unsafe_code)]
@@ -14,6 +14,7 @@ pub mod cookie_capsule;
 pub mod drag;
 pub mod files;
 pub mod finder;
+pub mod float;
 pub mod focus_list;
 pub mod frame;
 pub mod fullscreen;
@@ -23,6 +24,7 @@ pub mod glance;
 pub mod hover;
 pub mod kit;
 pub mod loading;
+pub mod models_card;
 pub mod notice;
 pub mod save_offer;
 pub mod secret_field;
@@ -30,6 +32,8 @@ pub mod sponsor_capsule;
 pub mod suggestions;
 pub mod tab_preview;
 pub mod timed;
+pub mod translate_card;
+pub mod translate_rules;
 pub mod vault_menu;
 pub mod vault_page;
 pub mod veil;
@@ -99,6 +103,13 @@ pub struct Web {
     pub cookies: cookie_capsule::Capsule,
     pub sponsor: sponsor_capsule::Capsule,
     pub capture: capture::Capture,
+    /// The tab of this window whose video floats ([`float`]).
+    pub floating: Option<berilo_core::TabId>,
+    /// A video of the page in front plays and could float.
+    pub floatable: bool,
+    /// This window's tabs whose page can be translated, and whether it is or
+    /// its card is open.
+    pub translate: Vec<(berilo_core::TabId, bool)>,
 }
 
 impl Web {

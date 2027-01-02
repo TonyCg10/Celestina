@@ -153,12 +153,12 @@ Residual: the site sees its text replaced and can read the translation. The CDN 
 - A cross-site frame's video uses fullscreen into that view. The tab stays visible to CEF and is never
   discarded while it floats. Navigation, close or crash of the tab closes it and returns the video.
 
-**Gate.** Unproven: the request from an isolated world, and the fullscreen route. Chunk C4 stops and asks if
-either fails.
+**Gate, closed 2027-01-01.** Both work in CEF 158, headless harness: the request from the isolated world opens
+the window and moves the video there and back; a cross-site frame's video fills its view at 480×270.
 
 ### 3.7 Send to the phone
 
-- Magnetita gains `SendText(device_id, text)` on `org.celestina.Devices1` (additive, 64 KiB), sent as the
+- Magnetita gains `SendText(device_id, text)` on `org.celestina.Devices1` (additive, 4096 B, the wire bound), sent as the
   existing `ShareText`; Android already puts it on the clipboard. No Android change.
 - Only from a native menu row. An address is `http(s)` without credentials. An image is downloaded under 5.6
   into `~/.cache/berilo/telefono/` and sent with `SendFileUri`; the file is removed after an hour or at exit.

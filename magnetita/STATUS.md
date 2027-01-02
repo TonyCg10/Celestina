@@ -23,6 +23,8 @@
 
 ## Current checkout truth
 
+- `BER-32` (suite): `Devices1.SendText(device_id, text)`, at most 4096 B, goes as `ShareText` and the
+  phone puts it on its clipboard; Berilo is its first caller. Not run against a phone.
 - `MAG-FAST-1` (suite): from `storage` version 2, a large file of the phone
   mount is read or written on one bulk stream (`protocol.md`, "Storage
   streams"); small files, random access, tree sharing and older peers stay on

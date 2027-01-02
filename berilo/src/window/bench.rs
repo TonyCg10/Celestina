@@ -13,10 +13,11 @@ use std::{
 use berilo_core::{Profile, ProfileId, Space, SpaceId, Tab, TabId};
 use berilo_engine::{
     bridge::{BridgeMessage, FrameRef},
-    world::{CaptureError, Feature, FrameId, Script},
+    world::{CaptureError, Feature, FrameId, Pressed, Script},
     Answer, CdpCall, DataSession, Engine, EngineError, EngineEvent, FetchId, InputEvent, RequestId,
     ViewId, ViewSize,
 };
+use berilo_translate::BatchId;
 use berilo_vault_io::{
     control::Done,
     items::{Entry, Field, ItemAnswer, ItemJob, ItemKind, ItemValue, Meta},
@@ -35,7 +36,7 @@ use zeroize::Zeroizing;
 use super::{Browser, Message};
 use crate::{
     guard::Loaded,
-    host::Host,
+    host::{Host, PageText},
     prompts::Choice,
     tabs::Lifecycle,
     ui::vault::{VaultClick, NOTES},
@@ -60,6 +61,12 @@ pub(super) struct Fake {
     pub(super) history: Vec<bool>,
     /// What `take_popup` hands over: opener, pop-up.
     pub(super) popup: Option<(ViewId, ViewId)>,
+    /// What `take_float` hands over: opener, floating window.
+    pub(super) float: Option<(ViewId, ViewId)>,
+    /// `resize`, `set_hidden` and `close`, in order.
+    pub(super) sized: Vec<(ViewId, (u32, u32))>,
+    pub(super) hidden: Vec<(ViewId, bool)>,
+    pub(super) closed: Vec<ViewId>,
     /// `answer` of files: the request and the paths.
     pub(super) answers: Vec<(RequestId, Vec<PathBuf>)>,
     /// What `picture` answers: each view's page from its creation on.
@@ -87,7 +94,10 @@ pub(super) struct Fake {
     pub(super) scripts: Vec<(ViewId, Feature, bool)>,
     /// `world_send` to the other scripts; `gone` refuses them.
     pub(super) sends: Vec<(Feature, String)>,
+    /// `world_float`, in order; `gone` and `navigating` refuse it.
+    pub(super) pressed: Vec<(ViewId, FrameId)>,
     pub(super) gone: bool,
+    pub(super) navigating: bool,
     /// Why `capture` starts nothing.
     pub(super) no_capture: Option<CaptureError>,
     /// `fetch_pinned`: the addresses.
@@ -98,9 +108,47 @@ pub(super) struct Fake {
     pub(super) domains: Option<Vec<(String, u32)>>,
     /// `clear_site`: the hosts.
     pub(super) cleared: Vec<Vec<String>>,
+    /// `fetch_model`: the n-th is fetch n; and `stop_fetch`.
+    pub(super) models: Vec<String>,
+    pub(super) stopped: Vec<FetchId>,
+    /// `hand_model`: the model and whether its files came.
+    pub(super) handed: Vec<(&'static berilo_translate::Model, bool)>,
+    /// Pages can be read: `page_blocks`, `page_put` and `page_restore`; `gone`
+    /// refuses them.
+    pub(super) reads: bool,
+    pub(super) read: Vec<(ViewId, u32)>,
+    pub(super) put: Vec<(ViewId, u32, String)>,
+    pub(super) restored: Vec<(ViewId, u32)>,
+    /// `translate`: the n-th is batch n; and `stop_translating`.
+    pub(super) batches: Vec<berilo_translate::Batch>,
+    pub(super) batches_stopped: Vec<BatchId>,
+}
+
+impl PageText for Fake {
+    fn reads_pages(&self) -> bool {
+        self.reads
+    }
+    fn page_blocks(&mut self, view: ViewId, _: FrameId, run: u32) -> bool {
+        self.read.push((view, run));
+        !self.gone
+    }
+    fn page_put(&mut self, view: ViewId, _: FrameId, _: u32, block: u32, text: &str) -> bool {
+        self.put.push((view, block, text.to_owned()));
+        !self.gone
+    }
+    fn page_restore(&mut self, view: ViewId, _: FrameId, run: u32) {
+        self.restored.push((view, run));
+    }
 }
 
 impl Engine for Fake {
+    fn translate(&mut self, _: berilo_translate::Route, batch: berilo_translate::Batch) -> BatchId {
+        self.batches.push(batch);
+        BatchId(self.batches.len() as u32)
+    }
+    fn stop_translating(&mut self, batch: BatchId) {
+        self.batches_stopped.push(batch);
+    }
     fn data_session(&mut self, dir: &Path) -> Result<DataSession, EngineError> {
         Ok(DataSession::fake(dir.to_path_buf()))
     }
@@ -118,6 +166,7 @@ impl Engine for Fake {
     }
     fn close(&mut self, view: ViewId) {
         self.pictures.remove(&view);
+        self.closed.push(view);
     }
     fn navigate(&mut self, _: ViewId, _: &str) {}
     fn take_popup(&mut self, opener: ViewId, _: &str) -> Option<ViewId> {
@@ -131,8 +180,18 @@ impl Engine for Fake {
     }
     fn reload(&mut self, _: ViewId) {}
     fn stop(&mut self, _: ViewId) {}
-    fn resize(&mut self, _: ViewId, _: ViewSize) {}
-    fn set_hidden(&mut self, _: ViewId, _: bool) {}
+    fn take_float(&mut self, opener: ViewId) -> Option<ViewId> {
+        self.float.take_if(|(from, _)| *from == opener).map(|p| p.1)
+    }
+    fn close_unclaimed_popups(&mut self) {
+        self.closed.extend(self.float.take().map(|p| p.1));
+    }
+    fn resize(&mut self, view: ViewId, size: ViewSize) {
+        self.sized.push((view, (size.width, size.height)));
+    }
+    fn set_hidden(&mut self, view: ViewId, hidden: bool) {
+        self.hidden.push((view, hidden));
+    }
     fn capture(&mut self, _: ViewId) -> Result<(), CaptureError> {
         self.no_capture.map_or(Ok(()), Err)
     }
@@ -161,6 +220,13 @@ impl Engine for Fake {
             0
         }
     }
+    fn hand_model(
+        &mut self,
+        model: &'static berilo_translate::Model,
+        files: Option<berilo_engine::ModelFiles>,
+    ) {
+        self.handed.push((model, files.is_some()));
+    }
     fn forget_sample(&mut self, id: u32) {
         self.forgotten.push(id);
     }
@@ -187,6 +253,23 @@ impl Engine for Fake {
             other => self.sends.push((other, text.to_owned())),
         }
         !self.gone
+    }
+    fn world_send_anew(
+        &mut self,
+        view: ViewId,
+        frame: FrameId,
+        feature: Feature,
+        text: &str,
+    ) -> bool {
+        self.world_send(view, frame, feature, text)
+    }
+    fn world_float(&mut self, view: ViewId, frame: FrameId) -> Pressed {
+        self.pressed.push((view, frame));
+        match (self.gone, self.navigating) {
+            (true, _) => Pressed::Gone,
+            (_, true) => Pressed::NotNow,
+            _ => Pressed::Sent,
+        }
     }
     fn read_consent(&mut self, view: ViewId, id: u32) {
         self.consent_reads.push((view, id));
@@ -234,6 +317,13 @@ impl Host for Fake {
     fn fetch_pinned(&mut self, url: &str, _: usize, _: Duration) -> FetchId {
         self.pinned.push(url.to_owned());
         FetchId(self.pinned.len() as u32)
+    }
+    fn fetch_model(&mut self, file: &berilo_translate::File) -> FetchId {
+        self.models.push(file.url());
+        FetchId(self.models.len() as u32)
+    }
+    fn stop_fetch(&mut self, id: FetchId) {
+        self.stopped.push(id);
     }
     fn fetch_icon(&mut self, _: &str) -> FetchId {
         FetchId(0)

@@ -55,6 +55,8 @@ features! {
     Cookies = "cookies",
     Reader = "reader",
     Sponsor = "sponsor",
+    Translate = "translate",
+    Float = "float",
 }
 
 /// Where a script goes.

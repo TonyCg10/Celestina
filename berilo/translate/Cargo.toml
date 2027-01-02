@@ -1,0 +1,34 @@
+# Berilo's page translation, its pure part: the model catalogue, which languages, the models on disk and the person's yes. No window and no network, apart so the rules sit in one place and the browser crate stays under the crate size cap.
+[package]
+name = "berilo-translate"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's translation: models, languages, store, the person's permission, the text queue and the vendored engine"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# The private atomic write of the models and the rules file.
+berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
+# The flags a model's file is opened with; the version the workspace already
+# locks.
+rustix = { version = "1", features = ["fs"] }
+# SHA-256 of a model before it is kept and each time it is read; the version
+# the engine already locks.
+sha2 = "0.10"
+# The page script's reports are parsed into closed types, and its commands
+# are JSON; the versions the workspace already locks.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Typed errors, as in Berilo's other packages.
+thiserror = "2"
+# The rules file, `traduccion.toml`; the version berilo-core already locks.
+toml = "0.5"
+url = "2.5.9"
+# The language of a page that does not name it, or names another than its
+# text's (MIT, no data files; approved by the author on 2027-01-01).
+whatlang = "0.18"

@@ -612,6 +612,11 @@ fn interstitial(
     root.child(column)
 }
 
+/// A card of the window's under the address bar, where the sheets hang.
+pub fn hang(ui: &Ui, cx: &ViewCx<'_>, card: impl FnOnce((f32, f32)) -> View) -> View {
+    ui.hung(card(anchor(ui, cx.size.0, cx.theme)))
+}
+
 /// The views of the sheet in front, if any, to put at the window's root.
 pub fn overlay(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     let sheet = ui.sheet()?;

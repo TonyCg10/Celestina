@@ -7,12 +7,60 @@ use std::{
     time::Instant,
 };
 
-use berilo_engine::{cef::CefEngine, Engine, ViewId};
+use berilo_engine::{
+    cef::CefEngine,
+    world::{Feature, FrameId},
+    Engine, ViewId,
+};
+use berilo_translate::message::{text, Command};
 use celestina_wayland::egl::GlHandle;
+
+/// The page's end of a translation: what its script in Berilo's isolated
+/// world is sent, in the document that spoke last. A document that is gone
+/// takes nothing. The answers are `EngineEvent::World`'s.
+pub trait PageText {
+    /// Whether pages can be read and changed. Until they can, nothing of
+    /// translation is on screen.
+    fn reads_pages(&self) -> bool;
+    /// The page gives its blocks as `run`, what is on screen first; never
+    /// the value of a field nor editable text. `false`: it was not asked.
+    fn page_blocks(&mut self, view: ViewId, frame: FrameId, run: u32) -> bool;
+    /// `text` takes the place of the text of `block`. It is as hostile as the
+    /// page: only its text goes in, into the nodes that are there. `false`:
+    /// it never will.
+    fn page_put(&mut self, view: ViewId, frame: FrameId, run: u32, block: u32, text: &str) -> bool;
+    /// The page shows its own text again and gives no more blocks of `run`.
+    fn page_restore(&mut self, view: ViewId, frame: FrameId, run: u32);
+}
+
+impl PageText for CefEngine {
+    fn reads_pages(&self) -> bool {
+        true
+    }
+
+    fn page_blocks(&mut self, view: ViewId, frame: FrameId, run: u32) -> bool {
+        let take = text(Command::Take { run });
+        self.world_send_anew(view, frame, Feature::Translate, &take)
+    }
+
+    fn page_put(&mut self, view: ViewId, frame: FrameId, run: u32, block: u32, said: &str) -> bool {
+        let text = text(Command::Put {
+            run,
+            block,
+            text: said,
+        });
+        self.world_send(view, frame, Feature::Translate, &text)
+    }
+
+    fn page_restore(&mut self, view: ViewId, frame: FrameId, run: u32) {
+        let restore = text(Command::Restore { run });
+        self.world_send_anew(view, frame, Feature::Translate, &restore);
+    }
+}
 
 /// What the window needs beyond [`Engine`]: the frames as GL textures and
 /// the external message pump. Tests implement it on a fake engine.
-pub trait Host: Engine {
+pub trait Host: Engine + PageText {
     /// The shared context frames are imported on; called once, from the
     /// first frame.
     fn attach_gl(&mut self, gl: &GlHandle);
@@ -43,6 +91,10 @@ pub trait Host: Engine {
         max: usize,
         timeout: std::time::Duration,
     ) -> berilo_engine::FetchId;
+    /// Starts the fetch of a file of the translation catalogue.
+    fn fetch_model(&mut self, file: &berilo_translate::File) -> berilo_engine::FetchId;
+    /// Stops a fetch, which then answers nothing.
+    fn stop_fetch(&mut self, id: berilo_engine::FetchId);
     /// Starts a vault site icon's fetch.
     fn fetch_icon(&mut self, url: &str) -> berilo_engine::FetchId;
     /// One screen-share frame (RGBA) to a frame; false when dropped.
@@ -96,6 +148,14 @@ impl Host for CefEngine {
         timeout: std::time::Duration,
     ) -> berilo_engine::FetchId {
         CefEngine::fetch_pinned(self, url, max, timeout)
+    }
+
+    fn fetch_model(&mut self, file: &berilo_translate::File) -> berilo_engine::FetchId {
+        CefEngine::fetch_model(self, file)
+    }
+
+    fn stop_fetch(&mut self, id: berilo_engine::FetchId) {
+        CefEngine::stop_fetch(self, id);
     }
 
     fn fetch_icon(&mut self, url: &str) -> berilo_engine::FetchId {

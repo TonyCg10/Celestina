@@ -11,8 +11,8 @@ use std::{
 use berilo_core::site;
 use berilo_engine::{
     bridge::{
-        BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, VideoMessage, ViewerAct,
-        ViewerSource, ViewerState, ZoomFind, ZoomKind, MAX_CREDENTIAL,
+        BridgeMessage, FieldKind, FieldRect, FloatState, FormKind, FrameRef, Typed, VideoMessage,
+        ViewerAct, ViewerSource, ViewerState, ZoomFind, ZoomKind, MAX_CREDENTIAL,
     },
     ViewId,
 };
@@ -135,6 +135,8 @@ pub enum Outcome {
         message: VideoMessage,
         frame: FrameRef,
     },
+    /// What the floating window's video does; of the top document alone.
+    FloatState(FloatState),
     /// The top document lists its images.
     GalleryList {
         frame: FrameRef,
@@ -415,6 +417,8 @@ impl Bridge {
                     Outcome::Nothing
                 }
             }
+            BridgeMessage::FloatState(state) if frame.main => Outcome::FloatState(state),
+            BridgeMessage::FloatState(_) => Outcome::Nothing,
             BridgeMessage::GalleryList(list) if frame.main => Outcome::GalleryList { frame, list },
             BridgeMessage::GalleryList(_) => Outcome::Nothing,
             BridgeMessage::Video(message) => {
@@ -515,6 +519,29 @@ pub fn config(css: &str, procedural: &[String], notify: Option<bool>) -> String 
 /// The answer to `notify-ask`.
 pub fn notify_answer(granted: bool) -> String {
     serde_json::json!(if granted { "granted" } else { "denied" }).to_string()
+}
+
+/// What a control of the floating window asks of its video.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloatAct {
+    /// Tell its state from now on.
+    Watch,
+    /// Pause it, or play it again.
+    Play,
+    Mute,
+    /// Seconds, back when negative.
+    Skip(i32),
+}
+
+/// `float-do`, for the page's top frame.
+pub fn float_do(act: FloatAct) -> String {
+    let (act, by) = match act {
+        FloatAct::Watch => ("watch", 0),
+        FloatAct::Play => ("play", 0),
+        FloatAct::Mute => ("mute", 0),
+        FloatAct::Skip(by) => ("skip", by),
+    };
+    serde_json::json!({ "act": act, "by": by }).to_string()
 }
 
 /// `video-settings`: whether the video keys are on, each action's key (empty
@@ -1024,5 +1051,23 @@ mod tests {
         assert!(!b.keeps_awake(V, now + DIRTY_FOR));
         b.committed(V, "https://a.example/");
         assert!(!b.keeps_awake(V, now));
+    }
+
+    #[test]
+    fn only_the_top_document_tells_of_the_floating_video() {
+        let mut b = Bridge::default();
+        let state = FloatState {
+            paused: true,
+            muted: false,
+            at: 84,
+            length: 250,
+        };
+        let mut said = |main| {
+            let frame = frame("https://a.example/", main);
+            b.message(V, frame, BridgeMessage::FloatState(state), Instant::now())
+        };
+        assert_eq!(said(true), Outcome::FloatState(state));
+        assert_eq!(said(false), Outcome::Nothing);
+        assert_eq!(float_do(FloatAct::Skip(-5)), r#"{"act":"skip","by":-5}"#);
     }
 }

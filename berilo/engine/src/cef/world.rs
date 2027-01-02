@@ -7,7 +7,7 @@ use std::{
     time::Instant,
 };
 
-use berilo_world::{Feature, FrameId, Receiver, Script, Turn, Wire, World};
+use berilo_world::{Feature, FrameId, Pressed, Receiver, Script, Turn, Wire, World};
 use cef::*;
 
 use super::{capture as shot, state};
@@ -143,6 +143,16 @@ pub fn disable(browser: i32, feature: Feature) {
 
 pub fn send(browser: i32, frame: FrameId, feature: Feature, text: &str) -> bool {
     step(browser, |world| world.send(frame, feature, text)).unwrap_or(false)
+}
+
+pub fn send_anew(browser: i32, frame: FrameId, feature: Feature, text: &str) -> bool {
+    step(browser, |world| world.send_anew(frame, feature, text)).unwrap_or(false)
+}
+
+/// The person's press on Berilo's control, lent to the one call that floats a
+/// video (6.13).
+pub fn float(browser: i32, frame: FrameId) -> Pressed {
+    step(browser, |world| world.float(frame)).unwrap_or(Pressed::Gone)
 }
 
 /// A navigation of the top frame was let through, before it starts.

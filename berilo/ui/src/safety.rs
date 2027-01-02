@@ -357,6 +357,21 @@ impl Ui {
         if key == super::address::k_share_stop() {
             return Some(vec![Effect::StopShare]);
         }
+        if key == crate::web::float::k_bring() {
+            return Some(vec![Effect::BringFloat]);
+        }
+        if key == super::address::k_float() {
+            return super::address::floats(self).map(|away| {
+                vec![if away {
+                    Effect::BringFloat
+                } else {
+                    Effect::FloatVideo
+                }]
+            });
+        }
+        if key == super::translate::k_translate() {
+            return Some(vec![Effect::TranslateCard]);
+        }
         match self.web.vault.click_of(key) {
             Some(super::vault::VaultClick::Choose(pick)) => return Some(self.vault_choices(pick)),
             Some(click) => return Some(vec![Effect::Vault(click)]),

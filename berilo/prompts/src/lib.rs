@@ -43,6 +43,9 @@ pub const MAX_OPEN_PER_VIEW: usize = 8;
 /// allows them, and all tabs together: each one opened can open more.
 pub const POPUPS_PER_MINUTE: usize = 20;
 pub const POPUPS_PER_MINUTE_IN_ALL: usize = 60;
+/// A floating window counts as asked from Berilo's own controls this soon
+/// after (6.13).
+const FLOAT_ASKED: Duration = Duration::from_secs(2);
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// Schemes never offered to another app (5.6).
@@ -167,6 +170,10 @@ pub enum Action {
         url: String,
         background: bool,
     },
+    /// Take the floating window the view's page made (6.13).
+    Float {
+        view: ViewId,
+    },
     /// Hand the URL to `xdg-open` as one argument.
     Launch {
         url: String,
@@ -273,6 +280,8 @@ pub struct Prompts {
     notified: HashMap<String, VecDeque<Instant>>,
     /// The pop-ups of the last minute that no input opened.
     popups: VecDeque<(ViewId, Instant)>,
+    /// The view whose video the person last asked Berilo to float.
+    float_asked: Option<(ViewId, Instant)>,
     next: u64,
     started: Instant,
 }
@@ -309,6 +318,7 @@ impl Prompts {
             open: VecDeque::new(),
             notified: HashMap::new(),
             popups: VecDeque::new(),
+            float_asked: None,
             next: 0,
             started: now,
         }
@@ -511,6 +521,33 @@ impl Prompts {
             .and_then(|v| v.url.as_ref())
             .and_then(site::site_of)
             .unwrap_or_default()
+    }
+
+    /// The person asked Berilo itself to float the video of `view`: its
+    /// page's next floating window, if it comes in time, is theirs.
+    pub fn float_asked(&mut self, view: ViewId, now: Instant) {
+        self.float_asked = Some((view, now));
+    }
+
+    /// Nothing comes of [`Self::float_asked`].
+    pub fn float_unasked(&mut self, view: ViewId) {
+        self.float_asked.take_if(|(of, _)| *of == view);
+    }
+
+    /// Whether a page's floating window stays (6.13).
+    fn floats(&mut self, view: ViewId, now: Instant) -> bool {
+        let asked = self.float_asked.take_if(|(of, _)| *of == view);
+        if asked.is_some_and(|(_, at)| now.saturating_duration_since(at) <= FLOAT_ASKED) {
+            return true;
+        }
+        let ms = self.ms(now);
+        self.rules.popups != Popups::Block
+            && self
+                .views
+                .entry(view)
+                .or_default()
+                .visit
+                .take_popup_gesture(ms)
     }
 
     /// Real input reached the view (a press or a key).
@@ -806,6 +843,13 @@ impl Prompts {
                     });
                 } else if is_web(&url) {
                     actions.extend(self.push(view, None, PromptKind::PopupBlocked { url }, now));
+                }
+                actions
+            }
+            Request::Float => {
+                let mut actions = deny;
+                if self.floats(view, now) {
+                    actions.push(Action::Float { view });
                 }
                 actions
             }

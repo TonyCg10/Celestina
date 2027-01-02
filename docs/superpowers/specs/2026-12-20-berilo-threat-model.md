@@ -93,6 +93,8 @@ Terms used below:
 | T7 | CEF or `rbw` API change | Change a default, a handler's meaning or an output format under Berilo | Exact version gates for both (4.1, 7.1); unknown permission type, message, switch result or output shape fails closed; the security tests run in every battery (10) | A behaviour change no test observes |
 | T8 | Page abusing the messages of Berilo's world | A page that took its renderer over can say anything the world's scripts can, as often as it likes | Closed set, caps, gestures as 6.1 (6.7) | It can trigger its own function, on its own tab |
 | T9 | Vendored cookie rules or engine gone bad | A pinned version can look at and click what the pages that run it show | Pinned commit checked by hash, diff read at update, isolated world, every click judged by house code (6.8) | It clicks or reads what those pages show, and could send it only through the page |
+| T10 | Page abusing the messages of the extra functions (BER-32) | Send any of them at any time, with any value | Closed set, size caps, gestures as 6.1; what floats is refused without the person (6.13) | It can trigger its own function |
+| T11 | Model or engine file of the translation tampered with, or bad from its source | Answer any text for a page's words; run script in the translator view | Engine pinned in the repository by SHA-256, models checked at download and at each load (6.14); a view with no network, bridge or package (6.15) | Wrong translations |
 
 ## 4. Engine
 
@@ -467,12 +469,14 @@ a second from a frame, that frame is ignored until it navigates.
 | `signup-gone` | nothing | That frame's last taken `signup` has lost its form. Told once; the page script says it when the password field leaves or is hidden, and on leaving the document. A new document in the frame, or in the top one, counts the same | None, ever |
 | `video` | `ask`; or `rate`, `normal`, `back` or `forward`, one number (a speed from 0.25 to 4.0 in steps of 0.25; 1 for `normal`; 2, 5, 10, 15 or 30 seconds) and x, y, w, h as fractions of the viewport | The house video keys. A cue draws Berilo's capsule over that rectangle, clamped to the page, for 800 ms: only with `video_keys` on, within 1 s of real input to that view, and from the view in front. No setting changes by it | To `ask`, that frame: `video-settings` |
 | `gallery-list` | JSON text ≤ 2.5 MB: rows of address, width, height | The top frame's images, asked by the page menu (6.6). Taken from the main frame alone, and only by a card that is waiting for one | None |
+| `float-state` | paused and muted (bools), time and length in whole seconds, each at most 359 999 | What the floating video does, for Berilo's controls over it (6.13). Taken from the top frame of the tab that floats alone | None |
 | `pkg-storage` | package id, op, key ≤ 256 B, value ≤ 64 KiB | Section 6.2 | That package's own stored value for that site |
 
 Berilo to page: `config` (packages and their settings), `fill`, `fill-code` and
 `fill-user` (the user name alone) (7.5, 7.6), `paste` and `clipboard-answer` (6.3), screen frames (6.4),
 `viewer-size`, `viewer-words`, `viewer-do` (`pin`, `close`), `viewer-done` (`copied`, `saved`, `failed`,
-`blob`), `zoom-settings` and `zoom-found` (6.5), `video-settings`, and `gallery-find` (6.6, to the main frame). Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
+`blob`), `zoom-settings` and `zoom-found` (6.5), `video-settings`, `gallery-find` (6.6) and `float-do` (6.13:
+`watch`, `play`, `mute` or `skip` with whole seconds), these two to the main frame. Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
 
 Tests: plan's `bridge_never_returns_secrets`, `unknown_bridge_message_dropped`; add
@@ -761,6 +765,7 @@ of Berilo's own in the page's renderer. They share its one binding (world to Ber
 | `Target.setAutoAttach` | `flatten`, `waitForDebuggerOnStart`, iframes only; only while a script runs in frames |
 | `Runtime.runIfWaitingForDebugger` | each attached frame, after its arming and waiting for none of its answers, so a failed arming holds no frame. Sent once the message that told of the frame has returned: inside it the frame does not wait yet, and would then wait for ever (measured) |
 | `Runtime.evaluate` | `contextId` a hello carried since the last navigation; the expression is one call of the receiver with a `serde_json` string. Never page text as code |
+| `Runtime.evaluate` with `userGesture` | the same call, with one fixed word, to the floating video's script alone (6.13). Only from the person's press on Berilo's button or menu row: no message of a page or of the world leads to it. Only to a document that said hello since the last navigation; otherwise it is refused, never held |
 
 - **`Runtime.enable` is never sent** (the author's decision, 2027-01-01): a page notices it. Without it CEF
   announces no context and puts the binding in no new document, so Berilo sends `addBinding` again after
@@ -777,8 +782,10 @@ of Berilo's own in the page's renderer. They share its one binding (world to Ber
 - **None grants anything**, as 6.1. A script's click is no input of the person (5.5).
 - **To the world.** Context numbers are integers that start again when a page changes process. So: every
   number is dropped at each navigation of its frame, and all of the session's when it is not known which
-  frame it was; a message goes only to a document that said hello since, and waits for that, at most 8 of
-  them; no secret ever goes in one; the receiver's name is 128 random bits of each run.
+  frame it was; a message goes only to a document that said hello since, and waits for that, at most 8 of each
+  function and, of the translation, 4 MiB; what waits is dropped with its document. No secret of Berilo's ever
+  goes in one; the translation's `put` carries text of the page itself (6.16). The receiver's name is 128 random
+  bits of each run.
 - **Frames.** A script says where it goes: the top page alone, or also the inner frames whose address it
   names. A cross-site frame gets a script only once it has committed such an address; the others get none.
   Nothing but `http(s)` documents run one.
@@ -789,20 +796,27 @@ Residual risks:
   main world included. Inferred from the numbering (measured: world 8 and main 7, then main 1 and world 2
   after another site), not reproduced. There it is a call of an unknown name, and it fails.
 - The random name is cheap, not a full control: a page can trap the lookup of an unknown global through
-  its prototype chain, learn the name then and read that message. Hence no secret in any.
+  its prototype chain, learn the name then and read that message. Hence no secret in any. A `put` read this way
+  tells the next page a translated text of the one before it, perhaps of another site. From the start of a
+  navigation to the next hello none is sent, so only one already on its way can be.
 - A renderer that was taken over can forge every DevTools event and message of its frames: it gets calls of
   the table above sent to itself, and the function of T8.
+- The call that lends a gesture, sent just as the page changes process, can reach another context with the same
+  number: the receiver's name is unknown there and nothing floats, but that page has a gesture of the person
+  for a few seconds, as after a click on it. Inferred, not reproduced.
 - Each cross-site frame waits, while a script runs in frames, for one answer of Berilo before it loads. A page
   could time that; not measured.
 
-Tests: `no_call_outside_the_table`, `a_navigation_drops_every_number`,
-`a_message_waits_for_the_next_hello`, `an_oversized_message_is_dropped`,
-`a_reused_number_is_another_document`, `a_flooding_document_is_ignored_until_it_navigates`,
-`a_feature_that_is_off_is_not_heard`, `a_text_is_never_code`, `an_attached_frame_is_always_resumed`; in the CEF harness `page_sees_neither_world_nor_binding`,
-`patched_prototypes_do_not_reach_it`, `a_cross_site_and_nested_frame_are_armed`,
-`an_attached_frame_never_hangs`, `a_main_world_message_is_dropped`, `runtime_enable_is_never_noticed`,
-`a_frame_gets_the_script_by_its_address`, `a_document_answers_for_as_long_as_it_stays`,
-`a_page_already_open_gets_the_script`, `the_real_scripts_share_the_world`, `no_remote_debugging`.
+Tests: `no_call_outside_the_table`, `only_the_persons_press_lends_a_gesture`, `a_navigation_drops_every_number`,
+`a_message_waits_for_the_next_hello`, `a_translation_waits_whole_and_takes_no_room_of_others`,
+`an_oversized_message_is_dropped`, `a_reused_number_is_another_document`,
+`a_flooding_document_is_ignored_until_it_navigates`, `a_feature_that_is_off_is_not_heard`,
+`a_text_is_never_code`, `an_attached_frame_is_always_resumed`; in the CEF harness
+`page_sees_neither_world_nor_binding`, `patched_prototypes_do_not_reach_it`,
+`a_cross_site_and_nested_frame_are_armed`, `an_attached_frame_never_hangs`, `a_main_world_message_is_dropped`,
+`runtime_enable_is_never_noticed`, `a_frame_gets_the_script_by_its_address`,
+`a_document_answers_for_as_long_as_it_stays`, `a_page_already_open_gets_the_script`,
+`the_real_scripts_share_the_world`, `no_remote_debugging`.
 
 ### 6.8 Cookie notices
 
@@ -950,6 +964,197 @@ Tests: `the_view_grows_to_the_page_within_the_cap`, `the_picture_is_asked_once_t
 `what_is_no_png_or_too_long_leaves_nothing`, `a_link_where_the_name_would_go_is_not_followed`; in the CEF
 harness `a_tall_page_is_captured_whole`, `a_shot_given_up_leaves_the_view_as_it_was`,
 `a_page_that_closes_itself_ends_its_shot`.
+
+### 6.12 Send to the phone
+
+Menu rows on a page, a link and an image, over `org.celestina.Devices1`: `SendText` (at most 4096 B, the
+wire's bound) puts an address on the phone's clipboard, `SendFileUri` sends an image. The rules are
+`berilo-phone`'s:
+
+- Only a native menu row starts it; no page message does. One phone gets the row, two or more a submenu.
+- An address is `http(s)` without credentials, at most 4096 B; no row for any other.
+- An image is downloaded with the page's session under 5.6's name, class and `O_EXCL` rules into
+  `~/.cache/berilo/telefono/` (0700, no link). Only an image type is taken, and content that is a program
+  is not sent. A listed host is refused whatever the dangerous-files setting says. The download has no row
+  in the panel.
+- The file is removed after an hour or at exit; what a run that did not end well left is removed at a
+  later start or send, once an hour old.
+- The phone's name is its own word: shown as one line, 40 characters at most.
+
+Residual: any process of the user can already call the interface (T4). The sending daemon reads the file
+when the phone accepts, so an exit can cut a transfer.
+
+Tests: `a_credentialed_address_is_refused`, `the_cached_image_is_removed`,
+`only_an_awaited_image_answer_is_taken`, `text_over_the_cap_is_refused`, `it_goes_as_share_text`.
+
+### 6.13 Floating video
+
+`documentPictureInPicture` alone; the video's own `requestPictureInPicture` does not exist in off-screen CEF.
+
+- CEF tells such a window from a pop-up by its disposition (11). The engine makes it windowless and holds
+  it, and only when the page had a gesture. Berilo takes it when the person asked from Berilo's own controls
+  within 2 s and the document they asked says it is its video's, or, for the site's own
+  button, within 1 s of real input to that view, one per input as 5.5, and never when the settings block
+  pop-ups. Any other is closed. A view that is not a tab (a glance, the floating window) gets none.
+- **Berilo's own request.** A script in the isolated world (6.7) of the page and every `http(s)` frame says
+  `playing` or `idle`, which only shows or hides the button and the menu row; a video that is hidden or taken
+  out is no longer offered. The press sends the call with the gesture, to one document: while that one
+  navigates, nothing is sent and no other document's video takes its place. The script says `floats` and opens
+  the window, which spends the gesture before code of that document runs (measured: it never saw it active,
+  sampled every 50 ms), then moves the video and puts it back when the window closes. When it finds no video it
+  spends the gesture all the same, with a window or a full screen it closes at once, and says nothing of
+  floating, so Berilo takes neither (measured: a page that tries every 5 ms gets nothing). A request can be
+  refused before it takes the gesture, as an open popover's for the full screen is: such a video is not offered
+  in a frame, and if the gesture is still there after any request the script says `stays`, which undoes its
+  `floats`, and spends it on an element of its own. Where the video was it leaves a box with a button that
+  brings it back.
+- **A video of an inner frame**, which may not open such a window, fills its view instead, by the same call.
+  When that full screen comes after the frame's `floats` and within 2 s of the press, the tab's own view goes to
+  the layer at the layer's size, and the page area shows Berilo's words and a button. No input reaches that view
+  until it is back. Leaving full screen, by Berilo or by the page, ends it.
+- One at a time: a new one closes the one there.
+- It shows in a layer of Berilo's on `Overlay`, with no keyboard, under the session lock. Berilo sets its
+  size (480×270, at most 960×540) and place and draws the site's name and the controls over it. What the
+  page asked for is not read, and it can neither move nor resize it. No input reaches the floating page.
+- Its page asks for nothing: every request of it is denied, its messages are dropped, and another address
+  than `about:blank` closes it.
+- The tab stays visible to CEF and does not sleep while its video floats. Its next document, its close or
+  its crash closes the window, and the page takes its video back.
+- The controls go to the tab's top frame as `float-do`, and its `float-state` only draws them. Without it
+  there are no playback controls; going back, closing, moving and stretching never depend on the page, nor on
+  it having drawn a picture.
+
+Residual risks:
+
+- A page whose video was floated by Berilo counts from then on as one the person used, as after any click: it
+  may start sound, for one. Inferred, not measured.
+- In the 2 s after the press on a frame's video the page can put its own full screen in the layer, in place
+  of the video.
+- A frame of another site shares the gesture with the pages above it, which are other processes: under load one
+  can see it active for the instant before it is spent (seen in the harness; the two messages of Chromium that
+  cause it are inferred). Berilo arms nothing for that page, and pop-ups and full screen go by Berilo's own
+  input clock; what only Chromium gates could use the instant.
+- A frame's video has no playback controls in the layer.
+- The layer is on `Overlay`, as the shell's own consent surfaces are, and its picture is a page's: it can imitate
+  one of them or, where the person or its opening place put it, cover part of one. It takes no keyboard, its
+  size is bounded, and Berilo's rim, and its name and controls under the pointer, are over it. No input on it
+  reaches the page.
+- A renderer that was taken over can keep the gesture of the press for its own use, and say `floats` of anything.
+- A site's button can float something else than a video, under the site's name. The page can lie about its
+  time and ignore the controls. While it floats, its tab runs as one in front.
+
+Tests: `a_page_without_input_gets_no_window`, `one_at_a_time`, `the_size_is_berilos`,
+`navigation_returns_the_video`, `a_floating_window_needs_the_person`,
+`the_floating_page_asks_for_nothing_and_its_tab_is_commanded`,
+`a_tab_whose_video_floats_neither_hides_nor_sleeps`, `a_video_that_plays_is_offered_and_only_the_person_asks`,
+`a_press_while_the_page_navigates_floats_no_other_video`, `a_window_without_a_picture_can_be_left`,
+`a_document_that_is_gone_offers_nothing`, `a_frames_video_fills_the_tabs_own_view_in_the_window`; in the CEF
+harness `the_persons_press_floats_the_video`, `a_cross_site_video_fills_the_small_view`,
+`a_press_without_a_video_leaves_no_gesture`, `a_sites_own_button_floats_after_a_click`.
+
+### 6.14 Translation models
+
+Pages are translated on this machine with Firefox's models, which Berilo downloads. The rules are
+`berilo-translate`'s; the engine fetches and the window keeps.
+
+- What exists is the catalogue compiled into Berilo: pairs, sizes and SHA-256 of Firefox's list at a date,
+  taken over `https` without checking Mozilla's signature of it. It never updates itself; its script
+  (`berilo/translate/scripts/catalogue.py`) writes a new one, whose diff is read in a maintenance unit.
+- The fetch takes a file of the catalogue, not an address. `https` on
+  `firefox-settings-attachments.cdn.mozilla.net` alone, each redirect included, in the global context: no
+  cookies, credentials or cache, through the person's proxy and DNS. It stops past the catalogued size, after
+  30 s without a byte, or after an hour. One file at a time.
+- Nothing is fetched before the person presses the button of a native card that says the size and the source. A
+  page chooses when it comes up, so its buttons ignore input for 500 ms after it appears, moves or changes, and
+  Enter and Space do not accept it, only refuse (5.1). The same question in the settings' dialog, which only the
+  person opens, waits the 500 ms after it appears or changes, and takes the keyboard.
+  Leaving the page closes the question; a download already allowed goes on. Cancel stops it.
+- A rule to always translate that was added with its download carries that yes until the download ends: with
+  no network or a server error (5xx) it is tried again at the next page in that language, without asking. A file
+  that is not the catalogue's or that the server refuses (4xx) ends the yes, and the card says so; the download's
+  success ends it too: a model deleted or damaged later is asked for again.
+- Size and SHA-256 are checked before anything is written, so a wrong file never reaches the disk, and again on
+  the bytes read each time a model is loaded; one that fails is removed and not handed over.
+- Kept in `~/.local/share/berilo/traduccion/` (0700, files 0600), for all profiles. Files of no catalogued
+  model are removed at start.
+- Each profile's rules and its languages never offered are `traduccion.toml` in its folder (0600). They are
+  settings, not a trace: clearing the history keeps them.
+- The page's language is its `lang` or, when it has none or its text clearly disagrees, the one read from at
+  most 4096 characters of it, on this machine. Both are the page's word: a page can have itself offered, or
+  translated by a rule, and make a waiting rule's download go on.
+
+Residual: the CDN learns this address, the time and the pair of languages. Another process of the person can
+read the models and change the rules (T4). A snapshot taken over a broken `https` would pin bad models; they
+are data for an engine with no network.
+
+Tests: `nothing_downloads_without_yes`, `nothing_is_fetched_before_the_press`, `a_wrong_hash_is_deleted`,
+`a_longer_file_is_refused`, `other_host_redirect_is_refused`, `a_models_redirect_stays_on_its_host`,
+`a_tampered_model_does_not_load`, `a_wrong_file_ends_the_yes`,
+`a_question_takes_no_press_in_its_first_half_second`, `the_card_arms_in_the_frames_and_no_key_accepts_it`,
+`the_settings_question_arms_in_the_frames`, `a_waiting_rule_stops_at_a_refusal_and_says_so`, `one_target_per_source`.
+
+### 6.15 Translator view
+
+Firefox's engine (`bergamot-translator` v0.6.0, MPL-2.0, never edited, pinned by a test of its SHA-256) runs
+only in the translator view, never in a page or the browser process.
+
+- The view is confined as the resolver is (6.5): the same refusing handler and dead proxy, no WebRTC, no
+  page script, bridge or package, nothing on disk, open only once the sandbox is proven.
+- It needs no request. The engine, its glue and the models go in from Berilo by process message in shared
+  memory. The glue, text of Berilo's own binary, is the one thing the view evaluates as script; a page's
+  text goes in as a string value.
+- One view for the whole browser, with one pair of languages: another pair gets a new one. It closes after
+  2 minutes with nothing to do.
+- In: at most 256 blocks and 256 KiB a batch, 16 KiB a block, 32 batches waiting. One block at a time.
+- Out: one string for the block asked. An answer to anything else, over 8 times the source and 1 KiB,
+  with a control character the source had not, or none, is dropped and closes the view, as do 30 s over a
+  block or a model. The block stays untranslated and a new view goes on; a batch that loses three ends.
+- What passes is still hostile: text for the page's existing nodes, never an element or an attribute.
+
+Residual: a bad engine or model can answer false text, also of a page of the other profile while the same view
+is open. As in the picture view (6.5), native code run in this renderer could still ask the browser process to
+look a name up, and so send out a few bytes at a time of the texts it is given.
+
+Tests: `the_engine_is_the_pinned_one`, `too_much_text_is_refused_whole`,
+`an_answer_that_is_no_translation_is_not_kept`, `a_view_that_dies_costs_its_block_and_a_few_end_the_batch`,
+`a_model_that_does_not_load_is_asked_for_again`; in the CEF harness `translator_has_no_network`,
+`it_closes_when_idle` and, with models in `BERILO_TEST_MODELS`, `it_translates_a_fixture`.
+
+### 6.16 Translation in the page
+
+The script of `berilo-translate` runs in the isolated world (6.7) of the tab's own `http(s)` page; no inner frame,
+so a frame's text stays as it was. It asks for nothing and its text goes only to the translator view (6.15).
+
+- **What is read.** Text nodes of the page and its open shadow roots, what is on screen first. Never a field's
+  value, an option, an `output`, editable content, a field by its `role`, code, or what the page marks
+  `translate="no"`; neither a script, a style nor media. The same check runs again before each write.
+- **Words.** To the script: `check`, `take`, `put`, `restore`. From it, strict JSON taken only from the top
+  frame: `language` (`lang` of at most 64 characters, a sample of at most 4096) and `blocks` (run, at most 500
+  numbered texts of 16 KiB, more). A report past a bound, or with a number twice, is dropped whole.
+- **How much.** At most 16384 blocks and 4 MiB a run, counted by Berilo and by the script, text that the page
+  adds or changes later included. One message each 100 ms.
+- **What is written.** The `data` of text nodes that are there, and only while each still has the text that was
+  read. No element or attribute is made and no HTML is parsed: the script knows its own numbered marks and the
+  five basic entities; any other tag in the translator's answer is shown as text.
+- **Back.** The original is put back in every node that still has Berilo's text. What the page wrote since
+  stays.
+- **Which document.** A commit drops the page's translation and its batch. A document that spoke before its
+  commit was told of is asked again. Answers of another run are dropped on both sides, and nothing is sent to
+  a document that is gone. While the page navigates, texts wait for the same document (6.7); one it cannot take
+  ends the translation as failed, with the page's own text back.
+
+Residual: a text sent just as the page changes process can reach the next one (6.7), which then may read a
+translated text of the page before it. The site sees its text replaced, so it can read the translation and learn
+that, and into which language, the person translates. An editor that draws its text in plain elements, with no
+editable element or role, is read as page text. A sample of each page's text is read to know its language, on
+this machine, also with the offers off.
+
+Tests: `only_the_two_reports_are_taken`, `a_report_over_a_bound_is_dropped`, `a_translation_goes_as_one_string`,
+`see_original_restores`, `no_page_hands_over_more_than_its_share`, `another_document_is_another_page`,
+`a_frame_or_a_made_up_report_is_not_heard`, `a_text_the_page_does_not_take_is_a_failure`,
+`what_the_page_does_not_take_is_seen`, `leaving_stops_the_translation`; in the CEF harness
+`field_values_are_never_sent`, `output_creates_no_element`, `see_original_restores_the_page`,
+`text_that_comes_later_is_given`, `a_long_page_is_given_in_messages`.
 
 ## 7. Vault
 

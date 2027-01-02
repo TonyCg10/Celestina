@@ -15,5 +15,6 @@ workspace = true
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 # The reading view's look, one word of the file.
 berilo-reader = { path = "../reader" }
+berilo-translate = { path = "../translate" }
 url = "2.5.9"
 toml = "0.5"

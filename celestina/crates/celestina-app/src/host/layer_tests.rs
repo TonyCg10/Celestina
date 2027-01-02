@@ -34,6 +34,8 @@ struct Probe {
     finished: Rc<RefCell<Vec<Option<DropAction>>>>,
     /// The layer the next tick closes.
     close_on_tick: Option<LayerId>,
+    /// The layers that went without the app closing them.
+    gone: Vec<LayerId>,
 }
 
 impl App for Probe {
@@ -67,6 +69,10 @@ impl App for Probe {
         if let Some(id) = self.close_on_tick.take() {
             cx.close_layer(id);
         }
+    }
+
+    fn layer_gone(&mut self, id: LayerId, _cx: &mut AppCx<'_>) {
+        self.gone.push(id);
     }
 
     fn layer_view(&self, _id: LayerId, cx: &ViewCx<'_>) -> Option<View> {
@@ -104,6 +110,9 @@ impl Surfaces for Runtime {
         self.layers.push((spec, margin));
         self.next += 1;
         Ok(SurfaceId(self.next))
+    }
+    fn output_of(&mut self, _id: SurfaceId) -> Option<String> {
+        Some("DP-1".to_owned())
     }
     fn destroy(&mut self, id: SurfaceId) {
         self.destroyed.push(id);
@@ -261,6 +270,35 @@ fn a_named_layer_goes_on_its_output_and_an_unknown_one_where_the_compositor_says
     }
     let outputs: Vec<_> = rt.layers.iter().map(|(spec, _)| spec.output).collect();
     assert_eq!(outputs, vec![Some(OutputId(7)), None]);
+}
+
+#[test]
+fn an_overlay_goes_over_everything_on_its_windows_output() {
+    let (mut host, _) = host(false);
+    host.outputs.push((OutputId(7), "DP-1".to_owned(), 60_000));
+    let mut rt = Runtime::default();
+    host.start(&mut rt, Instant::now());
+    let mut layer = None;
+    ask(&mut host, &mut rt, |cx| {
+        layer = Some(cx.open_overlay(None, bottom_right()));
+        cx.open_overlay(Some(WindowId(9)), bottom_right());
+    });
+    let specs: Vec<_> = rt
+        .layers
+        .iter()
+        .map(|(spec, _)| (spec.layer, spec.output, spec.keyboard))
+        .collect();
+    let none = KeyboardInteractivity::None;
+    assert_eq!(
+        specs,
+        vec![
+            (Layer::Overlay, Some(OutputId(7)), none),
+            (Layer::Overlay, None, none)
+        ]
+    );
+    let layer = layer.expect("a layer id");
+    ask(&mut host, &mut rt, |cx| cx.redraw_layer(layer));
+    assert_eq!(rt.redrawn, vec![host.layers()[0]], "no other surface");
 }
 
 #[test]
@@ -424,6 +462,7 @@ fn a_layer_the_compositor_closes_is_forgotten_and_its_drag_ends() {
     drag_badge(&mut host, surface, &mut fx);
     host.handle_layer_input(surface, InputEvent::LayerClosed, &mut fx, Instant::now());
     assert!(host.layers().is_empty(), "no dead surface is kept");
+    assert_eq!(host.app.gone.len(), 1, "the app is told");
     assert!(events.borrow().contains(&UiEvent::DragEnded {
         key: badge(),
         dropped: false

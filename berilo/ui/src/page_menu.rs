@@ -3,6 +3,7 @@
 
 use berilo_core::{tab::is_restorable_url, Profile, ProfileId, SpaceId};
 use berilo_engine::{EditCommand, PageMenu, ViewId};
+use berilo_phone::{address, Device};
 use celestina_app::MenuItem;
 
 use super::{
@@ -24,6 +25,8 @@ pub enum PageAction {
     Forward,
     Reload,
     Print,
+    /// Move the page's video to the floating window.
+    Float,
     /// List the page's images to download them.
     Images,
     /// Take a picture of the whole page and show it in Selenita.
@@ -40,6 +43,10 @@ pub enum PageAction {
     CopyText(String),
     SaveImage(String),
     CopyImage(String),
+    /// Put an address on the phone's clipboard; `None`: no phone is there.
+    SendAddress(String, Option<Device>),
+    /// Send an image to the phone as a file.
+    SendImage(String, Option<Device>),
     Edit(EditCommand),
     Paste,
 }
@@ -91,6 +98,37 @@ impl Rows {
         self.menu.push(item, MenuAction::Page(self.view, action));
     }
 
+    /// The "send to phone" row of `url`, with a submenu when there are
+    /// several phones; no row for an address that may not leave.
+    fn send(
+        &mut self,
+        label: &str,
+        url: &str,
+        phones: &[Device],
+        act: fn(String, Option<Device>) -> PageAction,
+    ) {
+        if address(url).is_none() {
+            return;
+        }
+        let row = item(label, "phone");
+        if phones.len() < 2 {
+            self.push(row, act(url.to_owned(), phones.first().cloned()));
+            return;
+        }
+        let view = self.view;
+        let rows = phones
+            .iter()
+            .map(|phone| {
+                let action = act(url.to_owned(), Some(phone.clone()));
+                (
+                    item(&copy::phone_send_to(&phone.name), "phone"),
+                    MenuAction::Page(view, action),
+                )
+            })
+            .collect();
+        self.menu.submenu(row, rows);
+    }
+
     fn group(&mut self) {
         if !self.menu.items.is_empty() {
             self.menu.inert(MenuItem::separator());
@@ -100,8 +138,14 @@ impl Rows {
 
 impl Ui {
     /// The menu of a right click on the page `view`; its rows are kept for
-    /// the pick.
-    pub fn page_menu(&mut self, view: ViewId, under: PageMenu, profile: &Profile) -> Vec<MenuItem> {
+    /// the pick. `phones` are the connected ones.
+    pub fn page_menu(
+        &mut self,
+        view: ViewId,
+        under: PageMenu,
+        profile: &Profile,
+        phones: &[Device],
+    ) -> Vec<MenuItem> {
         let mut rows = Rows {
             menu: Menu::new(),
             view,
@@ -118,10 +162,10 @@ impl Ui {
             && under.edit.is_none()
             && under.selection.trim().is_empty();
         if let Some(link) = &link {
-            self.link_rows(&mut rows, link, profile);
+            self.link_rows(&mut rows, link, profile, phones);
         }
         if let Some(image) = under.image {
-            image_rows(&mut rows, image);
+            image_rows(&mut rows, image, phones);
         }
         if let Some(edit) = under.edit {
             rows.group();
@@ -165,14 +209,14 @@ impl Ui {
             );
         }
         if link.is_some() || on_page {
-            self.page_rows(&mut rows, on_page, profile);
+            self.page_rows(&mut rows, on_page, profile, phones);
         }
         let Menu { items, actions } = rows.menu;
         self.menu = Some(actions);
         items
     }
 
-    fn link_rows(&self, rows: &mut Rows, link: &str, profile: &Profile) {
+    fn link_rows(&self, rows: &mut Rows, link: &str, profile: &Profile, phones: &[Device]) {
         if is_web(link) {
             rows.push(
                 keyed(
@@ -217,10 +261,18 @@ impl Ui {
             item(copy::PAGE_COPY_LINK, "copy"),
             PageAction::CopyText(link.to_owned()),
         );
+        if address(link).is_some() {
+            rows.group();
+            rows.send(copy::PAGE_SEND_LINK, link, phones, PageAction::SendAddress);
+        }
     }
 
-    fn page_rows(&self, rows: &mut Rows, on_page: bool, profile: &Profile) {
+    fn page_rows(&self, rows: &mut Rows, on_page: bool, profile: &Profile, phones: &[Device]) {
         rows.group();
+        if on_page && super::address::floats(self) == Some(false) {
+            let row = item(copy::FLOAT_ASK_ROW, "picture-in-picture-2");
+            rows.push(row, PageAction::Float);
+        }
         let (back, forward) = self.history;
         rows.push(
             enabled(keyed(item(copy::PAGE_BACK, "chevron-left"), "Alt+←"), back),
@@ -243,6 +295,9 @@ impl Ui {
             return;
         }
         rows.menu.inert(MenuItem::separator());
+        if let Some(url) = self.active_url(profile) {
+            rows.send(copy::PAGE_SEND_PAGE, url, phones, PageAction::SendAddress);
+        }
         if self.active_url(profile).is_some_and(is_web) {
             rows.push(item(copy::PAGE_IMAGES, "images"), PageAction::Images);
             rows.push(item(copy::PAGE_CAPTURE, "camera"), PageAction::Capture);
@@ -257,7 +312,7 @@ impl Ui {
     }
 }
 
-fn image_rows(rows: &mut Rows, image: String) {
+fn image_rows(rows: &mut Rows, image: String, phones: &[Device]) {
     rows.group();
     let web = is_web(&image);
     if web {
@@ -277,8 +332,12 @@ fn image_rows(rows: &mut Rows, image: String) {
     if web {
         rows.push(
             item(copy::PAGE_COPY_IMAGE_URL, "link"),
-            PageAction::CopyText(image),
+            PageAction::CopyText(image.clone()),
         );
+        if address(&image).is_some() {
+            rows.group();
+            rows.send(copy::PAGE_SEND_IMAGE, &image, phones, PageAction::SendImage);
+        }
     }
 }
 
@@ -295,7 +354,7 @@ mod tests {
         let mut profile = Profile::new(ProfileId("p".into()), "P");
         profile.add_space("Uno", "folder");
         let mut ui = Ui::new(&profile);
-        let items = ui.page_menu(VIEW, under, &profile);
+        let items = ui.page_menu(VIEW, under, &profile, &[]);
         let shown = items
             .iter()
             .filter(|i| i.kind != MenuItemKind::Separator)
@@ -319,6 +378,18 @@ mod tests {
                 copy::PAGE_PRINT
             ]
         );
+    }
+
+    #[test]
+    fn a_video_that_can_float_has_its_row() {
+        let mut profile = Profile::new(ProfileId("p".into()), "P");
+        profile.add_space("Uno", "folder");
+        let mut ui = Ui::new(&profile);
+        ui.web.floatable = true;
+        let items = ui.page_menu(VIEW, PageMenu::default(), &profile, &[]);
+        assert_eq!(items[0].label, copy::FLOAT_ASK_ROW);
+        let actions = ui.menu.take().unwrap_or_default();
+        assert_eq!(actions[0], Some(MenuAction::Page(VIEW, PageAction::Float)));
     }
 
     #[test]
@@ -376,6 +447,39 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_row_names_its_phone_and_two_open_a_submenu() {
+        let mut profile = Profile::new(ProfileId("p".into()), "P");
+        profile.add_space("Uno", "folder");
+        let phone = |name: &str| Device::new(name.to_lowercase(), name);
+        let image = |url: &str| PageMenu {
+            image: Some(url.to_owned()),
+            ..PageMenu::default()
+        };
+        let mut ui = Ui::new(&profile);
+        let mut sent = |url: &str, phones: &[Device]| {
+            let items = ui.page_menu(VIEW, image(url), &profile, phones);
+            let row = items.into_iter().find(|i| i.label == copy::PAGE_SEND_IMAGE);
+            (row, ui.menu.take().unwrap_or_default())
+        };
+        let url = "https://a.example/a.png";
+        for (phones, to) in [(vec![], None), (vec![phone("Pixel")], Some(phone("Pixel")))] {
+            let (row, actions) = sent(url, &phones);
+            assert!(row.is_some_and(|r| r.submenu.is_empty()));
+            let want = PageAction::SendImage(url.to_owned(), to);
+            assert!(actions.contains(&Some(MenuAction::Page(VIEW, want))));
+        }
+        let (row, actions) = sent(url, &[phone("Pixel"), phone("Tablet")]);
+        let names: Vec<String> = row
+            .map(|r| r.submenu.into_iter().map(|i| i.label).collect())
+            .unwrap_or_default();
+        assert_eq!(names, ["Enviar a Pixel", "Enviar a Tablet"]);
+        let want = PageAction::SendImage(url.to_owned(), Some(phone("Tablet")));
+        assert!(actions.contains(&Some(MenuAction::Page(VIEW, want))));
+        let (row, _) = sent("https://u:p@a.example/a.png", &[phone("Pixel")]);
+        assert!(row.is_none(), "credentials never leave");
+    }
+
+    #[test]
     fn a_field_dims_the_edits_it_does_not_take() {
         let mut profile = Profile::new(ProfileId("p".into()), "P");
         profile.add_space("Uno", "folder");
@@ -390,6 +494,7 @@ mod tests {
                 ..PageMenu::default()
             },
             &profile,
+            &[],
         );
         let on: Vec<bool> = items
             .iter()

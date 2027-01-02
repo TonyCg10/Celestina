@@ -17,4 +17,41 @@
     try { at = placeOf(said.el); } catch (error) {}
     post("video", String(said.kind), said.value, ...at);
   });
-
+  // The floating window's video: it lives in a document of this page's, so
+  // Berilo's controls reach it from here. While it floats its state is told.
+  const floatVideo = () => {
+    const pip = window.documentPictureInPicture && window.documentPictureInPicture.window;
+    if (!pip) return null;
+    const area = (v) => v.clientWidth * v.clientHeight;
+    return [...pip.document.querySelectorAll("video")].reduce((a, v) => (a && area(a) >= area(v) ? a : v), null);
+  };
+  let floatTimer = 0;
+  const floatWatch = () => {
+    clearInterval(floatTimer);
+    let said = "";
+    // The site moves its video some time after the window opens.
+    let patience = 40;
+    const look = () => {
+      const v = floatVideo();
+      if (!v) {
+        patience -= 1;
+        if (patience <= 0) clearInterval(floatTimer);
+        return;
+      }
+      const length = Number.isFinite(v.duration) ? v.duration : 0;
+      const now = [v.paused, v.muted, Math.floor(v.currentTime) || 0, Math.floor(length)];
+      if (String(now) === said) return;
+      said = String(now);
+      post("float-state", ...now);
+    };
+    floatTimer = setInterval(look, 250);
+    look();
+  };
+  const beriloFloat = (data) => {
+    if (data.act === "watch") return floatWatch();
+    const v = floatVideo();
+    if (!v) return;
+    if (data.act === "play") { if (v.paused) v.play().catch(() => {}); else v.pause(); }
+    else if (data.act === "mute") v.muted = !v.muted;
+    else if (data.act === "skip" && Number.isFinite(data.by)) v.currentTime += data.by;
+  };

@@ -3,6 +3,7 @@
 pub mod packages;
 
 use berilo_core::{import::Browser, permissions::Kind};
+use berilo_translate::Lang;
 use celestina_app::{
     controls::{card, Label},
     FieldId, Key, ScrollState, TickCx, ViewCx,
@@ -20,7 +21,11 @@ use crate::{
     prefs::{ActionId, DownloadFolder, LiveId, Section, Settings, ShortcutId},
     prefs_ui::{self, info_row, BlockerShown, Event, Extras, Facts, ListData, ListRow, Page},
     prompts::{SiteRow, What},
-    web::vault_page::group,
+    web::{
+        translate_card::{by_name, Slot},
+        translate_rules,
+        vault_page::group,
+    },
 };
 
 pub use crate::web::vault_page::{self, OwnShown, VaultOff, VaultSettingsShown};
@@ -40,6 +45,8 @@ pub struct State {
     pub(crate) default_browser: Option<bool>,
     pub engine_weeks: Option<u32>,
     pub(crate) vault: Option<VaultSettingsShown>,
+    /// The translation rules; `None` while no page can be translated.
+    translation: Option<translate_rules::Shown>,
     /// The sites whose sign-ups bring up no offer to save them.
     vault_never: usize,
     pub(crate) confirm_disconnect: bool,
@@ -67,6 +74,7 @@ impl Default for State {
             default_browser: None,
             engine_weeks: None,
             vault: None,
+            translation: None,
             vault_never: 0,
             confirm_disconnect: false,
             email_invalid: false,
@@ -172,16 +180,50 @@ fn facts(ui: &Ui, profile: Option<&berilo_core::Profile>) -> Facts {
     if profile.is_some_and(|p| p.settings.home_hidden.is_empty()) {
         facts.disabled.push("home_restore");
     }
+    match &ui.settings.translation {
+        None => facts.hidden.extend([
+            "translate_offer",
+            "translate_to",
+            "translate_always",
+            "translate_never",
+        ]),
+        Some(shown) if shown.always.is_empty() => {
+            let (id, note) = ("translate_always", copy::RULES_NONE_NOTE.to_owned());
+            facts.titles.push((id, copy::RULES_NONE));
+            facts.notes.push((id, note));
+        }
+        Some(_) => {}
+    }
+    let kept = ui.settings.translation.as_ref();
+    if let Some(size) = kept.and_then(translate_rules::kept_size) {
+        let title = copy::kept_title(size);
+        facts.groups.push((Section::General, MODELS, title));
+    }
     if ui.settings.vault_never == 0 {
         facts.disabled.push("vault_never");
     }
     facts
 }
 
+/// The cards of the general section that translation's own rows go in.
+const ALWAYS: usize = 5;
+const NEVER: usize = 6;
+const MODELS: usize = 7;
+
 /// The cards the window adds to the shown section.
 fn extras(ui: &Ui, cx: &ViewCx<'_>) -> Extras {
     let mut extras = Extras::default();
     match ui.settings.page.section() {
+        Section::General => {
+            if let Some(shown) = &ui.settings.translation {
+                let always = translate_rules::always(shown, cx).into_iter();
+                let never = translate_rules::never(shown, cx).into_iter();
+                extras.rows.extend(always.map(|row| (ALWAYS, row)));
+                let kept = translate_rules::kept(shown, cx).into_iter();
+                extras.rows.extend(kept.map(|row| (MODELS, row)));
+                extras.rows.extend(never.map(|row| (NEVER, row)));
+            }
+        }
         Section::Vault => {
             // Group 1 is "Desbloqueo".
             extras
@@ -255,6 +297,9 @@ pub fn modal(ui: &Ui, cx: &ViewCx<'_>) -> Option<View> {
     }
     if !ui.settings.open {
         return None;
+    }
+    if let Some(dialog) = ui.rule_dialog() {
+        return Some(translate_rules::dialog(dialog, cx));
     }
     prefs_ui::modal(
         &ui.settings.page,
@@ -363,6 +408,15 @@ impl Ui {
     /// The weeks the engine is out of date, when it is past the threshold.
     pub fn set_engine_weeks(&mut self, weeks: Option<u32>) {
         self.settings.engine_weeks = weeks;
+    }
+
+    /// What the page shows of translation; `None` hides its rows.
+    pub fn set_translation(&mut self, shown: Option<translate_rules::Shown>) {
+        self.settings.translation = shown;
+    }
+
+    fn rule_dialog(&self) -> Option<&translate_rules::Dialog> {
+        self.settings.translation.as_ref()?.dialog.as_ref()
     }
 
     /// `true` when the page shows something else now.
@@ -628,6 +682,12 @@ impl Ui {
                             .collect(),
                     );
                     out.push(Effect::Menu(anchor, items));
+                }
+                Event::Languages(anchor) => {
+                    let now = self.settings.values.translate_to;
+                    let mut all: Vec<Lang> = Lang::all().filter(|l| l.is_target()).collect();
+                    by_name(&mut all);
+                    out.extend(self.pick_language(anchor, Slot::Own, Some(now), &all));
                 }
                 Event::Fill(field, text) => self.settings.fills.push((field, text)),
                 Event::Action(ActionId::DefaultBrowser) => out.push(Effect::DefaultBrowser),

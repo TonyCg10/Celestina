@@ -37,6 +37,8 @@ mod fedcm;
 mod fields;
 #[path = "cef_harness_cases/files.rs"]
 mod files;
+#[path = "cef_harness_cases/float.rs"]
+mod float;
 #[path = "cef_harness_cases/icons.rs"]
 mod icons;
 #[path = "cef_harness_cases/permissions.rs"]
@@ -57,6 +59,10 @@ mod servers;
 mod signup;
 #[path = "cef_harness_cases/site_data.rs"]
 mod site_data;
+#[path = "cef_harness_cases/translate.rs"]
+mod translate;
+#[path = "cef_harness_cases/translator.rs"]
+mod translator;
 #[path = "cef_harness_cases/video.rs"]
 mod video;
 #[path = "cef_harness_cases/world.rs"]
@@ -2622,6 +2628,22 @@ fn main() -> ExitCode {
         ),
         ("webauthn_fails_fast", webauthn_fails_fast),
         ("popup_reaches_its_opener", popups::popup_reaches_its_opener),
+        (
+            "the_persons_press_floats_the_video",
+            float::the_persons_press_floats_the_video,
+        ),
+        (
+            "a_cross_site_video_fills_the_small_view",
+            float::a_cross_site_video_fills_the_small_view,
+        ),
+        (
+            "a_press_without_a_video_leaves_no_gesture",
+            float::a_press_without_a_video_leaves_no_gesture,
+        ),
+        (
+            "a_sites_own_button_floats_after_a_click",
+            float::a_sites_own_button_floats_after_a_click,
+        ),
         ("file_input_asks_berilo", files::file_input_asks_berilo),
         ("fedcm_asks_no_provider", fedcm::fedcm_asks_no_provider),
         (
@@ -2710,6 +2732,35 @@ fn main() -> ExitCode {
         (
             "samples_leave_the_resolver_small",
             samples::samples_leave_the_resolver_small,
+        ),
+        (
+            "translator_has_no_network",
+            translator::translator_has_no_network,
+        ),
+        (
+            "it_translates_a_fixture",
+            translator::it_translates_a_fixture,
+        ),
+        ("it_closes_when_idle", translator::it_closes_when_idle),
+        (
+            "field_values_are_never_sent",
+            translate::field_values_are_never_sent,
+        ),
+        (
+            "output_creates_no_element",
+            translate::output_creates_no_element,
+        ),
+        (
+            "see_original_restores_the_page",
+            translate::see_original_restores_the_page,
+        ),
+        (
+            "text_that_comes_later_is_given",
+            translate::text_that_comes_later_is_given,
+        ),
+        (
+            "a_long_page_is_given_in_messages",
+            translate::a_long_page_is_given_in_messages,
         ),
         ("bridge_reports_login_form", bridge_reports_login_form),
         ("bridge_sender_is_cef_frame", bridge_sender_is_cef_frame),

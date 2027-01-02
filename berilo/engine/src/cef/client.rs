@@ -632,17 +632,29 @@ wrap_life_span_handler! {
             let url = target_url.map(CefString::to_string).unwrap_or_default();
             let gesture = user_gesture != 0;
             let background = target_disposition == WindowOpenDisposition::NEW_BACKGROUND_TAB;
+            let float = target_disposition == WindowOpenDisposition::NEW_PICTURE_IN_PICTURE;
             let opener = id(browser);
+            let asked = if float {
+                super::popups::Asked::Float
+            } else {
+                super::popups::Asked::Window(&url)
+            };
+            // A floating window always has one, the page's or the one Berilo
+            // lent it (measured).
             let joined = gesture
-                && !background
-                && super::popups::adoptable(&url)
+                && (float || !background && super::popups::adoptable(&url))
                 && match (window_info, client, extra_info) {
                     (Some(info), Some(client), Some(extra)) => {
-                        super::popups::prepare(opener, &url, info, client, extra)
+                        super::popups::prepare(opener, asked, info, client, extra)
                     }
                     _ => false,
                 };
-            requests::hold(opener, Request::NewWindow { url, gesture, background, popup: true }, Held::Nothing);
+            let request = if float {
+                Request::Float
+            } else {
+                Request::NewWindow { url, gesture, background, popup: true }
+            };
+            requests::hold(opener, request, Held::Nothing);
             c_int::from(!joined)
         }
 

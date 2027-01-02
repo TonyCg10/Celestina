@@ -1,0 +1,17 @@
+# Berilo's "send to phone": which address may leave, the image cache and the downloads that fill it. A pure package (no D-Bus, no window), apart so the rules sit in one place and the browser crate stays under the crate size cap.
+[package]
+name = "berilo-phone"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Berilo's send to phone: the addresses, the image cache and its downloads"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# An image answer is named and classed by the gallery's rules.
+berilo-gallery = { path = "../gallery" }
+url = "2.5.9"

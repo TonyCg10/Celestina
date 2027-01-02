@@ -76,6 +76,10 @@ fn values(row: &Setting) -> Vec<Value> {
             })
             .collect(),
         Kind::Engine => vec![Value::Engine("g".into()), Value::Engine("d".into())],
+        Kind::Language => vec![
+            Value::Language(berilo_translate::Lang::ENGLISH),
+            Value::Language(berilo_translate::Lang::SPANISH),
+        ],
         _ => Vec::new(),
     }
 }

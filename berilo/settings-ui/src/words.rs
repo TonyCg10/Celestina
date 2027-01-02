@@ -22,6 +22,8 @@ pub struct Texts {
     pub words: &'static [Words],
     /// The house search engines, keyword and name.
     pub engines: &'static [(&'static str, &'static str)],
+    /// A language's name as it starts a label, by its code.
+    pub language: fn(&str) -> String,
     pub lists: &'static [ListWords],
     pub order: OrderWords,
     pub search: &'static str,

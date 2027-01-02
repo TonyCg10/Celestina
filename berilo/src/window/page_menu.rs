@@ -20,7 +20,7 @@ impl<E: Host> Browser<E> {
         if self.active_view() != Some(view) || self.ui.sheet().is_some_and(|s| s.blocks_page()) {
             return;
         }
-        let items = self.ui.page_menu(view, under, &self.profile);
+        let items = self.ui.page_menu(view, under, &self.profile, &self.phones);
         cx.open_menu_in(self.window, page_key(), items);
     }
 
@@ -45,6 +45,7 @@ impl<E: Host> Browser<E> {
             PageAction::Forward => return vec![Effect::Forward],
             PageAction::Reload => return vec![Effect::Reload],
             PageAction::Print => return vec![Effect::Print],
+            PageAction::Float => self.float_press(Instant::now()),
             PageAction::Images => self.open_gallery(view),
             PageAction::Capture => self.start_capture(view),
             PageAction::Open(url) => {
@@ -73,6 +74,8 @@ impl<E: Host> Browser<E> {
             PageAction::CopyText(text) => {
                 cx.copy_typed(clipboard::copy_offers(text, String::new(), Vec::new()));
             }
+            PageAction::SendAddress(url, to) => self.send_address(url, to),
+            PageAction::SendImage(url, to) => self.send_image(view, &url, to),
             // The pick is the gesture the copy, the paste and the download
             // are asked to follow.
             PageAction::SaveImage(url) => {

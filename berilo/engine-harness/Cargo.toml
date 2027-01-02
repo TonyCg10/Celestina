@@ -14,6 +14,9 @@ workspace = true
 [dev-dependencies]
 berilo-engine = { path = "../engine" }
 berilo-zoom = { path = "../zoom" }
+# The routes and the checked models the translator is asked with, and the
+# script that reads and writes a page.
+berilo-translate = { path = "../translate" }
 # The house video keys, run in a page as Berilo runs them.
 berilo-packages = { path = "../packages" }
 # The scripts that share Berilo's isolated world, run in it together.

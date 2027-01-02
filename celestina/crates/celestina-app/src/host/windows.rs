@@ -371,7 +371,7 @@ impl<A: App> Host<A> {
         };
         let (now, size, dpr) = (cx.now, cx.size, cx.scale as f32);
         let id = self.windows[at].id;
-        self.video_step(painter, cx, Some(id));
+        self.video_step(painter, cx, Some(id), None);
         self.app.images(&mut ImageCx::new(painter));
         self.scale = dpr;
         let again = self.tick(now);

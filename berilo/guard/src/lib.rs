@@ -11,8 +11,8 @@ use std::{
 
 use berilo_core::{permissions::Permissions, site};
 use berilo_engine::bridge::{
-    BridgeMessage, FieldKind, FieldRect, FormKind, FrameRef, Typed, VideoMessage, ViewerAct,
-    ViewerSource, ViewerState, ZoomFind, ZoomKind,
+    BridgeMessage, FieldKind, FieldRect, FloatState, FormKind, FrameRef, Typed, VideoMessage,
+    ViewerAct, ViewerSource, ViewerState, ZoomFind, ZoomKind,
 };
 use berilo_engine::{
     Answer, CdpCall, ChooserMode, DownloadId, DownloadState, EngineEvent, PermissionKind, Request,
@@ -26,6 +26,7 @@ use berilo_dark::{Dark, Mode, SiteDark, Sites};
 use berilo_downloads::{self as downloads, Downloads, Finished, Gate, Many, Row};
 use berilo_gallery::{Claim, Queue, Target};
 use berilo_page::zoom::{self, Step, Zooms};
+use berilo_phone::{Device, Images, Landed};
 use berilo_prompts::{
     certs, protocols::Protocols, Action, Choice, PromptId, PromptKind, Prompts, Rules, SiteRow,
     ARM_AFTER, EXPIRE_AFTER,
@@ -88,6 +89,8 @@ pub struct ReserveJob {
     pub dangerous: bool,
     /// The gallery's folder, under the downloads one.
     pub folder: Option<Target>,
+    /// An image for the phone: written into its cache, in no panel.
+    pub phone: bool,
     /// See [`Row::gesture`].
     pub gesture: bool,
 }
@@ -107,6 +110,10 @@ pub enum Task {
         url: String,
         background: bool,
     },
+    /// The floating window `view`'s page made may stay.
+    Float(ViewId),
+    /// What the video in it does, as `view`'s page tells it.
+    FloatState(ViewId, FloatState),
     /// `xdg-open` with this one argument.
     Launch(String),
     ClearCertExceptions,
@@ -138,6 +145,10 @@ pub enum Task {
     Open(PathBuf),
     Reveal(PathBuf),
     CancelDownload(DownloadId),
+    /// An image is whole in the cache: send it.
+    PhoneSend(Landed),
+    /// An image never got there.
+    PhoneFailed(Device),
     /// Berilo's message to a frame's bridge script (`None`: the main frame).
     BridgeSend {
         view: ViewId,
@@ -315,6 +326,8 @@ pub struct Guard {
     /// Stopped galleries that a later press replaced, while an address they
     /// asked may still be answered: that answer is theirs to drop.
     stale: Vec<(ViewId, Queue)>,
+    /// The images on their way to a phone.
+    pub phone: Images,
     dark: Dark,
     dark_mode: Mode,
     /// A middle click on a link shows the tab it opens.
@@ -429,6 +442,7 @@ impl Guard {
             downloads: Downloads::default(),
             gallery: None,
             stale: Vec::new(),
+            phone: Images::default(),
             dark: Dark::new(true, HashSet::new()),
             dark_mode: Mode::Auto,
             show_middle_click: false,
@@ -737,11 +751,13 @@ impl Guard {
                 {
                     queue.refused(url);
                 }
-                Vec::new()
+                let failed = self.phone.refused(view.0, url);
+                failed.map(Task::PhoneFailed).into_iter().collect()
             }
             EngineEvent::Closed { view } => {
                 self.gallery.take_if(|g| g.0 == *view);
                 self.stale.retain(|(of, _)| of != view);
+                self.phone.gone(view.0);
                 self.capturing.remove(view);
                 self.cert_errors.remove(view);
                 self.urls.remove(view);
@@ -788,6 +804,14 @@ impl Guard {
             } => {
                 if *state != DownloadState::Running {
                     self.gallery_ended(*id, matches!(state, DownloadState::Done(_)));
+                    if let Some((to, landed)) = self.phone.ended(id.0) {
+                        return match (state, landed) {
+                            (DownloadState::Done(_), Some(image)) => vec![Task::PhoneSend(image)],
+                            (_, landed) => std::iter::once(Task::PhoneFailed(to))
+                                .chain(landed.map(|image| Task::Discard(image.path)))
+                                .collect(),
+                        };
+                    }
                 }
                 let ended = self.downloads.update(*id, *received, *total, state.clone());
                 ended
@@ -947,6 +971,7 @@ impl Guard {
                     url,
                     background: background && !self.show_middle_click,
                 }),
+                Action::Float { view } => tasks.push(Task::Float(view)),
                 Action::Launch { url } => tasks.push(Task::Launch(url)),
                 Action::ClearCertExceptions => tasks.push(Task::ClearCertExceptions),
                 Action::SavePermissions => {
@@ -1247,6 +1272,7 @@ impl Guard {
                     message,
                 }]
             }
+            Outcome::FloatState(state) => vec![Task::FloatState(view, state)],
             Outcome::GalleryList { list, .. } => vec![Task::GalleryList { view, list }],
             Outcome::ZoomFind { frame, search } => vec![Task::ZoomFind {
                 view,
@@ -1290,6 +1316,16 @@ impl Guard {
             }
         }
         tasks
+    }
+
+    /// The person asked Berilo itself to float the video of `view`.
+    pub fn float_asked(&mut self, view: ViewId, now: Instant) {
+        self.prompts.float_asked(view, now);
+    }
+
+    /// Nothing comes of [`Self::float_asked`].
+    pub fn float_unasked(&mut self, view: ViewId) {
+        self.prompts.float_unasked(view);
     }
 
     /// Whether the settings let a page open a window at all.
@@ -1411,6 +1447,40 @@ impl Guard {
                 if replaced {
                     return vec![Task::Answer(id, Answer::Deny)];
                 }
+                let (claim, to) = self.phone.claim(
+                    view.0,
+                    download.0,
+                    &url,
+                    &original_url,
+                    &suggested_name,
+                    &mime,
+                );
+                match claim {
+                    // No warning was chosen for this file: a listed host
+                    // never reaches the phone.
+                    Claim::Take(name) if !dangerous => {
+                        return vec![Task::Reserve(ReserveJob {
+                            view,
+                            request: id,
+                            download,
+                            name,
+                            mime,
+                            total,
+                            dangerous,
+                            folder: None,
+                            phone: true,
+                            gesture: false,
+                        })];
+                    }
+                    Claim::Take(_) | Claim::Drop => {
+                        let ended = self.phone.ended(download.0).map(|(to, _)| to);
+                        let failed = to.or(ended).map(Task::PhoneFailed);
+                        return std::iter::once(Task::Answer(id, Answer::Deny))
+                            .chain(failed)
+                            .collect();
+                    }
+                    Claim::Other => {}
+                }
                 let (folder, claim) = match self.gallery.as_mut().filter(|g| g.0 == view) {
                     Some((_, folder, queue)) => (
                         Some(folder.clone()),
@@ -1435,6 +1505,7 @@ impl Guard {
                             dangerous,
                             gesture: false,
                             folder,
+                            phone: false,
                         })];
                     }
                     Claim::Drop => return vec![Task::Answer(id, Answer::Deny)],
@@ -1451,6 +1522,7 @@ impl Guard {
                     dangerous,
                     gesture: gate == Gate::Go { gesture: true },
                     folder: None,
+                    phone: false,
                 };
                 match gate {
                     Gate::Go { .. } => vec![Task::Reserve(job)],
@@ -1479,8 +1551,18 @@ impl Guard {
     pub fn reserved(&mut self, job: ReserveJob, path: Option<PathBuf>) -> Vec<Task> {
         let Some(path) = path else {
             self.gallery_ended(job.download, false);
-            return vec![Task::Answer(job.request, Answer::Deny)];
+            let failed = self.phone.ended(job.download.0);
+            return std::iter::once(Task::Answer(job.request, Answer::Deny))
+                .chain(failed.map(|(to, _)| Task::PhoneFailed(to)))
+                .collect();
         };
+        if job.phone {
+            return if self.phone.reserved(job.download.0, &path) {
+                vec![Task::Answer(job.request, Answer::SaveTo(path))]
+            } else {
+                vec![Task::Answer(job.request, Answer::Deny), Task::Discard(path)]
+            };
+        }
         // The gallery was stopped while its file was being reserved.
         let wanted = |g: &(ViewId, Target, Queue)| g.0 == job.view && g.2.holds(job.download.0);
         if job.folder.is_some() && !self.gallery.as_ref().is_some_and(wanted) {

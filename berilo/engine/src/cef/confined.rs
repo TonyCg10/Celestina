@@ -1,5 +1,6 @@
 //! The confinement of Berilo's own hidden views (BER-29): one that runs third-party rules over addresses, one that decodes
-//! pictures. Each has a request context, so a renderer, of its own, and neither reaches the network.
+//! pictures, one that translates (BER-32). Each has a request context, so a renderer, of its own, and none reaches the
+//! network.
 
 use std::{
     cell::{Cell, RefCell},
@@ -17,7 +18,7 @@ use super::{
     bridge_cef::text,
     browser_settings, client, downloads, policy, resolver, samples, spawn_probe, state,
     switches::{self, Pref},
-    window_info, CefEngine,
+    translator, window_info, CefEngine,
 };
 use crate::policy::{Policy, WebRtcPolicy};
 
@@ -55,6 +56,19 @@ pub(super) enum Role {
     Rules,
     /// Decoding pictures (`samples`); no third-party code.
     Pictures,
+    /// Firefox's translation engine (`translator`).
+    Words,
+}
+
+impl Role {
+    /// The number [`LOAD`] carries.
+    fn number(self) -> i32 {
+        match self {
+            Self::Rules => 0,
+            Self::Pictures => 1,
+            Self::Words => 2,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,6 +106,7 @@ fn life(shared: &mut state::Shared, role: Role) -> &mut Life {
     match role {
         Role::Rules => &mut shared.resolver.life,
         Role::Pictures => &mut shared.samples.life,
+        Role::Words => &mut shared.translator.life,
     }
 }
 
@@ -225,8 +240,8 @@ fn stage(role: Role, run: u32, from: Option<Stage>, to: Stage) -> bool {
     .unwrap_or(false)
 }
 
-/// What a confined renderer says. It runs third-party code or decodes a
-/// stranger's picture: every field is taken as hostile.
+/// What a confined renderer says. It runs third-party code or takes a
+/// stranger's picture or text: every field is taken as hostile.
 fn heard(role: Role, run: u32, message: &ProcessMessage) {
     let Some(list) = message.argument_list() else {
         return;
@@ -245,6 +260,7 @@ fn heard(role: Role, run: u32, message: &ProcessMessage) {
     match role {
         Role::Rules => resolver::heard(run, &name, &list),
         Role::Pictures => samples::heard(run, &name, &list),
+        Role::Words => translator::heard(run, &name, &list),
     }
 }
 
@@ -412,7 +428,7 @@ wrap_load_handler! {
             let Some(frame) = browser.and_then(|b| b.main_frame()) else { return };
             if stage(self.role, self.run, Some(Stage::Opening), Stage::Loading) {
                 to_renderer(&frame, LOAD, |list| {
-                    list.set_int(0, i32::from(self.role == Role::Pictures));
+                    list.set_int(0, self.role.number());
                 });
             }
         }
@@ -545,16 +561,16 @@ pub(super) fn context_released(context: Option<&mut V8Context>) {
 
 /// Renderer: what Berilo asks of a confined view.
 pub(super) fn received(frame: &Frame, message: &ProcessMessage) {
-    let Some(list) = message.argument_list() else {
-        return;
-    };
+    // What is in shared memory has no list.
+    let list = message.argument_list();
     let name = text(message.name());
     if name == LOAD {
         let start = Instant::now();
-        let loaded = if list.int(0) == 1 {
-            load(frame, samples::SCRIPT, "sample.js")
-        } else {
-            load(frame, &resolver::script(), "maxurl.js")
+        let loaded = match list.map(|list| list.int(0)) {
+            Some(0) => load(frame, &resolver::script(), "maxurl.js"),
+            Some(1) => load(frame, samples::SCRIPT, "sample.js"),
+            Some(2) => load(frame, translator::SCRIPT, "translator.js"),
+            _ => None,
         };
         let took = i32::try_from(start.elapsed().as_millis()).unwrap_or(i32::MAX);
         let ok = loaded.is_some();
@@ -563,10 +579,15 @@ pub(super) fn received(frame: &Frame, message: &ProcessMessage) {
             list.set_int(0, i32::from(ok));
             list.set_int(1, took);
         });
-    } else if resolver::asked(&name, &list)
-        .or_else(|| samples::asked(&name, &list))
-        .is_none()
-    {
+        return;
+    }
+    let taken = match list {
+        Some(list) => resolver::asked(&name, &list)
+            .or_else(|| samples::asked(&name, &list))
+            .or_else(|| translator::asked(&name, &list)),
+        None => translator::given(&name, message),
+    };
+    if taken.is_none() {
         to_browser(frame, LOADED, |list| {
             list.set_int(0, 0);
         });
@@ -594,7 +615,7 @@ fn load(frame: &Frame, code: &str, name: &str) -> Option<(V8Context, V8Value)> {
 
 /// Calls the script's function with what `arguments` makes inside its
 /// context: values, never source.
-pub(super) fn call(arguments: impl FnOnce() -> [Option<V8Value>; 2]) -> Option<()> {
+pub(super) fn call<const N: usize>(arguments: impl FnOnce() -> [Option<V8Value>; N]) -> Option<()> {
     let (mut context, entry) = ENTRY.with(|loaded| loaded.borrow().clone())?;
     if context.enter() == 0 {
         return None;

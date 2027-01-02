@@ -384,6 +384,18 @@ fn a_queued_send_reaches_the_phone_before_the_stop_closes() {
     assert_eq!((replies, rings), (20, 1), "every queued send arrives");
 }
 
+#[test]
+fn it_goes_as_share_text() {
+    use magnetita_proto::daily::share::ShareText;
+    let env = super::share_text("https://a.example/x".into());
+    assert_eq!(
+        (env.capability, env.kind),
+        (capability::SHARE, ShareText::KIND)
+    );
+    let sent = ShareText::decode(&env.body).unwrap();
+    assert_eq!(sent.text, "https://a.example/x");
+}
+
 /// A phone abandons one upload, by ending its stream short or by a hostile
 /// reset, then uploads another on the same session: the desktop receives the
 /// second whole. One abandoned stream never stops the bulk streams after it.

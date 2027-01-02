@@ -26,6 +26,7 @@ pub mod sidebar;
 pub mod space_dialog;
 pub mod spaces;
 pub mod tabs;
+pub mod translate;
 pub mod window;
 
 #[cfg(test)]
@@ -260,6 +261,14 @@ pub enum Effect {
     Vault(vault::VaultClick),
     /// The sharing indicator was clicked: the shown tab's share ends.
     StopShare,
+    /// The address bar's button: the floating video comes back to its tab.
+    BringFloat,
+    /// The same button while a video plays: it goes to the floating window.
+    FloatVideo,
+    /// The address bar's button: opens or closes the translation card.
+    TranslateCard,
+    /// A language was picked, and what for.
+    Language(crate::web::translate_card::Slot, berilo_translate::Lang),
     /// Print the shown page to PDF and open it in Calcita.
     Print,
     Zoom(Step),
@@ -316,6 +325,8 @@ pub enum MenuAction {
     NewProfile,
     EditProfile(berilo_core::ProfileId),
     OpenProfileWindow(berilo_core::ProfileId),
+    /// A language, and what it is picked for.
+    Language(crate::web::translate_card::Slot, berilo_translate::Lang),
     /// An option of the menu of the settings row of this id.
     Setting(&'static str, usize),
     /// A row of the page's menu, for the page it opened on.
@@ -1218,6 +1229,7 @@ impl Ui {
             MenuAction::OpenProfileWindow(id) => vec![Effect::NewWindow(id)],
             MenuAction::Page(view, action) => vec![Effect::Page(view, action)],
             MenuAction::Setting(id, index) => self.settings_menu(id, index),
+            MenuAction::Language(slot, lang) => vec![Effect::Language(slot, lang)],
             MenuAction::Vault(click) => vec![Effect::Vault(vault::VaultClick::Menu(click))],
         }
     }

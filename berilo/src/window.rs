@@ -21,8 +21,8 @@ use berilo_page::{
 };
 use berilo_session_io::icons::{self, IconCache};
 use celestina_app::{
-    App, AppCx, AreaInput, ImageCx, Key, Modifiers, Sender, TickCx, UiEvent, VideoCx, View, ViewCx,
-    WindowId, WindowOptions,
+    App, AppCx, AreaInput, ImageCx, Key, LayerDrawn, LayerId, LayerPlace, Modifiers, Sender,
+    TickCx, UiEvent, VideoCx, View, ViewCx, WindowId, WindowOptions,
 };
 use celestina_paint::Rect;
 use celestina_ui::view;
@@ -77,6 +77,10 @@ mod data;
 mod finder;
 #[cfg(test)]
 mod finder_tests;
+mod float;
+mod float_offer;
+#[cfg(test)]
+mod float_tests;
 mod focus_list;
 #[cfg(test)]
 mod focus_list_tests;
@@ -94,6 +98,11 @@ mod page_files_tests;
 mod page_menu;
 mod page_read;
 mod panes;
+mod phone;
+pub use phone::watch_phones;
+mod page_translation;
+#[cfg(test)]
+mod page_translation_tests;
 mod popups;
 #[cfg(test)]
 mod popups_tests;
@@ -111,6 +120,9 @@ mod sponsor_tests;
 mod tab_preview;
 #[cfg(test)]
 mod tab_preview_tests;
+mod translate;
+#[cfg(test)]
+mod translate_tests;
 mod vault;
 #[cfg(test)]
 mod vault_tests;
@@ -157,6 +169,25 @@ pub enum Message {
     LiveCancel(berilo_engine::DownloadId),
     /// A finished download was classified.
     Classified(PathBuf, downloads::Finished),
+    /// The phones connected now.
+    Phones(Vec<berilo_phone::Device>),
+    /// A send to a phone ended: the window that asked, whether it went, and
+    /// what to say.
+    PhoneSaid(Option<WindowId>, bool, String),
+    /// The translation models on disk.
+    ModelsFound(Vec<&'static berilo_translate::File>),
+    /// The model file of this fetch was checked and kept, or why not.
+    ModelKept(
+        berilo_engine::FetchId,
+        Result<(), berilo_translate::Trouble>,
+    ),
+    /// A model was deleted from the disk, or could not be.
+    ModelDeleted(&'static berilo_translate::Model, bool),
+    /// A model read for the translator; `None` when it could not be.
+    ModelLoaded(
+        &'static berilo_translate::Model,
+        Option<berilo_engine::ModelFiles>,
+    ),
     /// A worker ended or a timer ran out: look at the sheets again.
     Wake,
     /// The vault's worker answered.
@@ -220,6 +251,7 @@ pub struct Library {
     /// The favicons by host.
     pub icons: IconCache,
     pub zoom_memory: berilo_data::zoom_memory::Memory,
+    pub rules: berilo_translate::Rules,
 }
 
 /// The files a profile keeps its history and bookmarks in, `None` for an id
@@ -247,6 +279,7 @@ fn read_library(
         bookmarks: Bookmarks::load(&dir.join("marcadores.json")).unwrap_or_default(),
         safety: Loaded::read(&dir),
         zoom_memory: berilo_data::zoom_memory::Memory::load(&dir, now, days),
+        rules: berilo_translate::Rules::load(&dir),
         icons: IconCache::load(&dir.join(icons::ICONS_FILE)),
     }
 }
@@ -409,6 +442,8 @@ pub struct Browser<E: Host> {
     /// When the timer for an unanswered gallery download fires, if one is on
     /// its way.
     gallery_wake: Option<Instant>,
+    /// The connected phones, for the menu's rows.
+    phones: Vec<berilo_phone::Device>,
     /// The zoom searches the resolver still owes an answer.
     zoom_asked: Vec<viewer::Asked>,
     /// The zoom searches whose guesses are being looked at.
@@ -417,6 +452,9 @@ pub struct Browser<E: Host> {
     zoom_ticking: bool,
     /// Per loaded profile, the kind of source that won on each site.
     zoom_memory: HashMap<berilo_core::ProfileId, berilo_data::zoom_memory::Memory>,
+    /// Per loaded profile, its translation rules.
+    rules: HashMap<berilo_core::ProfileId, berilo_translate::Rules>,
+    models: translate::Models,
     /// A page waiting for a file, and how many have asked.
     file_ask: Option<page_files::FileAsk>,
     file_asks: u32,
@@ -424,6 +462,13 @@ pub struct Browser<E: Host> {
     popup_views: HashMap<ViewId, Option<TabId>>,
     /// The views this pump says are gone, whichever window hears of them.
     just_closed: Vec<ViewId>,
+    /// The one floating video window.
+    floating: Option<crate::web::float::Float>,
+    /// The view whose page may open it, until the tasks are done.
+    float_wanted: Option<ViewId>,
+    /// Its controls changed and it was not drawn yet.
+    float_due: bool,
+    float_offers: float_offer::Offers,
     viewer_taken: focus_list::Taken,
     cookies: cookies::Cookies,
     reader: reader::Reader,
@@ -525,14 +570,21 @@ impl<E: Host> Browser<E> {
             copy_serial: 0,
             redraw_due: false,
             gallery_wake: None,
+            phones: Vec::new(),
             zoom_asked: Vec::new(),
             zoom_compared: Vec::new(),
             zoom_ticking: false,
             zoom_memory: HashMap::new(),
+            rules: HashMap::new(),
+            models: translate::Models::default(),
             file_ask: None,
             file_asks: 0,
             popup_views: HashMap::new(),
             just_closed: Vec::new(),
+            floating: None,
+            float_wanted: None,
+            float_due: false,
+            float_offers: float_offer::Offers::default(),
             viewer_taken: focus_list::Taken::default(),
             cookies: cookies::Cookies::default(),
             reader: reader::Reader::default(),
@@ -843,6 +895,10 @@ impl<E: Host> Browser<E> {
                             next.extend(self.run_tasks(tasks));
                         }
                     }
+                    Effect::BringFloat => self.float_end(cx),
+                    Effect::FloatVideo => self.float_press(Instant::now()),
+                    Effect::TranslateCard => self.translate_toggled(cx),
+                    Effect::Language(slot, lang) => self.language_picked(slot, lang, cx),
                     Effect::Print => self.print_page(),
                     Effect::Gallery(click) => self.gallery_click(click, cx),
                     Effect::Capture(click) => self.capture_click(click, cx),
@@ -901,6 +957,7 @@ impl<E: Host> Browser<E> {
             self.ui.set_permission_sites(&self.guard.site_rows());
             self.show_blocker();
         }
+        self.sync_translation();
         self.redraw_here(cx);
         self.flush_page_reads(cx);
         self.flush_settings(cx);
@@ -1039,6 +1096,8 @@ impl<E: Host> Browser<E> {
         self.arm_cookies();
         self.arm_reader();
         self.arm_sponsor();
+        self.arm_translation();
+        self.arm_float();
         self.engine.pump(now);
         let back = self.live_window();
         let mut events: Vec<(Option<WindowId>, EngineEvent)> = self
@@ -1050,6 +1109,7 @@ impl<E: Host> Browser<E> {
                 (owner.unwrap_or(back), event)
             })
             .collect();
+        self.float_heard(&mut events, cx);
         // A pop-up closed before it had its tab belongs to no window yet.
         self.just_closed = popups::closed_views(events.iter().map(|(_, e)| e));
         for window in self.windows() {
@@ -1081,6 +1141,7 @@ impl<E: Host> Browser<E> {
         let mut downloads_moved = false;
         let mut notices_moved = false;
         for event in &events {
+            self.float_confirmed(event, now);
             tasks.extend(self.guard.on_event(event, now));
             self.preview_heard(event);
             downloads_moved |= matches!(event, EngineEvent::Download { .. });
@@ -1102,12 +1163,15 @@ impl<E: Host> Browser<E> {
         if notices_moved {
             self.publish_downloads(&events);
         }
-        for event in events {
+        for mut event in events {
+            redraw |= self.models_heard(&mut event);
+            self.page_script_heard(&event, cx);
             if self.cookies_heard(&event, now) {
                 redraw |= berilo_tabs::event_view(&event).is_some_and(|v| visible.contains(&v));
             }
             self.reader_heard(&event);
             self.sponsor_heard(&event, now);
+            self.float_offer_heard(&event);
             self.focus_list_heard(&event);
             self.offer_heard(&event);
             self.viewer_page_left(&event);
@@ -1290,6 +1354,7 @@ impl<E: Host> Browser<E> {
         self.reconcile_video(cx);
         self.reconcile_cookies(now, cx);
         self.reconcile_sponsor(now, cx);
+        self.reconcile_float(cx);
         // A page's cue or list that was taken.
         redraw |= std::mem::take(&mut self.redraw_due);
         // After the tasks: a page's list is one of them.
@@ -1333,6 +1398,8 @@ impl<E: Host> Browser<E> {
                 }
                 Task::ChooseFile { id, mode, accept } => self.page_wants_file(id, mode, accept),
                 Task::Share(out) => self.share_out(out),
+                Task::Float(view) => self.float_wanted = Some(view),
+                Task::FloatState(view, state) => self.float_told(view, state),
                 Task::OpenTab {
                     view,
                     url,
@@ -1450,6 +1517,11 @@ impl<E: Host> Browser<E> {
                 Task::FieldGone { view, frame } => self.focus_field_gone(view, &frame),
                 Task::Viewer { view, frame, state } => self.viewer_heard(view, frame, state),
                 Task::GalleryList { view, list } => self.gallery_listed(view, &list),
+                Task::PhoneSend(image) => self.phone_image(image),
+                Task::PhoneFailed(to) => {
+                    self.phone_failed(&to);
+                    self.redraw_due = true;
+                }
                 Task::ViewerSource {
                     view,
                     frame,
@@ -1635,6 +1707,7 @@ impl<E: Host> Browser<E> {
         if !values.tab_preview {
             self.clear_previews();
         }
+        self.offers_changed();
         // One table for every window.
         self.keys = Shortcut::all(&values);
         let copied = crate::copy::vault_copied(values.vault_clipboard);
@@ -2033,11 +2106,14 @@ impl<E: Host> Browser<E> {
             sender,
             move || {
                 let dir = Self::downloads_dir(&data, &folder);
-                let fell_back = matches!(dir, Ok((_, true)));
-                let path = dir
-                    .and_then(|(dir, _)| gallery::folder_of(&data, &dir, job.folder.as_ref()))
-                    .and_then(|dir| downloads::reserve(&dir, &job.name))
-                    .ok();
+                let fell_back = !job.phone && matches!(dir, Ok((_, true)));
+                let path = if job.phone {
+                    phone::reserve(&job.name)
+                } else {
+                    dir.and_then(|(dir, _)| gallery::folder_of(&data, &dir, job.folder.as_ref()))
+                        .and_then(|dir| downloads::reserve(&dir, &job.name))
+                        .ok()
+                };
                 (job, path, fell_back)
             },
             |(job, path, fell_back)| Message::Reserved(job, path, fell_back),
@@ -2347,6 +2423,8 @@ impl<E: Host> Browser<E> {
             .set_shield(view.and_then(|v| self.guard.shield_info(v)));
         changed |= self.ui.set_cookies(self.cookies_shown());
         changed |= self.ui.set_reader(self.reader_shown());
+        let floatable = self.float_offered();
+        changed |= std::mem::replace(&mut self.ui.web.floatable, floatable) != floatable;
         changed |= self
             .ui
             .set_cert_exception(view.is_some_and(|v| self.guard.on_cert_exception(v)));
@@ -2396,6 +2474,10 @@ impl<E: Host> Browser<E> {
         }
         // What a glance or the finder sinks: the page and what is drawn on it, not what
         // floats over it.
+        let floating = self.floating.as_ref().filter(|f| f.fills());
+        if floating.is_some_and(|f| active == Some(f.view)) {
+            return area.child(crate::web::float::held(cx));
+        }
         let mut layers = view::row(Key::named("page-layers")).grow();
         if let Some(adopted) = active.and_then(|v| self.pictures.get(&(v, false))) {
             layers = layers.child(
@@ -2458,7 +2540,8 @@ impl<E: Host + 'static> App for Browser<E> {
     }
 
     fn event(&mut self, ev: UiEvent, cx: &mut AppCx<'_>) {
-        if self.enter(None) {
+        // The floating window's come here too, main window or not.
+        if !self.float_event(&ev, cx) && self.enter(None) {
             self.window_event_here(ev, cx);
         }
     }
@@ -2466,6 +2549,25 @@ impl<E: Host + 'static> App for Browser<E> {
     fn window_event(&mut self, id: WindowId, ev: UiEvent, cx: &mut AppCx<'_>) {
         if self.enter(Some(id)) {
             self.window_event_here(ev, cx);
+        }
+    }
+
+    fn layer_view(&self, id: LayerId, cx: &ViewCx<'_>) -> Option<View> {
+        self.float_view(id, cx)
+    }
+
+    fn layer_frame(
+        &mut self,
+        id: LayerId,
+        drawn: LayerDrawn,
+        cx: &mut VideoCx<'_>,
+    ) -> Option<LayerPlace> {
+        self.float_frame(id, drawn, cx)
+    }
+
+    fn layer_gone(&mut self, id: LayerId, cx: &mut AppCx<'_>) {
+        if self.floating.as_ref().is_some_and(|f| f.layer == id) {
+            self.float_end(cx);
         }
     }
 
@@ -2535,7 +2637,7 @@ impl<E: Host + 'static> App for Browser<E> {
 
     fn modal_dismissed(&mut self, cx: &mut AppCx<'_>) {
         self.enter(cx.window());
-        if self.vault_dismissed(cx) {
+        if self.vault_dismissed(cx) || self.rule_form_dismissed(cx) {
             return;
         }
         match self.ui.escape_package() {
@@ -2585,6 +2687,7 @@ impl<E: Host + 'static> App for Browser<E> {
             .any(Ui::finder_open);
         keys.extend(finder.then(crate::web::finder::k_card));
         keys.extend(self.focus_card_key());
+        keys.extend(self.translate_card_key());
         keys
     }
 
@@ -2605,6 +2708,11 @@ impl<E: Host + 'static> App for Browser<E> {
             self.ui.address_cancel();
             self.leave_finder(cx);
             cx.redraw();
+        }
+        if key == crate::web::translate_card::k_card()
+            && !under.contains(&ui::translate::k_translate())
+        {
+            self.close_translate_card(cx);
         }
         if key == safety::k_panel() && !safety::toggles_panel(under) {
             if self.ui.panel() == Some(safety::Panel::Vault) {
@@ -2809,6 +2917,7 @@ impl<E: Host + 'static> Browser<E> {
                 self.start_vault(&sender);
                 self.read_settings_page(false);
                 self.load_packages();
+                self.scan_models();
                 self.link(&sender);
                 self.check_lists(&sender);
                 self.watch_idle_tabs();
@@ -2853,7 +2962,9 @@ impl<E: Host + 'static> Browser<E> {
                     safety,
                     icons,
                     zoom_memory,
+                    rules,
                 } = *library;
+                self.rules.entry(profile.clone()).or_insert(rules);
                 // One already here is newer than the file.
                 let memory = self.zoom_memory.entry(profile.clone());
                 memory.or_insert(zoom_memory);
@@ -2872,6 +2983,7 @@ impl<E: Host + 'static> Browser<E> {
                     }
                 }
                 self.enter(back);
+                self.early_pages(cx);
                 // The cached icons of sleeping tabs show with it.
                 cx.redraw();
             }
@@ -2886,14 +2998,32 @@ impl<E: Host + 'static> Browser<E> {
                 self.apply(effects, cx);
             }
             Message::LiveCancel(id) => self.cancel_from_notice(id),
+            Message::Phones(phones) => self.phones = phones,
+            Message::PhoneSaid(window, sent, text) => self.phone_said(window, sent, text, cx),
             Message::Classified(path, finished) => {
                 let tasks = self.guard.classified(&path, finished);
                 let _no_effects = self.run_tasks(tasks);
                 self.sync_downloads();
                 cx.redraw();
             }
+            Message::ModelsFound(files) => {
+                self.models_found(files);
+                self.early_pages(cx);
+            }
+            Message::ModelLoaded(model, files) => self.model_loaded(model, files),
+            Message::ModelDeleted(model, gone) => {
+                self.model_deleted(model, gone);
+                self.flush_notice(cx);
+                cx.redraw();
+            }
+            Message::ModelKept(id, result) => {
+                self.model_kept(id, result);
+                self.sync_translation();
+                cx.redraw();
+            }
             Message::Wake => {
                 self.wake_pending = false;
+                self.phone_tick(cx);
                 if self.gallery_pump() {
                     cx.redraw();
                 }
@@ -3052,6 +3182,8 @@ impl<E: Host + 'static> Browser<E> {
             || self.glance_event(&ev, cx)
             || self.focus_list_event(&ev, cx)
             || self.offer_event(&ev, cx)
+            || self.models_event(&ev, cx)
+            || self.translate_event(&ev, cx)
             || self.vault_event(&ev, cx)
         {
             return;
@@ -3101,6 +3233,7 @@ impl<E: Host + 'static> Browser<E> {
         self.preview_tick(cx);
         self.focus_list_tick(cx);
         self.offer_tick(cx);
+        self.models_tick(cx);
         self.vault_tick(cx);
         self.ui.shield_tick(cx);
         self.ui.reader_tick(cx);
@@ -3169,12 +3302,10 @@ impl<E: Host + 'static> Browser<E> {
     /// Adopts the frames of the views the window being drawn shows, and
     /// releases the pictures of views no window shows.
     fn video_here(&mut self, cx: &mut VideoCx<'_>) {
-        if !self.gl_attached {
-            self.engine.attach_gl(cx.gl());
-            self.gl_attached = true;
-        }
+        self.attach_gl(cx);
         let live = self.tabs.visible_views();
-        let anywhere = self.all_visible_views();
+        let mut anywhere = self.all_visible_views();
+        anywhere.extend(self.floating.as_ref().map(|f| f.view));
         let gone: Vec<(ViewId, bool)> = self
             .pictures
             .keys()
@@ -3188,28 +3319,41 @@ impl<E: Host + 'static> Browser<E> {
             }
         }
         for (view, popup) in live.into_iter().flat_map(|v| [(v, false), (v, true)]) {
-            let Some((texture, size, generation)) = self.engine.picture(view, popup) else {
-                continue;
+            self.adopt_picture(view, popup, cx);
+        }
+    }
+
+    fn attach_gl(&mut self, cx: &VideoCx<'_>) {
+        if !self.gl_attached {
+            self.engine.attach_gl(cx.gl());
+            self.gl_attached = true;
+        }
+    }
+
+    /// Takes the last picture of `view`, in place of the one it showed.
+    fn adopt_picture(&mut self, view: ViewId, popup: bool, cx: &mut VideoCx<'_>) {
+        self.attach_gl(cx);
+        let Some((texture, size, generation)) = self.engine.picture(view, popup) else {
+            return;
+        };
+        let tab = self.tabs.tab_of(view).filter(|_| !popup);
+        let of = tab.map(|tab| (self.profile.id.clone(), tab));
+        if let Some(old) = self.pictures.get_mut(&(view, popup)) {
+            if old.generation == generation {
+                old.of = of;
+                return;
+            }
+        }
+        if let Some(old) = self.pictures.remove(&(view, popup)) {
+            cx.release(old.image);
+        }
+        if let Some(image) = cx.adopt(texture, size) {
+            let adopted = Adopted {
+                image,
+                generation,
+                of,
             };
-            let tab = self.tabs.tab_of(view).filter(|_| !popup);
-            let of = tab.map(|tab| (self.profile.id.clone(), tab));
-            if let Some(old) = self.pictures.get_mut(&(view, popup)) {
-                if old.generation == generation {
-                    old.of = of;
-                    continue;
-                }
-            }
-            if let Some(old) = self.pictures.remove(&(view, popup)) {
-                cx.release(old.image);
-            }
-            if let Some(image) = cx.adopt(texture, size) {
-                let adopted = Adopted {
-                    image,
-                    generation,
-                    of,
-                };
-                self.pictures.insert((view, popup), adopted);
-            }
+            self.pictures.insert((view, popup), adopted);
         }
     }
 
@@ -3305,6 +3449,11 @@ impl<E: Host + 'static> Browser<E> {
 
     /// Hands the page its input, and the guard what counts as the person's.
     fn page_send(&mut self, view: ViewId, event: InputEvent, typing: bool) {
+        // No input reaches the page in the floating window.
+        let away = self.floating.as_ref().is_some_and(|f| f.view == view);
+        if away && !matches!(event, InputEvent::Focus(_)) {
+            return;
+        }
         // A press or a key is the real input that gestures count from.
         if matches!(
             event,

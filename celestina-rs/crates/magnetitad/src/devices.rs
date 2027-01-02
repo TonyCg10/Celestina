@@ -20,6 +20,7 @@ use std::time::Duration;
 use celestina_core::percent;
 use magnetita_core::{MediaAction, PlayerState};
 use magnetita_net::TrustStore;
+use magnetita_proto::bound;
 use zbus::zvariant::{OwnedValue, Value};
 
 use crate::lock::LockOk;
@@ -320,6 +321,8 @@ pub enum Command {
     /// [`Devices::send_file_uri`] is that those bytes reach `serve_file`
     /// unaltered.
     SendFile(PathBuf),
+    /// Send a text or an address, which the phone puts on its clipboard.
+    SendText(String),
     /// Send a media transport verb ("PlayPause", "Next", "Previous") to the
     /// phone's active player.
     Media(MediaAction),
@@ -347,6 +350,16 @@ pub enum Command {
     CommandsChanged,
     /// The same phone opened a newer session: close this one and leave.
     Superseded,
+}
+
+/// The command `SendText` queues, or why its text is refused.
+fn text_command(text: String) -> zbus::fdo::Result<Command> {
+    if text.len() > bound::MAX_TEXT {
+        return Err(zbus::fdo::Error::InvalidArgs(
+            "el texto es demasiado largo".into(),
+        ));
+    }
+    Ok(Command::SendText(text))
 }
 
 /// Why a URI handed to [`Devices::send_file_uri`] names no local file.
@@ -821,6 +834,14 @@ impl Devices {
         self.forward(&device_id, Command::SendFile(path))
     }
 
+    /// Send `text` (an address, a snippet) to the connected device, which
+    /// puts it on its clipboard. At most [`bound::MAX_TEXT`] bytes: the
+    /// phone drops a longer one unread.
+    fn send_text(&self, device_id: String, text: String) -> zbus::fdo::Result<()> {
+        let command = text_command(text)?;
+        self.forward(&device_id, command)
+    }
+
     /// Drive the phone's media: `action` is "PlayPause", "Next" or "Previous"
     /// (the app's transport buttons on its now-playing card).
     fn media_action(&self, device_id: String, action: String) -> zbus::fdo::Result<()> {
@@ -1136,6 +1157,21 @@ mod tests {
         ] {
             assert!(dict.contains_key(key), "missing Devices1 key {key}");
         }
+    }
+
+    #[test]
+    fn text_over_the_cap_is_refused() {
+        let at_cap = "a".repeat(4096);
+        assert!(matches!(
+            super::text_command(at_cap.clone()),
+            Ok(Command::SendText(text)) if text == at_cap
+        ));
+        assert!(matches!(
+            super::text_command(at_cap + "a"),
+            Err(zbus::fdo::Error::InvalidArgs(_))
+        ));
+        // The cap counts bytes, as the phone's decoder does.
+        assert!(super::text_command("\u{f1}".repeat(2049)).is_err());
     }
 
     #[test]

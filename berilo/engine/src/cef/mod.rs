@@ -17,6 +17,7 @@ mod page_script;
 mod policy;
 mod popups;
 pub mod pump;
+mod region;
 mod requests;
 mod resolver;
 mod samples;
@@ -24,6 +25,7 @@ mod share;
 mod site_data;
 mod state;
 pub mod switches;
+mod translator;
 pub mod version;
 mod world;
 
@@ -37,6 +39,7 @@ use std::{
     time::Instant,
 };
 
+use berilo_translate::{Batch, BatchId, Model, Route};
 use berilo_world::CaptureError;
 use cef::*;
 use celestina_wayland::egl::GlHandle;
@@ -44,7 +47,7 @@ use celestina_wayland::egl::GlHandle;
 use crate::policy::Policy;
 use crate::seam::{
     Answer, Button, CdpCall, DataSession, DragStep, EditCommand, Engine, EngineError, EngineEvent,
-    InputEvent, Mods, RequestId, ViewId, ViewSize,
+    InputEvent, ModelFiles, Mods, RequestId, ViewId, ViewSize,
 };
 
 /// The first `items` strings of a list CEF lends a handler. Read through a
@@ -378,6 +381,10 @@ pub struct CefEngine {
     sampler: Option<confined::View>,
     /// Scripts asked for ([`Engine::world`]) for views CEF has not made yet.
     early_scripts: HashMap<ViewId, Vec<berilo_world::Script>>,
+    /// Translates ([`Engine::translate`]).
+    translator: Option<confined::View>,
+    /// How long it stays open with nothing to do.
+    translator_idle: std::time::Duration,
 }
 
 /// The sandbox probe as the engine runs it (4.1 step 6): one hidden view on
@@ -647,6 +654,8 @@ impl CefEngine {
             resolver: None,
             sampler: None,
             early_scripts: HashMap::new(),
+            translator: None,
+            translator_idle: translator::IDLE,
         })
     }
 
@@ -697,6 +706,7 @@ impl CefEngine {
         }
         self.close_resolver();
         self.close_sampler();
+        self.end_translator();
         // Waiting views have no browser to report their close.
         for view in std::mem::take(&mut self.sandbox.pending).into_keys() {
             state::with(|s| s.events.push(EngineEvent::Closed { view }));
@@ -910,6 +920,18 @@ impl CefEngine {
         timeout: std::time::Duration,
     ) -> crate::seam::FetchId {
         fetch::pinned(url, max, timeout)
+    }
+
+    /// Fetches a file of the translation catalogue like [`CefEngine::fetch`]:
+    /// from its one host, redirects included, and at most its size. Its bytes
+    /// are not checked here. Progress comes as `EngineEvent::FetchProgress`.
+    pub fn fetch_model(&mut self, file: &berilo_translate::File) -> crate::seam::FetchId {
+        fetch::model(file)
+    }
+
+    /// Stops a fetch, which then answers nothing.
+    pub fn stop_fetch(&mut self, id: crate::seam::FetchId) {
+        fetch::stop(id);
     }
 
     /// Fetches a vault item's site icon like [`CefEngine::fetch`], but with
@@ -1164,6 +1186,10 @@ impl Engine for CefEngine {
         popups::take(opener, url)
     }
 
+    fn take_float(&mut self, opener: ViewId) -> Option<ViewId> {
+        popups::take_float(opener)
+    }
+
     fn close_unclaimed_popups(&mut self) {
         for view in popups::unclaimed() {
             match self.views.get(&view) {
@@ -1274,6 +1300,12 @@ impl Engine for CefEngine {
             return;
         }
         let Some(browser) = self.views.get(&view).map(|v| v.browser_id) else {
+            // A pop-up CEF is still making starts at this size.
+            state::with(|s| {
+                if let Some(v) = s.views.values_mut().find(|v| v.id == view) {
+                    v.size = size;
+                }
+            });
             return;
         };
         // A shot cannot outlive the size it was measured in.
@@ -1611,11 +1643,43 @@ impl Engine for CefEngine {
             .is_some_and(|live| world::send(live.browser_id, frame, feature, text))
     }
 
+    fn world_send_anew(
+        &mut self,
+        view: ViewId,
+        frame: berilo_world::FrameId,
+        feature: berilo_world::Feature,
+        text: &str,
+    ) -> bool {
+        self.views
+            .get(&view)
+            .is_some_and(|live| world::send_anew(live.browser_id, frame, feature, text))
+    }
+
+    fn world_float(&mut self, view: ViewId, frame: berilo_world::FrameId) -> berilo_world::Pressed {
+        let live = self.views.get(&view);
+        live.map_or(berilo_world::Pressed::Gone, |live| {
+            world::float(live.browser_id, frame)
+        })
+    }
+
+    fn translate(&mut self, route: Route, batch: Batch) -> BatchId {
+        self.translate_batch(route, batch)
+    }
+
+    fn stop_translating(&mut self, batch: BatchId) {
+        translator::stop(batch);
+    }
+
+    fn hand_model(&mut self, model: &'static Model, files: Option<ModelFiles>) {
+        self.model_handed(model, files);
+    }
+
     fn drain(&mut self) -> Vec<EngineEvent> {
         self.sandbox_results();
         self.resolver_step();
         fetch::expire(std::time::Instant::now());
         self.sampler_step();
+        self.translator_step();
         for (id, browser) in state::with(|s| std::mem::take(&mut s.adopt)).unwrap_or_default() {
             let browser_id = browser.identifier();
             if popups::was_refused(id) || self.sandbox.failed.is_some() {
@@ -1668,6 +1732,7 @@ impl Drop for CefEngine {
         }
         self.close_resolver();
         self.close_sampler();
+        self.end_translator();
         for (_, live) in self.views.drain() {
             if let Some(host) = live.browser.host() {
                 host.close_browser(1);

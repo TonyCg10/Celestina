@@ -302,8 +302,9 @@ pub fn received(browser: &Browser, frame: &Frame, message: &ProcessMessage) -> b
 pub fn send(browser: &Browser, frame_id: Option<&str>, kind: &str, payload: &str) {
     let frame = match frame_id {
         Some(id) => browser.frame_by_identifier(Some(&id.into())),
-        // The gallery lists the top document alone.
-        None if kind == "gallery-find" => browser.main_frame(),
+        // The gallery lists the top document alone, and only that one floats
+        // a window.
+        None if matches!(kind, "gallery-find" | "float-do") => browser.main_frame(),
         None => browser.focused_frame().or_else(|| browser.main_frame()),
     };
     let Some(frame) = frame else { return };

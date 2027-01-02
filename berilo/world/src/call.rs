@@ -33,6 +33,12 @@ pub(crate) enum Call<'a> {
         context: i64,
         expression: &'a str,
     },
+    /// The same call, lent the press the person made on Berilo's own control:
+    /// only to float a video (6.13).
+    Float {
+        context: i64,
+        expression: &'a str,
+    },
 }
 
 /// One DevTools message to send as it is. Only this package makes them.
@@ -58,7 +64,7 @@ impl Call<'_> {
             Self::RemoveScript { .. } => "Page.removeScriptToEvaluateOnNewDocument",
             Self::AttachFrames { .. } => "Target.setAutoAttach",
             Self::Resume => "Runtime.runIfWaitingForDebugger",
-            Self::Evaluate { .. } => "Runtime.evaluate",
+            Self::Evaluate { .. } | Self::Float { .. } => "Runtime.evaluate",
             Self::LayoutMetrics => "Page.getLayoutMetrics",
             Self::Screenshot => "Page.captureScreenshot",
         }
@@ -82,6 +88,15 @@ impl Call<'_> {
                 context,
                 expression,
             } => json!({"contextId": context, "expression": expression, "silent": true}),
+            Self::Float {
+                context,
+                expression,
+            } => json!({
+                "contextId": context,
+                "expression": expression,
+                "silent": true,
+                "userGesture": true,
+            }),
         }
     }
 

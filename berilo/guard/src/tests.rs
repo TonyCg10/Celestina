@@ -200,6 +200,7 @@ fn reserved_file_becomes_a_row_and_answers_save_to() {
         dangerous: false,
         gesture: true,
         folder: None,
+        phone: false,
     };
     let path = PathBuf::from("/tmp/f.zip");
     let tasks = guard.reserved(job.clone(), Some(path.clone()));
@@ -228,6 +229,7 @@ fn an_executable_row_only_shows_its_folder() {
         dangerous: false,
         gesture: true,
         folder: None,
+        phone: false,
     };
     guard.reserved(job, Some(PathBuf::from("/tmp/x.sh")));
     let done = EngineEvent::Download {

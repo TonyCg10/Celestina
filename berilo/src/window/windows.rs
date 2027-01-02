@@ -54,7 +54,12 @@ impl<E: Host> Browser<E> {
             self.glance_over(&drawn, cx),
             cx,
         );
-        Some(frame.children(self.preview_card(window, cx)))
+        Some(
+            frame
+                .children(self.models_card(window, cx))
+                .children(self.translate_card(window, cx))
+                .children(self.preview_card(window, cx)),
+        )
     }
 
     /// The views every window shows now.

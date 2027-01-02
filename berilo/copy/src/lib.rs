@@ -49,6 +49,33 @@ pub fn video_skip(forward: bool, seconds: u8) -> String {
     format!("{sign}{seconds} s")
 }
 
+/// The floating video window, its controls and what the tab says of it.
+pub const FLOAT_RETURN: &str = "Volver a la pestaña";
+pub const FLOAT_CLOSE: &str = "Cerrar";
+pub const FLOAT_PAUSE: &str = "Pausa";
+pub const FLOAT_PLAY: &str = "Reproducir";
+pub const FLOAT_MUTE: &str = "Silenciar";
+pub const FLOAT_UNMUTE: &str = "Activar sonido";
+/// The address bar's button while the tab's video floats.
+pub const FLOAT_BRING: &str = "Traer el vídeo";
+/// Its request: the address bar's button while a video plays, and the page
+/// menu's row.
+pub const FLOAT_ASK: &str = "Ventana flotante";
+pub const FLOAT_ASK_ROW: &str = "Vídeo en ventana flotante";
+/// Where the video was, and the button that brings it back.
+pub const FLOAT_HELD: &str = "El vídeo está en la ventana flotante";
+pub const FLOAT_BRING_HERE: &str = "Traerlo aquí";
+pub const FLOAT_PAGE_CHANGED: &str = "La página cambió: se cerró la ventanita";
+
+pub fn float_skip(forward: bool, seconds: u8) -> String {
+    let way = if forward { "Adelante" } else { "Atrás" };
+    format!("{way} {seconds} s")
+}
+
+pub fn float_time(at: &str, length: &str) -> String {
+    format!("{at} / {length}")
+}
+
 /// The link capsule names these addresses instead of showing them.
 pub const LINK_RUNS_CODE: &str = "Ejecuta código de esta página (javascript:)";
 pub const LINK_HOLDS_DATA: &str = "Abre datos escritos en el propio enlace (data:)";
@@ -133,6 +160,29 @@ pub const PAGE_FORWARD: &str = "Adelante";
 pub const PAGE_RELOAD: &str = "Recargar";
 pub const PAGE_PRINT: &str = "Imprimir…";
 pub const PAGE_COPY_URL: &str = "Copiar dirección de la página";
+
+// Send to phone.
+pub const PAGE_SEND_IMAGE: &str = "Enviar imagen al teléfono";
+pub const PAGE_SEND_PAGE: &str = "Enviar página al teléfono";
+pub const PAGE_SEND_LINK: &str = "Enviar enlace al teléfono";
+pub const PHONE_NONE: &str = "No hay ningún teléfono conectado";
+
+/// A row of the submenu when several phones are connected.
+pub fn phone_send_to(name: &str) -> String {
+    format!("Enviar a {name}")
+}
+
+pub fn phone_image_sent(name: &str) -> String {
+    format!("Imagen enviada a {name}")
+}
+
+pub fn phone_address_copied(name: &str) -> String {
+    format!("Dirección copiada en {name}")
+}
+
+pub fn phone_failed(name: &str) -> String {
+    format!("No se pudo enviar a {name}")
+}
 pub const PAGE_IMAGES: &str = "Descargar las imágenes…";
 pub const PAGE_CAPTURE: &str = "Capturar la página entera";
 
@@ -649,6 +699,246 @@ pub fn dl_done(size: u64) -> String {
     format!("Descargado · {}", bytes(size))
 }
 
+// The question for translation models (BER-32 preview, piece 10; threat model 6.14). Strings marked
+// "derived" are not in the approved preview and follow its wording.
+
+pub const MODELS_NOT_NOW: &str = "Ahora no";
+pub const MODELS_CANCEL: &str = "Cancelar";
+pub const MODELS_CLOSE: &str = "Cerrar";
+pub const MODELS_RETRY: &str = "Reintentar";
+pub const MODELS_DOWNLOAD: &str = "Descargar y traducir";
+pub const MODELS_WRONG: &str = "El modelo no se pudo comprobar";
+pub const MODELS_WRONG_DETAIL: &str =
+    "Lo descargado no coincide con la firma esperada y se ha borrado.";
+pub const MODELS_OFFLINE: &str = "Sin conexión";
+pub const MODELS_SERVER: &str = "El servidor no dio el modelo"; // derived
+pub const MODELS_DISK: &str = "No se pudo guardar el modelo"; // derived
+pub const MODELS_DISK_DETAIL: &str = "Comprueba que queda espacio en el disco."; // derived
+pub const RULE_ADD_AND_DOWNLOAD: &str = "Añadir y descargar";
+pub const RULE_CHANGE: &str = "Cambiar";
+pub const RULE_CHANGE_AND_DOWNLOAD: &str = "Cambiar y descargar"; // derived
+
+/// A language of the translation catalogue by its code, as it reads inside a
+/// sentence; the code itself for one without a name.
+pub fn language(code: &str) -> &str {
+    match code {
+        "af" => "afrikáans",
+        "ar" => "árabe",
+        "az" => "azerí",
+        "be" => "bielorruso",
+        "bg" => "búlgaro",
+        "bn" => "bengalí",
+        "bs" => "bosnio",
+        "ca" => "catalán",
+        "cs" => "checo",
+        "da" => "danés",
+        "de" => "alemán",
+        "el" => "griego",
+        "en" => "inglés",
+        "es" => "español",
+        "et" => "estonio",
+        "eu" => "euskera",
+        "fa" => "persa",
+        "fi" => "finés",
+        "fr" => "francés",
+        "gl" => "gallego",
+        "gu" => "guyaratí",
+        "he" => "hebreo",
+        "hi" => "hindi",
+        "hr" => "croata",
+        "hu" => "húngaro",
+        "id" => "indonesio",
+        "is" => "islandés",
+        "it" => "italiano",
+        "ja" => "japonés",
+        "kn" => "canarés",
+        "ko" => "coreano",
+        "lt" => "lituano",
+        "lv" => "letón",
+        "ml" => "malabar",
+        "mr" => "maratí",
+        "ms" => "malayo",
+        "nb" => "noruego",
+        "nl" => "neerlandés",
+        "pl" => "polaco",
+        "pt" => "portugués",
+        "ro" => "rumano",
+        "ru" => "ruso",
+        "sk" => "eslovaco",
+        "sl" => "esloveno",
+        "sq" => "albanés",
+        "sr" => "serbio",
+        "sv" => "sueco",
+        "ta" => "tamil",
+        "te" => "telugu",
+        "th" => "tailandés",
+        "tl" => "tagalo",
+        "tr" => "turco",
+        "ug" => "uigur",
+        "uk" => "ucraniano",
+        "ur" => "urdu",
+        "vi" => "vietnamita",
+        "zh-Hans" => "chino simplificado",
+        "zh-Hant" => "chino tradicional",
+        other => other,
+    }
+}
+
+/// "37 MB", rounded up: what a download costs is never said short.
+fn megabytes(n: u64) -> String {
+    format!("{} MB", n.div_ceil(1_000_000))
+}
+
+pub fn models_ask(to: &str) -> String {
+    format!("¿Traducir al {to}?")
+}
+
+pub fn models_ask_between(from: &str, to: &str) -> String {
+    format!("¿Traducir del {from} al {to}?")
+}
+
+pub fn models_first_time(from: &str, to: &str, bytes: u64) -> String {
+    format!(
+        concat!(
+            "La página está en {0}. La primera vez hay que bajar el modelo de {0} a {1}: ",
+            "{2}, de los servidores de Mozilla. ",
+            "Se traduce en tu equipo: el texto no sale de él."
+        ),
+        from,
+        to,
+        megabytes(bytes)
+    )
+}
+
+pub fn models_through_english(missing: usize, bytes: u64) -> String {
+    let size = megabytes(bytes);
+    if missing > 1 {
+        format!("Pasa por el inglés: hacen falta dos modelos, unos {size}.")
+    } else {
+        format!("Pasa por el inglés: hace falta un modelo más, unos {size}.") // derived
+    }
+}
+
+pub fn models_download(bytes: u64) -> String {
+    format!("Descargar {} y traducir", megabytes(bytes))
+}
+
+pub fn models_downloading(done: u64, all: u64) -> String {
+    format!(
+        "Descargando el modelo… {} de {}",
+        done / 1_000_000,
+        megabytes(all)
+    )
+}
+
+pub fn models_page_stays(from: &str) -> String {
+    format!("No se pudo bajar el modelo. La página sigue en {from}.")
+}
+
+pub fn models_rule_waits(from: &str) -> String {
+    format!(
+        "No se pudo bajar el modelo. La regla queda guardada y se reintenta en la próxima página en {from}."
+    )
+}
+
+// The translation card and its settings (the same preview, pieces 10 and "Ajustes de traducción").
+
+pub const TRANSLATE: &str = "Traducir";
+pub const TRANSLATE_NEVER: &str = "Nunca este idioma";
+pub const TRANSLATE_ORIGINAL: &str = "Ver original";
+pub const TRANSLATING: &str = "Traduciendo la página…"; // derived
+pub const TRANSLATE_WAITS: &str = "Esperando a que acabe otra descarga…"; // derived
+pub const TRANSLATE_FAILED: &str = "No se pudo traducir la página"; // derived
+pub const TRANSLATE_NO_TEXT: &str = "La página no tiene texto que traducir"; // derived
+pub const RULES_TITLE: &str = "Traducir siempre";
+pub const RULE_FROM: &str = "De";
+pub const RULE_TO: &str = "A";
+pub const RULE_READY: &str = "Modelo descargado";
+pub const RULE_THROUGH: &str = "Pasa por el inglés · dos modelos";
+pub const RULE_WAITS: &str = "Esperando la descarga del modelo"; // derived
+pub const RULE_NO_MODEL: &str = "Modelo sin descargar"; // derived
+pub const RULE_SAME: &str = "Esa regla ya está puesta."; // derived
+pub const RULE_BUSY: &str = "Hay otra descarga de modelos en marcha."; // derived
+pub const RULE_NO_WAY: &str = "No hay modelos entre esos dos idiomas."; // derived
+pub const KEPT_ENGINE: &str = "Motor";
+pub const KEPT_NONE: &str = "Ninguno";
+pub const KEPT_NONE_NOTE: &str = "Se bajan cuando traduces por primera vez o al añadir una regla.";
+pub const KEPT_NOT_DELETED: &str = "No se pudo borrar el modelo"; // derived
+pub const RULES_NONE: &str = "Ningún idioma todavía";
+pub const RULES_NONE_NOTE: &str = "También se añaden desde la tarjeta de una página traducida.";
+
+/// "36,8 MB".
+pub fn kept_size(n: u64) -> String {
+    format!("{:.1} MB", n as f64 / 1e6).replace('.', ",")
+}
+
+/// The card of the models on disk, by what they and the engine take.
+pub fn kept_title(total: u64) -> String {
+    format!("Modelos descargados · {}", kept_size(total))
+}
+
+pub fn kept_model(from: &str, to: &str) -> String {
+    format!("{} → {}", language_title(from), language(to))
+}
+
+/// [`language`] as it starts a label.
+pub fn language_title(code: &str) -> String {
+    let name = language(code);
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+pub fn translated_from(from: &str) -> String {
+    format!("Traducida del {from}")
+}
+
+pub fn translate_page_stays(from: &str) -> String {
+    format!("La página sigue en {from}.") // derived
+}
+
+pub fn from_language(from: &str) -> String {
+    format!("De {from}")
+}
+
+pub fn to_language(to: &str) -> String {
+    format!("A {to}")
+}
+
+pub fn rule_into(to: &str) -> String {
+    format!("a {to}")
+}
+
+pub fn rule_remove(from: &str) -> String {
+    format!("Quitar la regla de {from}")
+}
+
+/// A group of a long language menu, by its first and last names.
+pub fn languages_between(first: &str, last: &str) -> String {
+    format!("{first} – {last}") // derived
+}
+
+pub fn rule_title(from: &str, to: &str) -> String {
+    format!("Traducir siempre del {from} al {to}")
+}
+
+pub fn rule_changes(from: &str, now: &str, to: &str) -> String {
+    format!("El {from} ya se traduce al {now}. Se cambiará a {to}.")
+}
+
+pub fn rule_downloads(missing: usize, bytes: u64) -> String {
+    let what = if missing > 1 {
+        "dos modelos"
+    } else {
+        "un modelo"
+    };
+    format!(
+        "Hay que bajar {what}, unos {}, de los servidores de Mozilla.",
+        megabytes(bytes)
+    )
+}
+
 // The vault menu (BER-19 preview, threat model 7.5). Strings marked "derived"
 // are not in the approved preview and follow its wording.
 
@@ -1016,7 +1306,7 @@ macro_rules! words {
 }
 
 pub const SETTINGS_SECTIONS: &[SectionWords] = sections! {
-    "General" "settings" ["Al abrir", "Enlaces de otras apps", "Impresión", "Ratón"];
+    "General" "settings" ["Al abrir", "Enlaces de otras apps", "Impresión", "Ratón", "Traducción", "Traducir siempre", "No ofrecer nunca", "Modelos descargados"];
     "Apariencia" "paintbrush" ["Barra lateral", "Páginas"];
     "Pestañas" "app-window" ["Dormir", "Comportamiento"];
     "Búsqueda" "search" ["Buscador", "Sugerencias propias", "Inicio"];
@@ -1040,6 +1330,10 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "default_browser" "Navegador predeterminado" "" ["Hacer predeterminado"];
     "print" "Al imprimir" "El PDF se abre en Calcita" ["Abrir en Calcita", "Guardar en Descargas"];
     "mouse_gestures" "Gestos con el botón derecho" "← atrás · → adelante · ↓ nueva · ↓→ cerrar" [];
+    "translate_offer" "Ofrecer traducir" "" [];
+    "translate_to" "Idioma al que traducir" "El que se propone en páginas sin regla." [];
+    "translate_always" "Añadir idioma" "" ["Añadir…"];
+    "translate_never" "Añadir idioma" "" ["Añadir…"];
     "sidebar_side" "Lado" "" ["Izquierda", "Derecha"];
     "density" "Densidad" "" ["Normal", "Compacta"];
     "bar_thickness" "Grosor de la barra" "" ["Fina", "Media", "Ancha"];
@@ -1206,6 +1500,7 @@ pub const SETTINGS_TEXTS: Texts = Texts {
         ("w", ENGINE_WIKIPEDIA),
         ("y", ENGINE_YOUTUBE),
     ],
+    language: language_title,
     lists: SETTINGS_LISTS,
     order: berilo_settings_ui::OrderWords {
         bar_title: "Barra de arriba",

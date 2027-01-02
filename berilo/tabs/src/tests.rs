@@ -405,3 +405,18 @@ fn engine_events_name_their_view() {
     let event = EngineEvent::Closed { view: ViewId(7) };
     assert_eq!(super::event_view(&event), Some(ViewId(7)));
 }
+
+#[test]
+fn a_tab_whose_video_floats_neither_hides_nor_sleeps() -> Result<(), Box<dyn std::error::Error>> {
+    let (mut tabs, mut engine, mut profile) = setup(&["https://a.example", "https://b.example"]);
+    tabs.show(&mut engine, &mut profile, &[TabId(1)], 0)?;
+    let view = tabs.view_of(TabId(1)).ok_or("no view")?;
+    tabs.set_floating(Some(view));
+    tabs.show(&mut engine, &mut profile, &[TabId(2)], 0)?;
+    assert!(!engine.hidden.contains(&(view, true)));
+    assert!(!tabs.sleep(&mut engine, &mut profile, TabId(1))?);
+    assert!(tabs.tick(&mut engine, &mut profile, 1 << 30).is_empty());
+    tabs.set_floating(None);
+    assert!(tabs.sleep(&mut engine, &mut profile, TabId(1))?);
+    Ok(())
+}

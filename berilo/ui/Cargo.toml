@@ -12,6 +12,7 @@ publish = false
 workspace = true
 
 [dependencies]
+berilo-phone = { path = "../phone" }
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 berilo-copy = { path = "../copy" }
@@ -25,6 +26,7 @@ berilo-reader = { path = "../reader" }
 berilo-session-io = { path = "../session-io" }
 berilo-settings = { path = "../settings" }
 berilo-settings-ui = { path = "../settings-ui" }
+berilo-translate = { path = "../translate" }
 berilo-vault-io = { path = "../vault-io" }
 berilo-web = { path = "../web" }
 # The views, controls and dialogs the interface is built from.

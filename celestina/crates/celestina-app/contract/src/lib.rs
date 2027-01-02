@@ -135,6 +135,22 @@ pub trait App: 'static {
     fn layer_view(&self, _id: LayerId, _cx: &ViewCx<'_>) -> Option<View> {
         None
     }
+    /// Before each frame of the layer `id`, with the GL context current, as
+    /// [`App::video`] is before a window's. What it returns is committed
+    /// with this frame, and another follows: when that one comes, `drawn`
+    /// lies where the layer was put, so a drag reads the pointer right from
+    /// then on and not before. The default does nothing.
+    fn layer_frame(
+        &mut self,
+        _id: LayerId,
+        _drawn: LayerDrawn,
+        _cx: &mut celestina_app_kit::video::VideoCx<'_>,
+    ) -> Option<LayerPlace> {
+        None
+    }
+    /// The layer `id` is gone without the app closing it: its output went,
+    /// or the compositor could not make it. The default does nothing.
+    fn layer_gone(&mut self, _id: LayerId, _cx: &mut AppCx<'_>) {}
     /// Whether a drag of `WindowOptions::drop_mime` may land on the node
     /// keyed `key`. Over the window the topmost node under the pointer that
     /// accepts is hovered (`UiEvent::DropHover`) and gets the drop
@@ -770,6 +786,9 @@ pub enum SurfaceAsk {
     /// The output of the main layer surface.
     MainOutput(LayerOutput),
     OpenLayer(LayerId, LayerSpec),
+    /// A layer over everything, on the output of that window of the app.
+    OpenOverlay(LayerId, Option<WindowId>, LayerSpec),
+    RedrawLayer(LayerId),
     CloseLayer(LayerId),
     OpenWindow(WindowId, SecondWindowSpec),
     CloseWindow(WindowId),
@@ -801,6 +820,25 @@ pub enum LayerOutput {
     /// The output of that connector name (`DP-1`); the compositor chooses
     /// when no output has it.
     Named(String),
+}
+
+/// A layer at the start of a frame ([`App::layer_frame`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerDrawn {
+    /// Logical size of this frame.
+    pub size: (f32, f32),
+    pub scale: f32,
+    /// Logical size of the output the layer was put on; `None` when the
+    /// compositor chose it.
+    pub screen: Option<(u32, u32)>,
+}
+
+/// Where a layer goes from a frame on: its distance from the edges it is
+/// anchored to and its logical size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LayerPlace {
+    pub margins: Margin,
+    pub size: (u32, u32),
 }
 
 /// An extra surface of the app beside its window: a layer-shell surface on
@@ -1255,6 +1293,23 @@ impl AppCx<'_> {
         self.asks.next_layer += 1;
         self.asks.surfaces.push(SurfaceAsk::OpenLayer(id, spec));
         id
+    }
+
+    /// Opens a layer as [`AppCx::open_layer`] does, but over everything, full
+    /// screen windows included, on the output `window` is on (`None` is the
+    /// main one). `spec.output` is where it goes when that is not known.
+    pub fn open_overlay(&mut self, window: Option<WindowId>, spec: LayerSpec) -> LayerId {
+        let id = LayerId(self.asks.next_layer);
+        self.asks.next_layer += 1;
+        self.asks
+            .surfaces
+            .push(SurfaceAsk::OpenOverlay(id, window, spec));
+        id
+    }
+
+    /// Draws the layer `id` again, and no other surface.
+    pub fn redraw_layer(&mut self, id: LayerId) {
+        self.asks.surfaces.push(SurfaceAsk::RedrawLayer(id));
     }
 
     /// Closes the layer `id` once the handler returns; a layer already gone

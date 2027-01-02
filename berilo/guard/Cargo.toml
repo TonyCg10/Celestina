@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 berilo-gallery = { path = "../gallery" }
+berilo-phone = { path = "../phone" }
 berilo-core = { path = "../../celestina-rs/crates/berilo-core" }
 berilo-engine = { path = "../engine" }
 berilo-blocker = { path = "../blocker" }

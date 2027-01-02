@@ -213,12 +213,16 @@ fn no_call_outside_the_table() {
     let mut bench = Bench::with(&[
         (Feature::Reader, Frames::Top),
         (Feature::Cookies, Frames::Inner(platform)),
+        (Feature::Float, Frames::Top),
     ]);
     bench.navigated("", "T", None, "https://a.example/");
     bench.hello("", 4);
     bench.say("", 4);
     if let Some(frame) = bench.said.first().map(|s| s.frame.id) {
         bench.send(frame);
+        let (taken, turn) = bench.world.float(frame);
+        assert_eq!(taken, Pressed::Sent);
+        bench.take(turn);
     }
     bench.attach("S");
     bench.navigated("S", "F", None, "https://consent.example/n");
@@ -236,6 +240,103 @@ fn no_call_outside_the_table() {
         assert!(count(&sent, method) > 0, "{method} was not exercised");
     }
     assert!(!TABLE.contains(&"Runtime.enable"));
+}
+
+/// Only `World::float` lends a gesture, always with the one fixed word, and
+/// never later than the press.
+#[test]
+fn only_the_persons_press_lends_a_gesture() {
+    let mut bench = Bench::with(&[
+        (Feature::Reader, Frames::Top),
+        (Feature::Float, Frames::Top),
+    ]);
+    bench.navigated("", "T", None, "https://a.example/");
+    bench.hello("", 4);
+    let say = json!({"kind": "say", "from": "float", "text": "playing"});
+    bench.post("", 4, say);
+    let frame = bench.said[0].frame.id;
+    for text in ["go", "{}"] {
+        let (taken, turn) = bench.world.send(frame, Feature::Float, text);
+        assert!(taken);
+        bench.take(turn);
+    }
+    let lent = |bench: &mut Bench| -> Vec<Value> {
+        let sent = bench.sent.drain(..);
+        sent.filter(|m| !m["params"]["userGesture"].is_null())
+            .collect()
+    };
+    assert!(lent(&mut bench).is_empty());
+
+    let (taken, turn) = bench.world.float(frame);
+    assert_eq!(taken, Pressed::Sent);
+    bench.take(turn);
+    let calls = lent(&mut bench);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["method"], "Runtime.evaluate");
+    assert_eq!(
+        calls[0]["params"],
+        json!({
+            "contextId": 4,
+            "expression": Receiver::new([7; 16]).call(Feature::Float, "go"),
+            "silent": true,
+            "userGesture": true,
+        })
+    );
+
+    // While its page may be another one, it is refused and never held.
+    bench.world.leaving();
+    assert_eq!(bench.world.float(frame).0, Pressed::NotNow);
+    bench.hello("", 4);
+    assert!(lent(&mut bench).is_empty());
+    assert_eq!(bench.world.float(frame).0, Pressed::Sent);
+    // A frame of it going somewhere says nothing of this document.
+    bench.navigated("", "I", Some("T"), "https://a.example/inner");
+    assert_eq!(bench.world.float(frame).0, Pressed::NotNow);
+    bench.navigated("", "T", None, "https://b.example/");
+    assert_eq!(bench.world.float(frame).0, Pressed::Gone);
+    bench.world.disable(Feature::Float);
+    assert_eq!(bench.world.float(frame).0, Pressed::Gone, "off");
+}
+
+#[test]
+fn a_translation_waits_whole_and_takes_no_room_of_others() {
+    let scripts = [Feature::Translate, Feature::Float, Feature::Reader];
+    let mut bench = Bench::with(&scripts.map(|feature| (feature, Frames::Top)));
+    bench.navigated("", "T", None, "https://a.example/");
+    bench.hello("", 4);
+    bench.say("", 4);
+    let frame = bench.said[0].frame.id;
+    bench.world.leaving();
+    bench.sent.clear();
+    let text = "a".repeat(128 * 1024);
+    let fits = HELD_TRANSLATION_MAX / text.len();
+    for _ in 0..fits {
+        assert!(bench.world.send(frame, Feature::Translate, &text).0);
+    }
+    assert!(!bench.world.send(frame, Feature::Translate, "a").0);
+    assert!(bench.world.send(frame, Feature::Float, "check").0);
+    bench.hello("", 4);
+    assert_eq!(count(&bench.methods(), "Runtime.evaluate"), fits + 1);
+
+    // What makes the rest moot always has room, and goes alone.
+    bench.world.leaving();
+    bench.sent.clear();
+    while bench.world.send(frame, Feature::Translate, &text).0 {}
+    assert!(
+        bench
+            .world
+            .send_anew(frame, Feature::Translate, "restore")
+            .0
+    );
+    bench.hello("", 4);
+    assert_eq!(count(&bench.methods(), "Runtime.evaluate"), 1);
+    bench.navigated("", "T", None, "https://b.example/");
+    assert!(
+        !bench
+            .world
+            .send_anew(frame, Feature::Translate, "restore")
+            .0
+    );
 }
 
 #[test]

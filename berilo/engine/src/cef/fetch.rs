@@ -9,6 +9,9 @@
 //! A picture of the image zoom ([`picture`]) is one whose address a page
 //! chose: every hop must be one Berilo may fetch, and its bytes go to
 //! [`samples`].
+//!
+//! A translation model ([`model`]) only comes from the catalogue's host and
+//! ends at its catalogued size (threat model 6.14).
 
 use std::{
     collections::HashMap,
@@ -30,6 +33,29 @@ enum Purpose {
     Icon(BrowserHost),
     /// The sample of this number.
     Picture(u32),
+    /// A translation model. Its deadline moves with each byte, up to
+    /// `until`; `told` is the last progress reported.
+    Model {
+        until: Instant,
+        told: usize,
+    },
+}
+
+impl Purpose {
+    /// Whether the fetch may go to `url`, its first address.
+    fn may_start(&self, url: &str) -> bool {
+        match self {
+            Self::Data | Self::Pinned | Self::Icon(_) => allowed(url),
+            Self::Picture(_) => picture_allowed(url),
+            Self::Model { .. } => berilo_translate::may_fetch(url),
+        }
+    }
+
+    /// Whether a redirect of `from` may take it to `next`.
+    fn may_follow(&self, from: &str, next: &str) -> bool {
+        let own = !matches!(self, Self::Pinned | Self::Icon(_)) || same_origin(from, next);
+        own && self.may_start(next)
+    }
 }
 
 /// A fetch in flight: its bytes so far and how to stop it.
@@ -44,6 +70,37 @@ pub struct Fetch {
     purpose: Purpose,
 }
 
+impl Fetch {
+    /// A model got more bytes: it has longer to go on, and its progress comes
+    /// back when it is time to report it.
+    fn advanced(&mut self, now: Instant) -> Option<u64> {
+        let Purpose::Model { until, told } = &mut self.purpose else {
+            return None;
+        };
+        self.deadline = (now + MODEL_STALL).min(*until);
+        let received = self.bytes.len();
+        if received.saturating_sub(*told) < MODEL_STEP {
+            return None;
+        }
+        *told = received;
+        Some(received as u64)
+    }
+
+    /// The fetch again from nothing, at the address a redirect named.
+    fn hop(mut self, next: String) -> Self {
+        if let Purpose::Model { told, .. } = &mut self.purpose {
+            *told = 0;
+        }
+        Self {
+            url: next,
+            hops: self.hops + 1,
+            bytes: Vec::new(),
+            request: None,
+            ..self
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct Fetches {
     next: u32,
@@ -56,6 +113,12 @@ const MAX_HOPS: u8 = 5;
 /// Most bytes of a site icon, and how long it may take.
 const ICON_MAX_BYTES: usize = 64 * 1024;
 const ICON_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long a model's fetch may go without a byte, and how long it may take.
+const MODEL_STALL: Duration = Duration::from_secs(30);
+const MODEL_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+/// Bytes of a model between two reports of its progress.
+const MODEL_STEP: usize = 256 * 1024;
 
 /// Whether a fetch may go to (or be redirected to) `url`: https only; the
 /// harness also serves plain http on the loopback address.
@@ -102,6 +165,23 @@ pub fn icon(url: &str, decoder: Option<BrowserHost>) -> FetchId {
     }
 }
 
+/// Starts a GET of a file of the translation catalogue; the answer comes as
+/// `EngineEvent::Fetched`, its progress before it.
+pub fn model(file: &berilo_translate::File) -> FetchId {
+    let max = usize::try_from(file.size()).unwrap_or(0);
+    let until = Instant::now() + MODEL_TIMEOUT;
+    let purpose = Purpose::Model { until, told: 0 };
+    begin(&file.url(), max, MODEL_STALL, purpose)
+}
+
+/// Stops fetch `id`, which then answers nothing.
+pub fn stop(id: FetchId) {
+    let fetch = state::with(|s| s.fetches.live.remove(&id.0)).flatten();
+    if let Some(request) = fetch.and_then(|f| f.request) {
+        request.cancel();
+    }
+}
+
 /// Starts a GET of the picture of sample `sample`; the answer goes to
 /// [`samples::fetched`].
 pub(super) fn picture(sample: u32, url: &str, max: usize, timeout: Duration) {
@@ -133,11 +213,7 @@ fn next_id() -> u32 {
 fn begin(url: &str, max: usize, timeout: Duration, purpose: Purpose) -> FetchId {
     let id = next_id();
     let fetch_id = FetchId(id);
-    let goes = match purpose {
-        Purpose::Picture(_) => picture_allowed(url),
-        Purpose::Data | Purpose::Pinned | Purpose::Icon(_) => allowed(url),
-    };
-    if !goes {
+    if !purpose.may_start(url) {
         answer(id, purpose, Err(FetchError::NotHttps));
         return fetch_id;
     }
@@ -236,7 +312,7 @@ fn no_icon(id: u32) -> EngineEvent {
 fn answer(id: u32, purpose: Purpose, result: Result<Vec<u8>, FetchError>) {
     let event = match (purpose, result) {
         (Purpose::Picture(sample), result) => return samples::fetched(sample, result),
-        (Purpose::Data | Purpose::Pinned, result) => EngineEvent::Fetched {
+        (Purpose::Data | Purpose::Pinned | Purpose::Model { .. }, result) => EngineEvent::Fetched {
             id: FetchId(id),
             result,
         },
@@ -268,6 +344,10 @@ wrap_urlrequest_client! {
                     return Some(true);
                 }
                 fetch.bytes.extend_from_slice(chunk);
+                if let Some(received) = fetch.advanced(Instant::now()) {
+                    let id = FetchId(self.id);
+                    s.events.push(EngineEvent::FetchProgress { id, received });
+                }
                 Some(false)
             })
             .flatten()
@@ -328,21 +408,9 @@ fn follow(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Fetch, Fetch> {
         Ok(next)
             if fetch.hops < MAX_HOPS
                 && !fetch.too_large
-                && match fetch.purpose {
-                    Purpose::Data => allowed(&next),
-                    Purpose::Pinned | Purpose::Icon(_) => {
-                        allowed(&next) && same_origin(&fetch.url, &next)
-                    }
-                    Purpose::Picture(_) => picture_allowed(&next),
-                } =>
+                && fetch.purpose.may_follow(&fetch.url, &next) =>
         {
-            Ok(Fetch {
-                url: next,
-                hops: fetch.hops + 1,
-                bytes: Vec::new(),
-                request: None,
-                ..fetch
-            })
+            Ok(fetch.hop(next))
         }
         _ => Err(fetch),
     }
@@ -378,7 +446,55 @@ fn outcome(fetch: Fetch, request: Option<&Urlrequest>) -> Result<Vec<u8>, FetchE
 
 #[cfg(test)]
 mod tests {
-    use super::{allowed, picture_allowed};
+    use std::time::{Duration, Instant};
+
+    use super::{allowed, picture_allowed, Fetch, Purpose, MODEL_STALL, MODEL_STEP};
+
+    #[test]
+    fn a_models_redirect_stays_on_its_host() {
+        let now = Instant::now();
+        let model = Purpose::Model {
+            until: now,
+            told: 0,
+        };
+        let from = format!("https://{}/a.bin", berilo_translate::catalogue::HOST);
+        let same = format!("https://{}/b.bin", berilo_translate::catalogue::HOST);
+        assert!(model.may_start(&from) && model.may_follow(&from, &same));
+        for other in ["https://cdn.example/b.bin", "http://127.0.0.1/b.bin"] {
+            assert!(!model.may_follow(&from, other), "{other}");
+            assert!(Purpose::Data.may_follow(&from, other), "{other}");
+        }
+    }
+
+    #[test]
+    fn a_model_lasts_while_bytes_come_and_never_past_its_end() {
+        let start = Instant::now();
+        let until = start + Duration::from_secs(40);
+        let mut fetch = Fetch {
+            url: String::new(),
+            hops: 0,
+            bytes: vec![0; 10],
+            max: usize::MAX,
+            deadline: start,
+            too_large: false,
+            request: None,
+            purpose: Purpose::Model { until, told: 0 },
+        };
+        assert_eq!(fetch.advanced(start), None);
+        assert_eq!(fetch.deadline, start + MODEL_STALL);
+        fetch.bytes = vec![0; MODEL_STEP];
+        let late = start + Duration::from_secs(20);
+        assert_eq!(fetch.advanced(late), Some(MODEL_STEP as u64));
+        assert_eq!(fetch.deadline, until);
+        assert_eq!(fetch.advanced(late), None, "told already");
+        // A redirect starts its bytes and its progress anew.
+        fetch.bytes = vec![0; 2 * MODEL_STEP];
+        assert!(fetch.advanced(late).is_some());
+        let mut fetch = fetch.hop("https://next.example/".to_owned());
+        assert_eq!((fetch.hops, fetch.advanced(late)), (1, None));
+        fetch.bytes = vec![0; MODEL_STEP];
+        assert_eq!(fetch.advanced(late), Some(MODEL_STEP as u64));
+    }
 
     #[test]
     fn fetches_are_https_or_loopback() {

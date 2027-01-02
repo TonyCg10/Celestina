@@ -210,6 +210,10 @@ fn read_value(setting: &Setting, raw: &Toml, table: &Table) -> Option<Value> {
     match setting.kind {
         Kind::Switch => raw.as_bool().map(Value::Switch),
         Kind::Engine => raw.as_str().map(|k| Value::Engine(k.to_owned())),
+        Kind::Language => raw
+            .as_str()
+            .and_then(berilo_translate::Lang::of)
+            .map(Value::Language),
         Kind::Choice { text, .. } => {
             let word = raw.as_str()?;
             let at = choice_words(setting.id)?.iter().position(|w| *w == word)?;
@@ -453,6 +457,7 @@ pub fn to_text(settings: &Settings) -> std::io::Result<String> {
         let raw = match value {
             Value::Switch(on) => Some(Toml::Boolean(on)),
             Value::Engine(keyword) => Some(Toml::String(keyword)),
+            Value::Language(lang) => Some(Toml::String(lang.code().to_owned())),
             Value::Choice(at) | Value::Text(at, _) => word(at),
         };
         if let Some(raw) = raw {

@@ -90,7 +90,7 @@ fn control(
             let on = facts.live.iter().any(|(l, on)| *l == id && *on);
             check_capsule(key, on, enabled, cx)
         }
-        Kind::Choice { .. } | Kind::Engine => {
+        Kind::Choice { .. } | Kind::Engine | Kind::Language => {
             let label = setting
                 .value(settings)
                 .map_or_else(String::new, |v| label_of(setting, &v, settings, texts));
@@ -181,7 +181,8 @@ fn setting_row(
     let room = (width - ROW_CHROME - if narrow { 0.0 } else { CONTROL_ROOM }).max(80.0);
     let part = |name: &str| Key::indexed(name, i as u64);
     let words = texts.of(setting.id);
-    let title = words.map_or(setting.id, |w| w.title);
+    let own = facts.titles.iter().find(|(id, _)| *id == setting.id);
+    let title = own.map_or_else(|| words.map_or(setting.id, |w| w.title), |(_, t)| *t);
     let note = note_of(setting.id, words.map_or("", |w| w.note), facts);
     let note = match within {
         Some(section) if note.is_empty() => section.to_owned(),
@@ -331,9 +332,13 @@ fn section_cards(
                 .filter(|(_, s)| s.section == section && s.group == g && visible(s, facts))
                 .map(|(i, _)| i)
                 .collect::<Vec<_>>();
-            (g, *label, rows)
+            let own = facts
+                .groups
+                .iter()
+                .find(|(s, i, _)| (*s, *i) == (section, g));
+            (g, own.map_or(*label, |(_, _, own)| own.as_str()), rows)
         })
-        .filter(|(_, _, rows)| !rows.is_empty())
+        .filter(|(g, _, rows)| !rows.is_empty() || over.iter().any(|(at, _)| at == g))
         .collect();
     // A row is as wide as the column its card is in.
     let row_width = page::column_width(width, groups.len() + extra);
