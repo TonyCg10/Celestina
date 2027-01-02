@@ -92,8 +92,11 @@ celestina/target/release/berilo-pinentry /usr/bin/berilo-pinentry`.
   `verify-production.sh` runs it; it fails when the `rbw` build or
   `vaultwarden` is missing. Filter one CEF case by naming it after `--`.
 
-The battery is `python3 scripts/session-checks.py berilo`: `cargo fmt` of the
-three packages, workspace clippy and tests, then `security-harness.sh`.
+The battery is `python3 scripts/session-checks.py berilo`: what
+`verify-production.sh` checks (`cargo fmt --all --check`, workspace clippy and
+tests, `security-harness.sh`, and `fmt`, clippy and tests of `berilo-core` in
+`celestina-rs/`). `scripts/test-session-checks.py` fails when verification runs a check the
+battery lacks.
 
 Closing a bug or milestone runs `berilo/scripts/complete-production.sh`.
 Real browsing on the session belongs in `VALIDATION.md`.

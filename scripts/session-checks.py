@@ -80,21 +80,22 @@ FAST_CHECKS: dict[str, tuple[tuple[str, ...], ...]] = {
         ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--workspace", "--locked"),
     ),
-    # The browser, its engine and its pinentry are one workspace. `fmt` names
-    # them: `--all` would also rewrite the path crates with the wrong config.
-    # The security harness (CEF and the vault against a local Vaultwarden)
-    # is part of the battery (plan chunk 20). The CEF header link comes
-    # first: git cannot hold it, and a fresh worktree has none.
+    # The browser's packages are one workspace; its pure domain, `berilo-core`,
+    # lives in `celestina-rs/`. Both lists cover what
+    # `berilo/scripts/verify-production.sh` checks (test-session-checks.py
+    # compares them). The security harness (CEF and the vault against a local
+    # Vaultwarden) is part of the battery (plan chunk 20). The CEF header link
+    # comes first: git cannot hold it, and a fresh worktree has none.
     "berilo": (
         ("scripts/cef-sistema.sh",),
-        ("cargo", "fmt", "-p", "berilo", "-p", "berilo-engine", "-p", "berilo-pinentry",
-         "-p", "berilo-blocker", "-p", "berilo-bridge", "-p", "berilo-downloads",
-         "-p", "berilo-packages", "-p", "berilo-prompts", "-p", "berilo-share",
-         "-p", "berilo-web", "-p", "berilo-copy", "-p", "berilo-ui",
-         "--", "--check"),
+        ("cargo", "fmt", "--all", "--", "--check"),
         ("cargo", "clippy", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"),
         ("cargo", "test", "--workspace", "--locked"),
         ("scripts/security-harness.sh",),
+        ("env", "-C", "../celestina-rs", "cargo", "fmt", "--all", "--", "--check"),
+        ("env", "-C", "../celestina-rs", "cargo", "clippy", "--locked", "-p", "berilo-core",
+         "--all-targets", "--", "-D", "warnings"),
+        ("env", "-C", "../celestina-rs", "cargo", "test", "--locked", "-p", "berilo-core"),
     ),
     # The window, the `model` and the `parts` packages, so `--workspace`.
     "siderita": (

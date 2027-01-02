@@ -1,0 +1,21 @@
+# BER-37 exact change inventory
+
+Base revision	7f2f490c665147c490833fa30fa9d20eac41e2fd
+Pathspec	berilo/AGENTS.md
+Pathspec	berilo/engine-harness/tests/cef_harness.rs
+Pathspec	docs/evidence/2027-01-02-ber-37.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-37.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	scripts/session-checks.py
+Pathspec	scripts/test-session-checks.py
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+5	2	8c1ddd64cde2fea52adc0df549ea256714315ad0321b5270847fd4d48c35f6df	berilo/AGENTS.md
+79	52	b11172ea25a3ea01d9876ba5b2f09c6c1e52ead4c449716ddc02aa16055e849e	berilo/engine-harness/tests/cef_harness.rs
+58	0	fa83d70189bd91bec9a30a1800e2daaade9fee3621fedc182f1ad0a3a70c7f9c	docs/evidence/2027-01-02-ber-37.md
+21	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-37.numstat.tsv
+1	0	b51ab4500525082df81101f021b8927f546606986d5e17db31e975941f799c8d	docs/plans/active/2026-11-25-cel-tracks-docs.md
+11	10	da4426973a45a0a7ff3d8682d92d8342af41f68466e1a2eb551c16b02f0f9b82	scripts/session-checks.py
+61	1	7ce467a6ccfd60f9cd5ddac15a14974a029dcc533830574e420b815eacc38b5c	scripts/test-session-checks.py

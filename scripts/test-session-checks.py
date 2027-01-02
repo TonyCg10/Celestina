@@ -7,6 +7,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -50,6 +52,48 @@ def load_tool():
     assert spec.loader is not None
     spec.loader.exec_module(module)
     return module
+
+
+def checked(command: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    """What a command checks: its directory, tool and arguments. Only what
+    changes how it builds, not what it checks, is left out."""
+    directory, words = ".", list(command)
+    if words[:2] == ["env", "-C"]:
+        directory, words = words[2], words[3:]
+    tool, rest = words[0], iter(words[1:])
+    kept = []
+    for word in rest:
+        if word in ("--config", "-j"):
+            next(rest)
+        elif word == "-p":
+            kept.append(f"-p {next(rest)}")
+        elif word not in ("--locked", "--release", "--", "-D"):
+            kept.append(word)
+    return (directory, tool, *sorted(kept))
+
+
+def verification_checks(script: str) -> set[tuple[str, ...]]:
+    """Every cargo run and project script a verify-production.sh makes."""
+    text = script.replace("\\\n", " ")
+    lines = [line.strip() for line in text.splitlines() if not line.lstrip().startswith(("#", "echo"))]
+    found: set[tuple[str, ...]] = set()
+    parsed = 0
+    for line in lines:
+        run = re.search(r'\(cd "\$(project_root|suite_root)/?([\w-]*)" &&\s+(?:\w+="[^"]*"\s+)*(cargo .*)\)$', line)
+        if run:
+            parsed += 1
+            root, folder, cargo = run.groups()
+            directory = "." if root == "project_root" and not folder else f"../{folder}"
+            words = shlex.split(cargo)
+            found.add(checked(words if directory == "." else ["env", "-C", directory, *words]))
+        helper = re.search(r'^(?:\w+="[^"]*"\s+)*"\$project_root/(scripts/[\w-]+\.sh)"(.*)$', line)
+        if helper:
+            parsed += 1
+            found.add(checked([helper.group(1), *shlex.split(helper.group(2))]))
+    runs = sum(len(re.findall(r'\bcargo\b(?!-)|\$project_root/scripts/', line)) for line in lines)
+    if parsed != runs:
+        raise AssertionError(f"read {parsed} of {runs} checks; teach the parser the new shape")
+    return found
 
 
 class SessionChecksFixture(unittest.TestCase):
@@ -371,7 +415,23 @@ class SessionChecksFixture(unittest.TestCase):
         checks = tool.FAST_CHECKS["berilo"]
         self.assertEqual(checks[0], ("scripts/cef-sistema.sh",))
         self.assertEqual(checks[2:4], tool.FAST_CHECKS["siderita"][1:3])
-        self.assertEqual(checks[-1], ("scripts/security-harness.sh",))
+        self.assertIn(("scripts/security-harness.sh",), checks)
+
+    def test_berilo_checks_cover_what_its_production_verification_runs(self) -> None:
+        tool = load_tool()
+        script = SCRIPTS.parent / "berilo" / "scripts" / "verify-production.sh"
+        verified = verification_checks(script.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(verified), 8, verified)
+        session = {checked(command) for command in tool.FAST_CHECKS["berilo"]}
+        self.assertEqual(sorted(verified - session), [])
+
+    def test_a_check_the_parser_cannot_place_is_never_silently_dropped(self) -> None:
+        plain = '(cd "$project_root" && cargo test --locked)\n'
+        featured = '(cd "$project_root" && cargo test --locked --features cef-harness)\n'
+        self.assertNotEqual(verification_checks(plain), verification_checks(featured))
+        for unread in ("(cargo test -p x)\n", 'if "$project_root/scripts/x.sh"; then\n'):
+            with self.assertRaises(AssertionError):
+                verification_checks(unread)
 
     def test_the_shell_runs_the_commands_its_agents_file_names(self) -> None:
         tool = load_tool()
