@@ -17,12 +17,13 @@ use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::audio::{
     AudioGraph, AudioLevel, GraphDevice, GraphStream, MAX_GRAPH_DEVICES, MAX_GRAPH_STREAMS,
 };
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, Plate, Tile, View};
 
-use super::popup::{level_slider, mute_key, slider_key, Control, Kind, AUDIO_W, ICON, SLIDER_H};
+use super::popup::{level_slider, mute_key, slider_key, Control, Kind, ICON, SHEET_W};
 use crate::{
     copy,
     island::view::{centred, text_style},
+    sheet::tile,
 };
 
 /// The width of an application's name column, logical px (the approved
@@ -190,23 +191,22 @@ impl Lists {
     }
 }
 
-/// A device's or an application's row height, and a header's: compact, as
-/// short as the slider's token height allows. Eight of each, unfolded, make
+/// The least height of a device's or an application's row: a piece of its own
+/// around the slider.
+const MIN_ROW_H: f32 = 44.0;
+/// A section header's height: bare text over its list.
+pub(super) const HEADER_H: f32 = 30.0;
+
+/// A device's or an application's row height. Eight of each, unfolded, make
 /// the sheet taller than a 1080 px output and it scrolls.
 pub(super) fn compact_h(theme: &Theme) -> f32 {
-    (theme.row_height * 0.65).max(SLIDER_H)
-}
-
-/// A section header's height: a compact row, so that it is as easy to hit as
-/// the rows below it.
-pub(super) fn header_h(theme: &Theme) -> f32 {
-    compact_h(theme)
+    (theme.row_height * 0.65).max(MIN_ROW_H)
 }
 
 /// A list's height: its header and `rows` compact rows, or one when it is
 /// empty and says so.
 pub(super) fn list_h(theme: &Theme, rows: usize) -> f32 {
-    header_h(theme) + rows.max(1) as f32 * compact_h(theme)
+    HEADER_H + rows.max(1) as f32 * compact_h(theme)
 }
 
 /// The graph a card draws: `opened` is what the popup listed when it opened,
@@ -233,11 +233,12 @@ impl Audio<'_> {
     }
 }
 
-/// The width of a device row's name: the card's inside, less the row's
-/// padding, the check's column and the gap after it. Every row has the same,
+/// The width of a device row's name: the card's inside beside the two
+/// standing levels, less the row's padding, the check's column and the gap after it. Every row has the same,
 /// so every name starts at the same x.
 pub(super) fn device_name_w(theme: &Theme) -> f32 {
-    AUDIO_W - 2.0 * theme.spacing.md - 3.0 * theme.spacing.sm - ICON
+    let levels = 2.0 * (tile::LEVEL.0 + tile::GAP);
+    SHEET_W - 2.0 * theme.spacing.md - levels - 3.0 * theme.spacing.sm - ICON
 }
 
 /// The id and name of each device of `list`.
@@ -251,42 +252,34 @@ pub(super) fn fixed(mut view: View) -> View {
     view
 }
 
-/// A section's header: a row, as the device rows are, with a chevron that
-/// points down once the section is unfolded and its label. A click, or Enter
+/// A section's header: its label, bare on the background, and a chevron that
+/// points up once the section is unfolded. A click, or Enter
 /// or Space on the focused row, folds or unfolds it. The toolkit has no
 /// accessible-state hook yet, so the chevron is what says which it is.
 fn section_header(theme: &Theme, section: Section, label: &str, open: bool) -> View {
     let at = section.index();
     centred(view::row(section_key(section)))
-        .height(header_h(theme))
-        .padding_xy(theme.spacing.sm, 0.0)
+        .height(HEADER_H)
+        .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.sm)
         .radius(theme.radius_sm)
-        .child(fixed(
-            view::icon(
-                Key::indexed("level-section-chevron", at),
-                if open {
-                    "chevron-down"
-                } else {
-                    "chevron-right"
-                },
-                ICON,
-            )
-            .tint(Role::TextLo),
-        ))
         .child(view::text(
             Key::indexed("level-section-label", at),
             label,
-            text_style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
+            text_style(theme.type_scale.body, Weight::Bare, false, Role::TextHi),
+        ))
+        .child(fixed(
+            view::icon(
+                Key::indexed("level-section-chevron", at),
+                if open { "chevron-up" } else { "chevron-down" },
+                ICON,
+            )
+            .tint(Role::TextHi),
         ))
         .interactive()
         .plate(Plate::Row)
         .focusable()
+        .tile(Tile::Bare)
 }
 
 /// One device row: the check (only on the default), the name, and a click
@@ -406,7 +399,7 @@ fn stream_row(
     };
     centred(view::row(Key::indexed("level-stream-row", u64::from(id))))
         .height(compact_h(theme))
-        .padding_xy(theme.spacing.sm, 0.0)
+        .padding_xy(theme.spacing.md, 0.0)
         .gap(theme.spacing.sm)
         .child(fixed(
             view::text(
@@ -794,7 +787,7 @@ mod tests {
         let tree = celestina_ui::Tree::new(true, theme);
         let look = celestina_app::SurfaceLook {
             theme,
-            size: (AUDIO_W, AUDIO_W),
+            size: (SHEET_W, SHEET_W),
             text_scale: 1.0,
             reduced_motion: true,
         };

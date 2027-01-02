@@ -388,6 +388,11 @@ impl PeripheralsCore {
         &self.tree
     }
 
+    /// The tree, for the sheet to paint its tiles one by one.
+    pub fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+
     /// Whether the body's own animations (hover, focus, the button) still run.
     #[must_use]
     pub fn is_animating(&self, now: Instant) -> bool {

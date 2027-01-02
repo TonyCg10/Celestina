@@ -127,7 +127,7 @@ pub(crate) fn semantic_path(dirs: &[PathBuf], name: &str) -> Option<PathBuf> {
 #[must_use]
 pub fn glyph_rgba(name: &str, size: u32, ink: (u8, u8, u8)) -> Option<Vec<u8>> {
     let image = semantic_path(&default_icon_dirs(), name)
-        .and_then(|path| rasterise_file(&path, size).ok())
+        .and_then(|path| rasterise_file(&path, size, None).ok())
         .filter(|image| (image.width, image.height) == (size, size))?;
     let pixels = image.rgba.chunks_exact(4);
     Some(
@@ -478,9 +478,25 @@ pub(crate) fn device_size(rect: Rect, dpr: f32) -> u32 {
     }
 }
 
+/// The stroke every line icon of the suite ships with.
+const SHIPPED_STROKE: &str = "stroke-width=\"2.5\"";
+
+/// `svg` with the suite's stroke drawn `width` wide, in the icon's own box;
+/// an icon with no such stroke stays as it is.
+fn restroked(svg: &[u8], width: f32) -> Vec<u8> {
+    String::from_utf8_lossy(svg)
+        .replace(SHIPPED_STROKE, &format!("stroke-width=\"{width}\""))
+        .into_bytes()
+}
+
 /// Rasterises an SVG or PNG file to fit a `size`×`size` square, keeping its
-/// aspect ratio, as premultiplied RGBA.
-pub(crate) fn rasterise_file(path: &Path, size: u32) -> Result<RgbaImage, IconError> {
+/// aspect ratio, as premultiplied RGBA. `stroke` replaces a suite icon's
+/// stroke width.
+pub(crate) fn rasterise_file(
+    path: &Path,
+    size: u32,
+    stroke: Option<f32>,
+) -> Result<RgbaImage, IconError> {
     // `read_bounded` owns the recipe: type check before the open, a
     // non-blocking open (a FIFO never waits for a writer), a regular-file
     // check on the handle and a read of at most one byte past the limit.
@@ -528,6 +544,10 @@ pub(crate) fn rasterise_file(path: &Path, size: u32) -> Result<RgbaImage, IconEr
                     resolve_string: Box::new(|_, _| None),
                 },
                 ..usvg::Options::default()
+            };
+            let bytes = match stroke {
+                Some(width) => restroked(&bytes, width),
+                None => bytes,
             };
             let tree =
                 usvg::Tree::from_data(&bytes, &options).map_err(|source| IconError::Svg {
@@ -678,7 +698,7 @@ mod tests {
     #[test]
     fn a_semantic_icon_rasterises_white_at_the_device_size() {
         let path = semantic_path(&checkout_icons(), "bell").expect("bell.svg in the checkout");
-        let image = rasterise_file(&path, 36).expect("bell rasterises");
+        let image = rasterise_file(&path, 36, None).expect("bell rasterises");
         assert_eq!((image.width, image.height), (36, 36));
         assert_eq!(image.rgba.len(), 36 * 36 * 4);
         assert_eq!(&image.rgba[..4], &[0, 0, 0, 0], "the corner is transparent");
@@ -696,7 +716,7 @@ mod tests {
     fn the_new_icons_parse() {
         for name in ["circle", "square", "rotate-cw"] {
             let path = semantic_path(&checkout_icons(), name).expect("the icon is in the checkout");
-            let image = rasterise_file(&path, 48).expect("the icon rasterises");
+            let image = rasterise_file(&path, 48, None).expect("the icon rasterises");
             assert!(
                 image
                     .rgba
@@ -715,9 +735,35 @@ mod tests {
     }
 
     #[test]
+    fn restroking_changes_only_the_stroke_width() {
+        let path = semantic_path(&checkout_icons(), "bell").expect("bell.svg in the checkout");
+        let svg = std::fs::read_to_string(&path).expect("bell reads");
+        assert!(svg.contains(SHIPPED_STROKE), "the suite's stroke moved");
+        let heavy = String::from_utf8(restroked(svg.as_bytes(), 3.2)).expect("text");
+        assert!(!heavy.contains(SHIPPED_STROKE));
+        assert_eq!(heavy.replace("stroke-width=\"3.2\"", SHIPPED_STROKE), svg);
+        let ink = |stroke| {
+            let image = rasterise_file(&path, 48, stroke).expect("bell rasterises");
+            let alpha = image.rgba.chunks_exact(4).map(|px| u64::from(px[3]));
+            alpha.sum::<u64>()
+        };
+        assert!(ink(Some(3.2)) > ink(None), "it draws heavier");
+    }
+
+    #[test]
+    fn an_icon_without_the_suites_stroke_is_not_restroked() {
+        for svg in [
+            r#"<svg viewBox="0 0 24 24"><path d="M0 0h9" fill="white"/></svg>"#,
+            r#"<svg viewBox="0 0 24 24"><path d="M0 0h9" stroke-width="1.5"/></svg>"#,
+        ] {
+            assert_eq!(restroked(svg.as_bytes(), 3.2), svg.as_bytes());
+        }
+    }
+
+    #[test]
     fn a_png_is_scaled_to_fit_the_device_size() {
         let path = checkout_icons()[0].join("haze-noise.png");
-        let image = rasterise_file(&path, 32).expect("the noise PNG decodes");
+        let image = rasterise_file(&path, 32, None).expect("the noise PNG decodes");
         assert_eq!((image.width, image.height), (32, 32));
     }
 
@@ -941,13 +987,13 @@ mod tests {
         let folder = dir.0.join("d.png");
         std::fs::create_dir_all(&folder).unwrap();
         assert!(matches!(
-            rasterise_file(&folder, 16),
+            rasterise_file(&folder, 16, None),
             Err(IconError::NotRegular { .. })
         ));
         let big = dir.0.join("big.png");
         std::fs::write(&big, vec![0u8; MAX_ICON_FILE as usize + 1]).unwrap();
         assert!(matches!(
-            rasterise_file(&big, 16),
+            rasterise_file(&big, 16, None),
             Err(IconError::TooLarge { .. })
         ));
     }
@@ -959,7 +1005,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let path = path.to_owned();
         std::thread::spawn(move || {
-            let _ = tx.send(rasterise_file(&path, 16));
+            let _ = tx.send(rasterise_file(&path, 16, None));
         });
         rx.recv_timeout(std::time::Duration::from_secs(5))
             .expect("rasterise_file blocked for 5 s")
@@ -991,7 +1037,7 @@ mod tests {
     #[test]
     fn rasterise_reports_a_missing_file_as_not_found() {
         let dir = Scratch::new("raster-missing");
-        match rasterise_file(&dir.0.join("gone.png"), 16) {
+        match rasterise_file(&dir.0.join("gone.png"), 16, None) {
             Err(IconError::Read { source, .. }) => {
                 assert_eq!(source.kind(), std::io::ErrorKind::NotFound);
             }

@@ -6,6 +6,7 @@
 //! `action_for` read that one list, so a node can only ask for what the page
 //! drew for it.
 
+use super::TILE_RADIUS;
 use crate::{pieces::connecting, sheet::divider};
 use celestina_app::{
     controls::{button, icon_button, ButtonKind, Label as IconLabel},
@@ -14,7 +15,7 @@ use celestina_app::{
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::connectivity::{Action, Failure, Refusal};
 use celestina_tokens::generated::control;
-use celestina_ui::{view, Key, Plate, View};
+use celestina_ui::{view, Key, Plate, Tile, View};
 use taffy::{AlignItems, JustifyContent};
 
 use super::NOTE_MAX_W;
@@ -114,8 +115,8 @@ pub trait Tall {
 }
 
 impl Tall for Line {
-    fn height(&self, theme: &Theme) -> f32 {
-        self.units() as f32 * theme.row_height
+    fn height(&self, _: &Theme) -> f32 {
+        self.units() as f32 * ROW_H
     }
 }
 
@@ -123,14 +124,12 @@ impl Tall for Line {
 /// bottom edge).
 pub const LABEL_H: f32 = 28.0;
 
-/// The height of `label`: [`LABEL_H`], or the room for an icon button over
-/// the bottom padding when it has a control at its edge, or the word that
-/// replaces it while a scan runs (the label does not jump).
-fn label_height(theme: &Theme, label: &Label) -> f32 {
+/// The height of `label`: [`LABEL_H`], or [`ASIDE_LABEL_H`] when it has a
+/// control at its edge or the word that replaces it while a scan runs (the
+/// label does not jump).
+fn label_height(label: &Label) -> f32 {
     match label.aside {
-        Aside::Control { .. } | Aside::Text(_) => {
-            LABEL_H.max(control::ICON_BUTTON_SIZE + theme.spacing.xs)
-        }
+        Aside::Control { .. } | Aside::Text(_) => ASIDE_LABEL_H,
         _ => LABEL_H,
     }
 }
@@ -151,7 +150,7 @@ pub enum Aside {
     },
 }
 
-/// A section label: its text in the mini size, upper case and faint.
+/// A section label: its text in the body size, on no glass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Label {
     /// What the node keys derive from; unique per page.
@@ -205,7 +204,7 @@ impl Tall for Item {
     fn height(&self, theme: &Theme) -> f32 {
         match self {
             Item::Row(line) => line.height(theme),
-            Item::Label(label) => label_height(theme, label),
+            Item::Label(label) => label_height(label),
             Item::Notice(_) => notice_height(theme),
         }
     }
@@ -332,10 +331,20 @@ fn refusal_sentence(refusal: Refusal) -> &'static str {
     }
 }
 
+/// The room a row takes: its tile and the margin over and under it.
+pub(super) const ROW_H: f32 = TILE_H + 2.0 * TILE_MARGIN;
+/// A row's glass tile.
+const TILE_H: f32 = 44.0;
+const TILE_MARGIN: f32 = 3.0;
+/// The round button at a section label's edge.
+const ASIDE_BUTTON: f32 = 40.0;
+/// The height of a label that holds that button or the word that replaces it.
+const ASIDE_LABEL_H: f32 = 44.0;
+
 /// How many rows of the page's content fit on a surface of `max_size`.
 #[must_use]
 pub fn room(theme: &Theme, max_size: (f32, f32)) -> usize {
-    (free(theme, max_size) / theme.row_height).floor() as usize
+    (free(theme, max_size) / ROW_H).floor() as usize
 }
 
 /// The height the page's content may take on a surface of `max_size`.
@@ -496,10 +505,14 @@ fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
     };
     let lead = glyph_view(line);
     let mut row = centred(view::row(line.key))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
+        .height(TILE_H)
+        .margin(TILE_MARGIN, 0.0, TILE_MARGIN, 0.0)
+        .padding_xy(theme.spacing.lg, 0.0)
         .gap(theme.spacing.md)
-        .radius(theme.radius_md)
+        .radius(TILE_RADIUS)
+        .tile(Tile::Plain {
+            radius: TILE_RADIUS,
+        })
         .child(lead)
         .child(texts)
         .children(trailing);
@@ -511,13 +524,14 @@ fn row_view(theme: &Theme, line: &Line, live: bool) -> View {
 
 fn note_view(theme: &Theme, line: &Line, text: &str, role: Role) -> View {
     centred(view::row(sub(&line.tag, "note")))
-        .height(theme.row_height)
+        .tile(Tile::Bare)
+        .height(ROW_H)
         .padding_xy(theme.spacing.md + GLYPH + theme.spacing.md, 0.0)
         .child(
             view::text(
                 sub(&line.tag, "note-text"),
                 text,
-                text_style(theme.type_scale.caption, Weight::Regular, false, role),
+                text_style(theme.type_scale.caption, Weight::Bare, false, role),
             )
             .max_width(NOTE_MAX_W - GLYPH - 2.0 * theme.spacing.md)
             .grow(),
@@ -591,7 +605,10 @@ pub fn items_list_opening(
         match item {
             Item::Row(line) => line_views(theme, line, opens).collect(),
             Item::Label(label) => {
-                let line = (i > 0).then(|| divider::divider(theme, sub(&label.tag, "divider")));
+                // Sections stand apart by the room a divider takes; no
+                // line is drawn between glass pieces.
+                let line = (i > 0)
+                    .then(|| view::row(sub(&label.tag, "divider")).height(divider::height(theme)));
                 line.into_iter()
                     .chain([label_view(theme, cx, label)])
                     .collect()
@@ -603,9 +620,10 @@ pub fn items_list_opening(
 
 fn label_view(theme: &Theme, cx: &ViewCx<'_>, label: &Label) -> View {
     let mut row = view::row(sub(&label.tag, "label"))
-        .height(label_height(theme, label))
-        .padding_sides(0.0, theme.spacing.md, theme.spacing.xs);
-    row.style.align_items = AlignItems::FLEX_END;
+        .height(label_height(label))
+        .padding_sides(0.0, 0.0, theme.spacing.xs);
+    row.style.padding.left = taffy::LengthPercentage::length(theme.spacing.md);
+    row.style.align_items = AlignItems::CENTER;
     let aside = match &label.aside {
         Aside::Nothing => None,
         // The only word an aside says is that a search runs: it pulses.
@@ -627,25 +645,20 @@ fn label_view(theme: &Theme, cx: &ViewCx<'_>, label: &Label) -> View {
             icon,
             label,
             action,
-        } => Some(icon_button(
-            *key,
-            icon,
-            IconLabel::new(label),
-            action.is_some(),
-            cx,
-        )),
+        } => Some(
+            icon_button(*key, icon, IconLabel::new(label), action.is_some(), cx)
+                .size(ASIDE_BUTTON, ASIDE_BUTTON)
+                .radius(ASIDE_BUTTON / 2.0)
+                .tile(Tile::Bubble),
+        ),
     };
     row.child(
         view::text(
             sub(&label.tag, "text"),
-            &label.text.to_uppercase(),
-            text_style(
-                theme.type_scale.mini,
-                Weight::Regular,
-                false,
-                Role::TextFaint,
-            ),
+            &label.text,
+            text_style(theme.type_scale.body, Weight::Bare, false, Role::TextHi),
         )
+        .tile(Tile::Bare)
         .grow(),
     )
     .children(aside)
@@ -709,7 +722,7 @@ mod tests {
 
     fn surface(rows: usize) -> (Theme, (f32, f32)) {
         let theme = Theme::dark();
-        let h = chrome_height(&theme) + rows as f32 * theme.row_height;
+        let h = chrome_height(&theme) + rows as f32 * ROW_H;
         (theme, (760.0, h))
     }
 

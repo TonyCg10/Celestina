@@ -34,6 +34,11 @@ pub struct TextCache {
 }
 
 impl TextCache {
+    /// The natural width once measured unbounded: bounded measures are narrower.
+    pub fn widest(&self) -> Option<f32> {
+        self.sizes.iter().map(|s| s.1 .0).reduce(f32::max)
+    }
+
     /// Forgets what was measured and cut. The room stays: a leaving node is
     /// not laid out again.
     pub fn clear(&mut self) {

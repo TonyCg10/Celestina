@@ -59,13 +59,11 @@ fn the_island_stops_casting_as_it_grows_into_a_page() {
 }
 
 #[test]
-fn a_menus_drop_does_not_cast_and_its_capsule_does() {
+fn a_menus_pieces_do_not_cast_and_its_capsule_does() {
     let (mut island, t0) = level_island();
     assert!(open_on(&mut island, volume(), t0));
     let now = t0 + ms(350);
     step(&mut island, now);
-    let paths = island.prepare_glass(now);
-    let joined = paths.iter().find(|p| p.joined == Some(3)).expect("a drop");
     let capsule = island
         .bar
         .as_ref()
@@ -76,10 +74,7 @@ fn a_menus_drop_does_not_cast_and_its_capsule_does() {
     // Nothing casts from the window: every caster is a capsule or the
     // Island, whose shapes the regions already hold.
     assert_eq!(rects(&casters), island.shapes(now));
-    assert!(
-        !joined.windows.is_empty() || !joined.liquid.is_empty(),
-        "the drop hangs below"
-    );
+    assert!(!island.piece_shapes(now).is_empty(), "the menu hangs below");
 }
 
 #[test]

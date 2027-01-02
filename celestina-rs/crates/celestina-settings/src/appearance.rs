@@ -1,5 +1,5 @@
-//! The appearance file: `reduced_motion`, `text_scale`, `density` and `roundness` in
-//! the root table.
+//! The appearance file: `reduced_motion`, `text_scale`, `density`, `roundness`
+//! and the screen corners, among others, in the root table.
 //! The `[material]` table is [`crate::material`]'s; an old `wallpaper_tint` key is kept and ignored.
 //!
 //! The file is TOML, but this module reads and rewrites only its own keys in
@@ -19,7 +19,8 @@ use celestina_core::xdg;
 use celestina_tokens::{Density, Roundness};
 
 use crate::motion::{
-    AnimationSpeed, ContentChange, EdgeHeight, Feel, ScrollEdgeMode, ShadeStrength,
+    AnimationSpeed, ContentChange, CornerRadius, EdgeHeight, Feel, ScreenCorners, ScrollEdgeMode,
+    ShadeStrength,
 };
 
 use crate::SettingsError;
@@ -43,8 +44,10 @@ const BOUNCE_KEY: &str = "bounce";
 const SCROLL_EDGE_KEY: &str = "scroll_edge";
 const SCROLL_EDGE_HEIGHT_KEY: &str = "scroll_edge_height";
 const SCROLL_SHADE_KEY: &str = "scroll_shade";
+const CORNER_RADIUS_KEY: &str = "screen_corner_radius";
+const CORNERS_FULLSCREEN_KEY: &str = "screen_corners_over_fullscreen";
 /// How many root keys this module owns.
-const KEYS: usize = 11;
+const KEYS: usize = 13;
 
 /// How large the suite draws its text, as a factor on the theme's type roles.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
@@ -108,6 +111,8 @@ pub struct Appearance {
     pub press: Feel,
     /// How far an emphasised motion overshoots.
     pub bounce: Feel,
+    /// The curve of the screen's corners, drawn by the compositor.
+    pub corners: ScreenCorners,
 }
 
 /// `$XDG_CONFIG_HOME/celestina/appearance.toml`.
@@ -264,6 +269,8 @@ pub(crate) enum Known {
     ScrollShade,
     Press,
     Bounce,
+    CornerRadius,
+    CornersFullscreen,
 }
 
 /// What one line of the file is, as far as this module cares.
@@ -402,6 +409,8 @@ pub(crate) fn classify<'a>(lines: &[&'a str]) -> Vec<Line<'a>> {
             SCROLL_SHADE_KEY => kinds.push(Line::Known(Known::ScrollShade, value)),
             PRESS_KEY => kinds.push(Line::Known(Known::Press, value)),
             BOUNCE_KEY => kinds.push(Line::Known(Known::Bounce, value)),
+            CORNER_RADIUS_KEY => kinds.push(Line::Known(Known::CornerRadius, value)),
+            CORNERS_FULLSCREEN_KEY => kinds.push(Line::Known(Known::CornersFullscreen, value)),
             _ => {
                 let trimmed = value.trim_start();
                 for delimiter in ["\"\"\"", "'''"] {
@@ -469,6 +478,31 @@ fn boolean(
             reason: invalid,
         }),
     }
+}
+
+/// A newer switch; a value that is not `true` or `false` is off (logged), as
+/// [`choice`].
+fn flag(
+    raw: &str,
+    line: usize,
+    seen: &mut bool,
+    repeated: &'static str,
+) -> Result<bool, Malformed> {
+    if std::mem::replace(seen, true) {
+        return Err(Malformed {
+            line,
+            reason: repeated,
+        });
+    }
+    let value = match scalar(raw) {
+        Scalar::Bare("true") => Some(true),
+        Scalar::Bare("false") => Some(false),
+        _ => None,
+    };
+    if value.is_none() {
+        eprintln!("celestina-settings: line {line}: unknown value, using the default");
+    }
+    Ok(value.unwrap_or_default())
 }
 
 /// A whole number; one that is not is the default (logged), as [`choice`].
@@ -641,6 +675,23 @@ pub(crate) fn parse(text: &str) -> Result<Appearance, Malformed> {
                 )?;
                 value.scroll_shade = read.map_or_else(ShadeStrength::default, ShadeStrength::new);
             }
+            Known::CornerRadius => {
+                let read = number(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "screen_corner_radius is repeated",
+                )?;
+                value.corners.radius = read.map_or_else(CornerRadius::default, CornerRadius::new);
+            }
+            Known::CornersFullscreen => {
+                value.corners.over_fullscreen = flag(
+                    raw,
+                    line,
+                    &mut seen[key as usize],
+                    "screen_corners_over_fullscreen is repeated",
+                )?;
+            }
         }
     }
     Ok(value)
@@ -687,6 +738,11 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         format!("{SCROLL_SHADE_KEY} = {}", value.scroll_shade.get()),
         format!("{PRESS_KEY} = \"{}\"", value.press.as_str()),
         format!("{BOUNCE_KEY} = \"{}\"", value.bounce.as_str()),
+        format!("{CORNER_RADIUS_KEY} = {}", value.corners.radius.get()),
+        format!(
+            "{CORNERS_FULLSCREEN_KEY} = {}",
+            value.corners.over_fullscreen
+        ),
     ];
     // A newer key at its default is not added to a file that lacks it.
     let skip = [
@@ -701,6 +757,8 @@ pub(crate) fn rewrite(existing: &str, value: &Appearance) -> String {
         value.scroll_shade == ShadeStrength::default(),
         value.press == Feel::default(),
         value.bounce == Feel::default(),
+        value.corners.radius == CornerRadius::default(),
+        !value.corners.over_fullscreen,
     ];
     let pieces: Vec<&str> = existing.split_inclusive('\n').collect();
     let bodies: Vec<&str> = pieces

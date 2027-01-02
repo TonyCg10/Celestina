@@ -12,18 +12,19 @@
 
 use std::time::Instant;
 
-use celestina_paint::{Painter, Rect, ShapePath};
+use celestina_paint::{Painter, Rect};
 use celestina_ui::Key;
 use celestina_wayland::{InputEvent, KeyboardInteractivity, SurfaceCtl};
 
 use super::{
     output_point,
-    pages::tray::{index_of, row_key, TrayRow},
+    pages::tray::{display_title, index_of, row_key, TrayRow},
     state::BASE_SURFACE_H,
     workspaces::{mission_rows, rows_for, window_count, workspace_windows, MissionRow},
     Island, IslandAction, Measure, XKB_KEY_F10, XKB_KEY_MENU,
 };
 use crate::{
+    bar::view::ZONE_COUNT,
     osd::popup::{Kind, LevelCore},
     peripherals::view::PeripheralsCore,
     phone::apps_menu::AppsCore,
@@ -31,52 +32,34 @@ use crate::{
     screenshot::{CaptureAction, CaptureCore},
     session_menu::SessionCore,
     sheet::{
-        drop::{self, DropFrame, Source},
         geometry::{self, Edge, Hit},
-        silhouette::Shape,
         workspaces::{self, workspaces_view},
         Anchor, BodyOutcome, MissionBody, Next, Request, SheetBody, TrayMenuBody, TrayOverflowBody,
-        WindowGlass, WorkspacesBody,
+        WorkspacesBody,
     },
+    shelf::body::{Act, KeptBody, Place},
     storage::view::{StorageAction, StorageCore, UsageMap},
-    tray::{card::CardToggle, menu::ShellEntry, pane::MenuOutcome, ItemId, MenuTree, TrayCommand},
+    tray::{
+        card::CardToggle,
+        menu::ShellEntry,
+        pane::{MenuOutcome, TrayHead},
+        ItemId, MenuTree, TrayCommand,
+    },
 };
+
+/// The zone of the minimized windows: past the bar's, for they come out of
+/// the Island's own stack.
+const KEPT_ZONE: usize = ZONE_COUNT;
+
+/// What the minimized windows are open on.
+fn kept_piece() -> Key {
+    Key::named("kept-stack")
+}
 
 /// `size` cut to the surface at rest: the room every menu but the tall ones
 /// lays out in, however tall the surface grew (CEL-D-027).
 fn rest_surface(size: (f32, f32)) -> (f32, f32) {
     (size.0, size.1.min(BASE_SURFACE_H))
-}
-
-/// One Haze fill of the glass under the bar (CEL-D-013).
-#[derive(Debug)]
-pub(super) struct GlassPath {
-    /// The bar zone whose capsule glass this path holds, so the bar's tree
-    /// does not paint it too; `None` for a window's own glass.
-    pub joined: Option<usize>,
-    pub path: ShapePath,
-    /// The windows in `path`. The blur region cuts them as rounded rects: the
-    /// compositor draws a window whole only when its corners read as arcs, and
-    /// bands taken from the path between two pixels do not.
-    pub windows: Vec<Shape>,
-    /// The drops and necks in `path` ([`drop::liquids`]).
-    pub liquid: ShapePath,
-    pub opacity: f32,
-}
-
-/// A window's glass below this opacity (only a reduced-motion fade is ever
-/// there) leaves the compositor's blur region: the backdrop blur cannot fade,
-/// so a region over glass that is nearly clear shows as a sharp blurred box.
-/// A path joined to its capsule is whole and always in the region.
-pub(super) const BLUR_REGION_MIN_GLASS: f32 = 0.35;
-
-/// The rounded rects of the windows drawn in `frames`.
-fn windows(frames: &[(DropFrame, Source)]) -> Vec<Shape> {
-    frames
-        .iter()
-        .filter(|(frame, _)| frame.drawn)
-        .map(|(frame, _)| (frame.rect, frame.radius))
-        .collect()
 }
 
 /// The Escape key.
@@ -136,7 +119,11 @@ impl Island {
         // after it: it is given up.
         self.drop_capture();
         self.open_what_waited(now);
-        let Some(zone) = self.bar.as_ref().and_then(|bar| bar.zone_of(piece)) else {
+        let zone = match kind {
+            SheetKind::Kept => Some(KEPT_ZONE),
+            _ => self.bar.as_ref().and_then(|bar| bar.zone_of(piece)),
+        };
+        let Some(zone) = zone else {
             return false;
         };
         let Some(anchor) = self.opening_anchor(zone, piece, kind, now) else {
@@ -316,6 +303,9 @@ impl Island {
         kind: Option<SheetKind>,
         now: Instant,
     ) -> Option<Anchor> {
+        if zone == KEPT_ZONE {
+            return Some(self.kept_anchor());
+        }
         let bar = self.bar.as_ref()?;
         let pill = bar.pill_of(piece, now)?;
         // The tray's window opens centred under its chevron (the author's
@@ -335,78 +325,98 @@ impl Island {
         })
     }
 
-    /// The glass of the menu windows painted at `now`, as Haze paths. A
-    /// capsule with windows (or drops) hanging from it is one path with them,
-    /// so its glass is painted once and no seam lies between them; a window
-    /// whose glass fades (reduced motion) is a path of its own at that
-    /// opacity. While a capsule itself fades (its pieces are leaving) it
-    /// keeps the tree's glass and its windows are paths of their own: the
-    /// window's glass fades with nothing but reduced motion.
-    pub(super) fn glass_paths(&self, now: Instant) -> Vec<GlassPath> {
-        let anchor = self.sheet_anchor(now);
-        let glass = self.sheets.glass(anchor.as_ref(), self.size, now);
-        let radius = self.theme.radius_lg;
-        let opacity_of = |zone: usize| {
-            self.bar
-                .as_ref()
-                .map_or(1.0, |bar| bar.capsule_opacity(zone, now))
-        };
-        let joins = |g: &&WindowGlass| g.frame.glass >= 1.0 && opacity_of(g.zone) >= 1.0;
-        let mut out: Vec<GlassPath> = Vec::new();
-        for g in &glass {
-            if !joins(&g) {
-                if g.frame.glass > 0.0 {
-                    let frames = [(g.frame, g.source)];
-                    out.push(GlassPath {
-                        joined: None,
-                        path: drop::shape(None, &frames),
-                        windows: windows(&frames),
-                        liquid: drop::liquids(None, &frames),
-                        opacity: g.frame.glass,
-                    });
-                }
-                continue;
-            }
-            if out.iter().any(|p| p.joined == Some(g.zone)) {
-                continue;
-            }
-            let frames: Vec<(DropFrame, Source)> = glass
-                .iter()
-                .filter(joins)
-                .filter(|w| w.zone == g.zone)
-                .map(|w| (w.frame, w.source))
-                .collect();
-            let capsule = self
-                .bar
-                .as_ref()
-                .and_then(|bar| bar.capsule_extent(g.zone, now))
-                .filter(|r| r.w > 0.0 && r.h > 0.0)
-                .map(|r| (r, radius));
-            let path = drop::shape(capsule, &frames);
-            if !path.is_empty() {
-                out.push(GlassPath {
-                    joined: Some(g.zone),
-                    path,
-                    windows: windows(&frames),
-                    liquid: drop::liquids(capsule, &frames),
-                    opacity: 1.0,
-                });
-            }
+    /// The anchor of the minimized windows: centred on the output, out of the
+    /// stack, with the whole output to fill. The surface grows to them, so
+    /// what it is now cuts nothing.
+    fn kept_anchor(&self) -> Anchor {
+        let pill = self
+            .kept_rect()
+            .unwrap_or_else(|| self.state.rest_rect(self.size.0));
+        let surface = (self.size.0, self.size.1.max(self.output_h as f32));
+        Anchor {
+            capsule: Rect::whole(surface),
+            edge: Edge::Centre,
+            pill: geometry::pill(pill),
+            surface,
+            room: geometry::max_height(surface),
         }
-        out
     }
 
-    /// Computes [`Island::glass_paths`] for the frame at `now` and hands the
-    /// bar's tree the zones they hold, so it paints no glass for them (and
-    /// gives it back to the others). Called once per frame, before the bar
-    /// paints.
-    pub(super) fn prepare_glass(&mut self, now: Instant) -> Vec<GlassPath> {
-        let paths = self.glass_paths(now);
-        let zones: Vec<usize> = paths.iter().filter_map(|p| p.joined).collect();
-        if let Some(bar) = self.bar.as_mut() {
-            bar.set_joined(&zones);
+    /// Whether the minimized windows are open here, or wait to open.
+    #[must_use]
+    pub fn kept_open(&self) -> bool {
+        self.sheets.kind() == Some(SheetKind::Kept)
+    }
+
+    fn kept_place(&self) -> Place {
+        let rest = self.state.rest_rect(self.size.0);
+        let output = (self.size.0, self.kept_anchor().surface.1);
+        Place::under(rest.y + rest.h, output, &self.live.settings)
+    }
+
+    /// Opens the minimized windows that `build` lays out at the place it is
+    /// given; `false` when nothing may open now.
+    pub fn open_kept(
+        &mut self,
+        build: impl FnOnce(&Place) -> KeptBody,
+        ctl: &mut SurfaceCtl<'_>,
+    ) -> bool {
+        let now = Instant::now();
+        let opened = self.open_kept_at(build, now);
+        if opened {
+            self.sync_ctl(ctl, now);
+            ctl.request_redraw();
         }
-        paths
+        opened
+    }
+
+    pub(super) fn open_kept_at(
+        &mut self,
+        build: impl FnOnce(&Place) -> KeptBody,
+        now: Instant,
+    ) -> bool {
+        let body = SheetBody::Kept(Box::new(build(&self.kept_place())));
+        self.open_sheet_at(kept_piece(), SheetKind::Kept, body, now)
+    }
+
+    /// Closes the minimized windows, or gives them up while they wait.
+    pub fn close_kept(&mut self, ctl: &mut SurfaceCtl<'_>) {
+        if self.kept_open() {
+            let now = Instant::now();
+            self.sheets.drop_queue();
+            self.close_sheet(now);
+            self.sync_ctl(ctl, now);
+            ctl.request_redraw();
+        }
+    }
+
+    /// Hands `fill` the open thumbnails and their place now, before the frame
+    /// that draws them.
+    pub fn fill_kept(&mut self, fill: impl FnOnce(&mut KeptBody, &Place)) {
+        let place = self.kept_place();
+        if let Some(body) = self.sheets.kept_body_mut() {
+            fill(body, &place);
+        }
+    }
+
+    /// What a thumbnail asked: its window flies from where it is on the
+    /// output, and its menu closes; closing a window keeps the menu.
+    fn kept_act(&mut self, act: Act, now: Instant) -> Vec<IslandAction> {
+        let Act::Restore { window, from } = act else {
+            return vec![IslandAction::Kept(act)];
+        };
+        let from = self.sheets.from_body(from, &self.kept_anchor());
+        self.sheets.drop_queue();
+        self.close_sheet(now);
+        let restore = |from| IslandAction::Kept(Act::Restore { window, from });
+        from.map(restore).into_iter().collect()
+    }
+
+    /// The rect and corner of every piece of the menus painted at `now`:
+    /// their glass, for the blur region. No menu has a box of its own.
+    pub(super) fn piece_shapes(&self, now: Instant) -> Vec<(Rect, f32)> {
+        self.sheets
+            .piece_shapes(self.sheet_anchor(now).as_ref(), self.size, now)
     }
 
     /// The window's rect at `now`, when one is shown (tests).
@@ -545,6 +555,10 @@ impl Island {
                 self.open_tray_overflow_sheet(key, now);
                 return None;
             }
+            SheetKind::Kept => {
+                // The app opens them: it holds the windows.
+                return Some(IslandAction::KeptWindows);
+            }
             SheetKind::TrayMenu => {
                 // A tray menu opens from its icon's own action, which also
                 // asks the app for the menu.
@@ -642,7 +656,10 @@ impl Island {
             self.close_sheet(now);
             return None;
         }
-        let body = TrayMenuBody::waiting(item.clone(), false, self.tray_window_room());
+        let mut body = TrayMenuBody::waiting(item.clone(), false, self.tray_window_room());
+        if let Some(head) = self.tray_head(&item) {
+            body = body.headed_by(&self.theme, head, self.reduced);
+        }
         let opened = self.open_sheet_at(
             key,
             SheetKind::TrayMenu,
@@ -653,6 +670,24 @@ impl Island {
             item,
             at: output_point(self.pointer),
         })
+    }
+
+    /// The subtitle of `item`'s menu: its icon and name as the bar has them.
+    pub(super) fn tray_head(&self, item: &ItemId) -> Option<TrayHead> {
+        let row = self.tray_rows.iter().find(|row| row.id == *item)?;
+        Some(TrayHead {
+            icon: row.icon.clone(),
+            title: display_title(row).to_owned(),
+        })
+    }
+
+    /// Takes the tray list's new names and icons into the open menu windows.
+    pub(super) fn refresh_tray_heads(&mut self, now: Instant) {
+        for item in self.sheets.tray_menus_held() {
+            if let Some(head) = self.tray_head(&item) {
+                self.sheets.set_tray_head(&item, &head, now);
+            }
+        }
     }
 
     /// Whether a primary press on `key` finds the window of a tray menu open
@@ -1212,7 +1247,7 @@ impl Island {
     }
 
     /// Paints the windows' bodies over the bar, the Island's capsule and its
-    /// page. Their glass is painted before the bar ([`Island::prepare_glass`]).
+    /// page. Each piece paints its own glass.
     pub(super) fn paint_sheet(&mut self, painter: &mut Painter, now: Instant) {
         let Some(anchor) = self.sheet_anchor(now) else {
             return;
@@ -1459,6 +1494,7 @@ impl Island {
                 self.close_sheet(now);
                 vec![IslandAction::FocusWindow(id)]
             }
+            BodyOutcome::Kept(act) => self.kept_act(act, now),
             BodyOutcome::Activate { key, keyboard }
                 if self.sheets.kind() == Some(SheetKind::TrayOverflow) =>
             {

@@ -216,7 +216,7 @@ fn thumb_size((w, h): (u32, u32)) -> (f32, f32) {
 
 fn row_height(theme: &Theme, row: &ClipboardRow) -> f32 {
     match row.body {
-        RowBody::Text(_) => theme.row_height,
+        RowBody::Text(_) => theme.row_height + theme.spacing.sm,
         RowBody::Image { .. } => theme.row_height.max(THUMB_BOX + 2.0 * theme.spacing.xs),
     }
 }
@@ -503,7 +503,7 @@ fn entry(theme: &Theme, row: &ClipboardRow) -> View {
     cross.style.justify_content = JustifyContent::CENTER;
     let shell = centred(view::row(row_key(row.index)))
         .height(height)
-        .padding_xy(theme.spacing.md, 0.0)
+        .padding_xy(theme.spacing.lg, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
@@ -771,6 +771,7 @@ mod tests {
             month_offset: 0,
             places: None,
             utc_offset: 0,
+            clock: "",
             clipboard: panel,
             connectivity: &CONNECTIVITY,
             phone: &celestina_shell::phone::PhoneState::Absent,

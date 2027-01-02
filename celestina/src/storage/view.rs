@@ -706,6 +706,11 @@ impl StorageCore {
         &self.tree
     }
 
+    /// The tree, for the sheet to paint its tiles one by one.
+    pub fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+
     /// Whether the body's own animations (hover, focus, the spinner's turn)
     /// still run.
     #[must_use]

@@ -298,6 +298,32 @@ fn a_write_that_would_make_the_file_too_large_to_read_back_is_refused() {
 }
 
 #[test]
+fn a_brightness_write_keeps_the_rest_and_full_brightness_removes_it() {
+    let scratch = Scratch::new("brightness");
+    fs::write(
+        scratch.file(),
+        r#"{"later":1,"wallpaper":{"outputs":{"DP-1":"a.png"}}}"#,
+    )
+    .expect("seed");
+    update(&scratch.file(), &Settings::default(), &|settings| {
+        settings.wallpaper.set_brightness("DP-1", 70);
+    })
+    .expect("write");
+    let json = scratch.json();
+    assert_eq!(json["wallpaper"]["brightness"]["DP-1"], 70);
+    assert_eq!(json["wallpaper"]["outputs"]["DP-1"], "a.png");
+    assert_eq!(json["later"], 1);
+
+    update(&scratch.file(), &Settings::default(), &|settings| {
+        settings.wallpaper.set_brightness("DP-1", 100);
+    })
+    .expect("write");
+    let json = scratch.json();
+    assert!(json["wallpaper"].get("brightness").is_none(), "{json}");
+    assert_eq!(json["wallpaper"]["outputs"]["DP-1"], "a.png");
+}
+
+#[test]
 fn the_wallpaper_caps_hold_through_a_write() {
     let scratch = Scratch::new("caps");
     let long = format!("/{}", "a".repeat(MAX_FOLDER_BYTES));

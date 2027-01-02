@@ -918,18 +918,14 @@ pub fn weather_updated(time: &str) -> String {
     format!("actualizado {time}")
 }
 
-/// The Clock page's weather line while `shell.json` names no place ("No
-/// place for the weather").
-pub const WEATHER_NO_PLACE: &str = "Sin lugar para el tiempo";
+/// The weather tile's heading while there is no reading ("Weather").
+pub const WEATHER_TITLE: &str = "Tiempo";
 
-/// Under it, what to do ("Pick one with the button").
-pub const WEATHER_NO_PLACE_HINT: &str = "Elige uno con el botón";
-
-/// The weather block's button while no place is set ("Pick a place").
+/// Under it while `shell.json` names no place ("Pick a place").
 pub const WEATHER_PICK: &str = "Elegir lugar";
 
-/// The same button with a place set ("Change").
-pub const WEATHER_CHANGE: &str = "Cambiar";
+/// The tile's name once a place is set ("Change the weather's place").
+pub const WEATHER_CHANGE_PLACE: &str = "Cambiar el lugar del tiempo";
 
 /// The title of the place picker, a view of the Clock page ("Weather's
 /// place").
@@ -3163,9 +3159,8 @@ mod tests {
         assert_eq!(weather_updated("14:05"), "actualizado 14:05");
         assert_eq!(weather_unread("Madrid"), "Madrid · sin lectura reciente");
         assert_eq!(weather_unread(""), "Sin lectura reciente");
-        assert!(WEATHER_NO_PLACE_HINT.contains("botón"));
         assert!(PLACE_NOTICE.contains("Open-Meteo") && PLACE_FAILED.contains("conexión"));
-        assert!(WEATHER_NO_PLACE.contains("lugar") && WEATHER_NO_DATA.contains("datos"));
+        assert!(WEATHER_PICK.contains("lugar") && WEATHER_NO_DATA.contains("datos"));
     }
 
     #[test]

@@ -1426,6 +1426,9 @@ pub mod motion {
     /// The blur of a tray card's rows.
     pub const MENU_ROWS_MS: u32 = 160;
 
+    /// A menu tile's lift under the pointer or a press.
+    pub const TILE_LIFT_MS: u32 = 170;
+
     /// An Island notice's face leaving.
     pub const NOTICE_FACE_OUT_MS: u32 = 72;
 
@@ -2105,6 +2108,41 @@ pub mod material {
             g: 255,
             b: 255,
             a: 0.13,
+        };
+    }
+
+    /// The soft oval behind the shell's menus drawn as loose glass pieces: a shadow and a blur
+    /// that fade out together. The compositor draws it.
+    pub mod halo {
+        /// The blur at the middle, as a Gaussian's sigma in px.
+        pub const BLUR: f32 = 10.0;
+
+        /// The black shadow's opacity at the middle.
+        pub const SHADOW: f32 = 0.1;
+
+        /// How far past the pieces it goes, in px; the oval itself always holds them all.
+        pub const REACH: f32 = 210.0;
+
+        /// Glass that starts above this many px from the screen's top edge (the bar) casts none.
+        pub const FROM: f32 = 9.0;
+    }
+
+    /// What the shell writes straight on the background, with no glass under it.
+    pub mod bare {
+        use super::super::Rgba;
+
+        /// How much heavier its text is than the person's text weight.
+        pub const WEIGHT_STEP: f32 = 200.0;
+
+        /// The stroke of its icons, in the icon's own 24 px box (the icons ship 2.5).
+        pub const ICON_STROKE: f32 = 3.2;
+
+        /// Its ink over something light; over something dark it is the theme's own.
+        pub const INK_ON_LIGHT: Rgba = Rgba {
+            r: 16,
+            g: 18,
+            b: 24,
+            a: 1.0,
         };
     }
 

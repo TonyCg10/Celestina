@@ -62,13 +62,19 @@ impl Default for RowIcon {
 /// rows and the bar's icons share.
 #[must_use]
 pub fn icon_view(key: Key, icon: &RowIcon) -> View {
+    icon_view_sized(key, icon, ICON_SIZE)
+}
+
+/// [`icon_view`] in a box of `side`.
+#[must_use]
+pub fn icon_view_sized(key: Key, icon: &RowIcon, side: f32) -> View {
     match icon {
         RowIcon::Theme(name) => View::new(
             key,
             ViewKind::Icon {
                 key: IconKey::Theme(name.clone()),
                 tint: None,
-                size: ICON_SIZE,
+                size: side,
             },
         ),
         RowIcon::File(path) => View::new(
@@ -76,7 +82,7 @@ pub fn icon_view(key: Key, icon: &RowIcon) -> View {
             ViewKind::Icon {
                 key: IconKey::File(path.clone()),
                 tint: None,
-                size: ICON_SIZE,
+                size: side,
             },
         ),
         RowIcon::Bundled(name) => View::new(
@@ -84,12 +90,12 @@ pub fn icon_view(key: Key, icon: &RowIcon) -> View {
             ViewKind::Icon {
                 key: IconKey::Semantic(name),
                 tint: Some(Role::TextLo),
-                size: ICON_SIZE,
+                size: side,
             },
         ),
         RowIcon::Pixmap(id) => view::image(key, *id, 1.0),
     }
-    .size(ICON_SIZE, ICON_SIZE)
+    .size(side, side)
 }
 
 /// One item as the page shows it.
@@ -574,6 +580,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -765,6 +772,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,

@@ -71,11 +71,14 @@ fn the_window_is_its_own_shape() {
     let end = zone(island.bar.as_ref().and_then(|b| b.capsule_extent(3, t)));
     let shapes = island.shapes(t);
     assert!(shapes.contains(&(end, radius)), "the capsule");
-    assert!(!shapes.contains(&(window, radius)), "its glass is a path");
-    assert!(
-        covers(&island.blur_bands(t), centre_of(window)),
-        "the window"
-    );
+    // The window has no box: only its pieces take blur.
+    assert!(!shapes.contains(&(window, radius)), "no glass of its own");
+    let bands = island.blur_bands(t);
+    let pieces = island.piece_shapes(t);
+    assert!(!pieces.is_empty(), "premise");
+    for (piece, _) in pieces {
+        assert!(covers(&bands, centre_of(piece)), "{piece:?}");
+    }
     assert_ne!(end, window);
     assert_eq!(window.y, 56.0, "the capsule's 8 + 40 + a gap of 8");
     assert_eq!(window.x + window.w, end.x + end.w, "right edges agree");
@@ -477,17 +480,8 @@ fn the_level_the_old_content_held_goes_out_when_the_travel_starts() {
     assert!(island.open_level_sheet_at(volume(), core, t0));
     let t = t0 + ms(500);
     step(&mut island, t);
-    let sheet = shown_rect(&island, t);
-    let slider = match island.sheets.body_node_rect(crate::osd::popup::slider_key(
-        crate::osd::popup::Control::Output,
-    )) {
-        Some(r) => r,
-        None => panic!("no output slider"),
-    };
-    let at = (
-        sheet.x + slider.x + slider.w / 2.0,
-        sheet.y + slider.y + slider.h / 2.0,
-    );
+    let bubble = level_bubbles(&island, t)[0];
+    let at = (bubble.x + bubble.w / 2.0, bubble.y + bubble.h / 2.0);
     let wheel = InputEvent::Axis {
         x: at.0,
         y: at.1,
@@ -740,12 +734,12 @@ fn a_tray_slide_carries_an_open_window_with_its_piece() {
         pill.x > before.x + 30.0,
         "premise: the piece slid right: {pill:?}"
     );
+    // Against the surface's margin when its width would cross it.
+    let want = (pill.x - 16.0).min(1920.0 - 16.0 - window.w);
+    assert!((window.x - want).abs() < 0.5, "{window:?} {pill:?}");
+    // The window is wider than the narrowed capsule: it may start before it.
     assert!(
-        (window.x - (pill.x - 16.0)).abs() < 0.5,
-        "{window:?} {pill:?}"
-    );
-    assert!(
-        window.x >= capsule.x - 0.5 && window.x + window.w <= capsule.x + capsule.w + 0.5,
-        "{window:?} outside {capsule:?}"
+        window.x + window.w <= capsule.x + capsule.w + 0.5,
+        "{window:?} past {capsule:?}"
     );
 }

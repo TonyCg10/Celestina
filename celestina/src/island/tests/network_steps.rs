@@ -24,6 +24,7 @@ use crate::{
     pieces::SheetKind,
     sheet::subtitle,
 };
+use celestina_shell::connectivity::NetRow;
 
 const BACKSPACE: u32 = 0xff08;
 const ISO_LEFT_TAB: u32 = 0xfe20;
@@ -713,9 +714,11 @@ fn the_subtitle_shows_the_back_control_and_the_steps_title() {
         let natural = island.page_content_size(PageId::NETWORK, t, &mut fake_measure);
         let (body, _) = island
             .at_rest(|controls| island.page_sheet_view(bell(), PageId::NETWORK, natural, controls));
+        // The title is nested beside the back control.
         body.children[0]
             .children
             .iter()
+            .flat_map(|node| std::iter::once(node).chain(&node.children))
             .find(|node| node.key == subtitle::text_key())
             .and_then(|node| match &node.kind {
                 ViewKind::Text { text, .. } => Some(text.clone()),
@@ -731,8 +734,10 @@ fn the_subtitle_shows_the_back_control_and_the_steps_title() {
     let natural = island.page_content_size(PageId::NETWORK, t, &mut fake_measure);
     let (body, _) = island
         .at_rest(|controls| island.page_sheet_view(bell(), PageId::NETWORK, natural, controls));
-    let head: Vec<Key> = body.children[0].children.iter().map(|n| n.key).collect();
-    assert_eq!(head, [steps::back_key(), subtitle::text_key()]);
+    // The back control is a bubble; the title is bare text beside it.
+    let head = &body.children[0].children;
+    assert_eq!(head[0].key, steps::back_key());
+    assert_eq!(head[1].children[0].key, subtitle::text_key());
     assert_eq!(subtitle_text(&island).as_deref(), Some("Neighbours"));
     // The subtitle row keeps its height, so the body does not jump.
     assert_eq!(
@@ -1279,7 +1284,11 @@ fn the_step_fields_keep_their_box_at_text_scale_1_and_1_3() {
 /// A saved passphrase network, `flat`, whose join NetworkManager refused for
 /// its password.
 fn refused_saved(agent_asks: bool) -> ConnectivityState {
-    let mut rows = section().rows().to_vec();
+    refused_among(section().rows().to_vec(), agent_asks)
+}
+
+/// [`refused_saved`] with `rows` around `flat`.
+fn refused_among(mut rows: Vec<NetRow>, agent_asks: bool) -> ConnectivityState {
     rows.push(sample::net(
         "flat",
         NetKind::Wifi,
@@ -1318,12 +1327,24 @@ fn join_flat(island: &mut Island, t: Instant, agent_asks: bool) {
     island.set_connectivity(&refused_saved(agent_asks));
 }
 
+/// The instant the page has grown back to its list after a step.
+fn grown(island: &mut Island, t: Instant) -> Instant {
+    let t = t + ms(500);
+    step(island, t);
+    lay_fake(island, t);
+    t
+}
+
 #[test]
 fn a_registered_agent_turns_wrong_secret_into_a_plain_join() {
     for (mut island, t) in [page_island(), sheet_island()] {
         join_flat(&mut island, t, true);
         assert_eq!(open_step(&island), None, "no password step reopens");
+        let t = grown(&mut island, t);
         // The row opens its card again, and the card joins the same profile.
+        // The list holds only the rows that fit: keep `flat` among them.
+        island.set_connectivity(&refused_among(Vec::new(), true));
+        let t = grown(&mut island, t);
         click(&mut island, network_page::row_key("flat"), t);
         assert_eq!(open_step(&island), Some(card("flat")));
         assert_eq!(

@@ -1,17 +1,14 @@
-//! A menu window's glass is one Haze path with its capsule (CEL-D-013): the
-//! capsule's glass is painted once on every frame, by the path while a drop
-//! hangs from it and by the bar's tree otherwise, and the path lies under
-//! the bar's content.
+//! A menu hangs from the capsule of its piece and has no box: the blur
+//! region holds its pieces and the capsules (CEL-D-056), and its motion
+//! holds, travels and gives back the bar's piece (CEL-D-013).
 
-use celestina_paint::{Seg, ShapePath};
 use celestina_settings::{island::IslandSettings, shell_file::BarLayout};
 use celestina_shell::live::{Kind, Place};
 
 use super::super::live::{sources::Privacy, LiveInput};
 use super::*;
 use crate::{
-    bar::view::{LIVE_ZONE, MEDIA_ZONE, ZONE_COUNT},
-    island::sheets::GlassPath,
+    bar::view::{LIVE_ZONE, MEDIA_ZONE},
     pieces::{tests_support::live_activity, tray::chevron_key, SheetKind},
     sheet::{
         drop::DropFrame,
@@ -19,26 +16,6 @@ use crate::{
         liquid,
     },
 };
-
-/// The bar's zones.
-const ZONES: std::ops::Range<usize> = 0..ZONE_COUNT;
-
-/// One frame as the surface runs it: the sheets move, the layout settles,
-/// then the glass is handed over.
-fn frame(island: &mut Island, now: Instant) -> Vec<GlassPath> {
-    step(island, now);
-    island.prepare_glass(now)
-}
-
-/// How many times zone `zone`'s capsule glass is painted: by the bar's tree
-/// and by a path joined to it.
-fn glass_count(island: &Island, paths: &[GlassPath], zone: usize) -> usize {
-    let tree = island
-        .bar
-        .as_ref()
-        .is_some_and(|bar| bar.tree_paints_glass(zone));
-    usize::from(tree) + paths.iter().filter(|p| p.joined == Some(zone)).count()
-}
 
 fn extent(island: &Island, zone: usize, now: Instant) -> Option<Rect> {
     island
@@ -51,210 +28,11 @@ fn middle(r: Rect) -> (f32, f32) {
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
-#[test]
-fn an_open_window_and_its_capsule_are_one_haze_path() {
-    let (mut island, t0) = level_island();
-    assert!(open_on(&mut island, volume(), t0));
-    let now = t0 + ms(350);
-    let paths = frame(&mut island, now);
-    assert_eq!(paths.len(), 1, "one fill for the capsule and its window");
-    let joined = &paths[0];
-    assert_eq!(joined.joined, Some(3));
-    assert_eq!(joined.opacity, 1.0);
-    let capsule = extent(&island, 3, now).expect("the capsule");
-    let window = shown_rect(&island, now);
-    assert!(joined.path.contains(middle(capsule).0, middle(capsule).1));
-    assert!(joined.path.contains(middle(window).0, middle(window).1));
-    // The tree paints no glass for it, and the other capsules keep theirs.
-    assert!(!island.bar.as_ref().is_some_and(|b| b.tree_paints_glass(3)));
-    for zone in ZONES.filter(|&z| z != 3 && extent(&island, z, now).is_some()) {
-        assert_eq!(glass_count(&island, &paths, zone), 1, "zone {zone}");
-        assert!(island
-            .bar
-            .as_ref()
-            .is_some_and(|b| b.tree_paints_glass(zone)));
-    }
-}
-
-#[test]
-fn the_capsule_silhouette_is_the_same_with_its_menu_open() {
-    // At rest the tree paints the capsule's rounded rect; with a menu the
-    // glass path paints it. Both are that rect itself, at any scale, so
-    // opening and closing a menu moves no edge of the capsule (CEL-D-024).
-    for dpr in [1.0, 1.25, 1.5] {
-        let (mut island, t0) = level_island();
-        island.dpr = dpr;
-        let rest = extent(&island, 3, t0).expect("the capsule");
-        let capsule = ShapePath::rounded(rest, island.theme.radius_lg);
-        let check = |island: &mut Island, now: Instant| {
-            let paths = frame(island, now);
-            let joined = paths.iter().find(|p| p.joined == Some(3));
-            if let Some(joined) = joined {
-                // Every step of the capsule's outline is there; only what
-                // hangs from its flat bottom is spliced into that side.
-                let own = capsule.segs();
-                let bottom = own
-                    .iter()
-                    .position(|s| matches!(s, Seg::Line(_, y) if *y == rest.y + rest.h))
-                    .expect("a flat bottom");
-                let segs = joined.path.segs();
-                assert_eq!(segs.get(..bottom), own.get(..bottom), "at {dpr}");
-                let end = segs.iter().position(|s| *s == Seg::Close).expect("closed");
-                let tail = own.len() - bottom;
-                assert_eq!(
-                    segs.get(end + 1 - tail..=end),
-                    own.get(bottom..),
-                    "at {dpr}"
-                );
-                for seg in segs.get(bottom..end + 1 - tail).unwrap_or_default() {
-                    assert!(
-                        matches!(seg, Seg::Line(_, y) if *y >= rest.y + rest.h),
-                        "at {dpr}: {seg:?}"
-                    );
-                }
-            }
-            assert_eq!(extent(island, 3, now), Some(rest), "at {dpr}");
-            joined.is_some()
-        };
-        assert!(!check(&mut island, t0), "the tree paints it at rest");
-        assert!(open_on(&mut island, volume(), t0));
-        for n in (0..=700).step_by(10) {
-            assert!(check(&mut island, t0 + ms(n)), "joined +{n} ms");
-        }
-        let close = t0 + ms(800);
-        island.close_sheet(close);
-        for n in (0..=560).step_by(10) {
-            check(&mut island, close + ms(n));
-        }
-    }
-}
-
-#[test]
-fn the_capsule_glass_is_painted_once_on_every_frame_of_an_open_and_a_close() {
-    let (mut island, t0) = level_island();
-    let zones: Vec<usize> = ZONES
-        .filter(|&z| extent(&island, z, t0).is_some())
-        .collect();
-    assert!(zones.contains(&3), "premise: the end capsule exists");
-    let check = |island: &Island, paths: &[GlassPath], n: u64, what: &str| {
-        for &zone in &zones {
-            assert_eq!(
-                glass_count(island, paths, zone),
-                1,
-                "{what} +{n} ms: zone {zone}"
-            );
-        }
-    };
-    // Before the open.
-    let paths = frame(&mut island, t0);
-    check(&island, &paths, 0, "before");
-    // The open, from its first frame to well after it has settled.
-    assert!(open_on(&mut island, volume(), t0));
-    let mut joined = Vec::new();
-    for n in (0..=700).step_by(10) {
-        let paths = frame(&mut island, t0 + ms(n));
-        check(&island, &paths, n, "open");
-        joined.push(paths.iter().any(|p| p.joined == Some(3)));
-    }
-    assert!(joined.iter().all(|j| *j), "joined from the first frame on");
-    // The close, from its first frame to the frame its window is reaped.
-    let close = t0 + ms(800);
-    island.close_sheet(close);
-    let mut after = Vec::new();
-    for n in (0..=560).step_by(10) {
-        let paths = frame(&mut island, close + ms(n));
-        check(&island, &paths, n, "close");
-        after.push((n, paths.iter().any(|p| p.joined == Some(3))));
-    }
-    assert!(after.first().is_some_and(|(_, j)| *j), "joined at first");
-    let first_free = after.iter().find(|(_, j)| !*j).map(|(n, _)| *n);
-    assert_eq!(
-        first_free,
-        Some(250),
-        "the tree takes over as the close ends"
-    );
-    assert!(!island.sheets.is_shown(close + ms(560)));
-}
-
-#[test]
-fn the_hand_over_frames_paint_the_glass_once() {
-    // The frame the sheet appears on and the frame its close ends on, one
-    // millisecond each side.
-    let (mut island, t0) = level_island();
-    assert_eq!(frame(&mut island, t0).len(), 0, "nothing joined at rest");
-    assert!(open_on(&mut island, volume(), t0));
-    let first = frame(&mut island, t0);
-    assert_eq!(first.len(), 1);
-    assert_eq!(glass_count(&island, &first, 3), 1);
-    let close = t0 + ms(700);
-    island.close_sheet(close);
-    for n in [249, 250, 251] {
-        let paths = frame(&mut island, close + ms(n));
-        assert_eq!(glass_count(&island, &paths, 3), 1, "+{n} ms");
-        assert_eq!(paths.len(), usize::from(n < 250), "+{n} ms");
-    }
-}
-
-#[test]
-fn the_glass_is_handed_over_before_the_bar_paints() {
-    // `Island::paint` paints the paths, then the bar. The bar's tree must
-    // already be glassless for the zone by then: one call does both.
-    let (mut island, t0) = level_island();
-    assert!(open_on(&mut island, volume(), t0));
-    let now = t0 + ms(300);
-    step(&mut island, now);
-    assert!(
-        island.bar.as_ref().is_some_and(|b| b.tree_paints_glass(3)),
-        "premise: the tree still has its glass before the hand-over"
-    );
-    let paths = island.prepare_glass(now);
-    assert_eq!(paths.len(), 1);
-    assert!(!island.bar.as_ref().is_some_and(|b| b.tree_paints_glass(3)));
-}
-
-#[test]
-fn two_capsules_drop_at_once_each_in_its_own_path() {
-    let (mut island, t) = settled();
-    let bell = Key::named("bell");
-    let bell_zone = island
-        .bar
-        .as_ref()
-        .and_then(|b| b.zone_of(bell))
-        .expect("the bell's zone");
-    assert_ne!(bell_zone, 3, "premise: another capsule");
-    let at = centre(bar_rect(&island, bell));
-    assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
-    assert!(island.sheets.is_leaving(), "the old one closes meanwhile");
-    for n in [6, 38, 94, 157, 219, 249] {
-        let now = t + ms(n);
-        let paths = frame(&mut island, now);
-        let zones: Vec<_> = paths.iter().filter_map(|p| p.joined).collect();
-        assert_eq!(zones.len(), 2, "+{n} ms: {zones:?}");
-        assert!(zones.contains(&3) && zones.contains(&bell_zone), "+{n} ms");
-        for p in &paths {
-            let own = p.joined.and_then(|z| extent(&island, z, now));
-            let other = ZONES
-                .filter(|z| Some(*z) != p.joined)
-                .filter_map(|z| extent(&island, z, now))
-                .map(middle);
-            let own = own.map(middle).expect("its capsule");
-            assert!(p.path.contains(own.0, own.1), "+{n} ms: its own capsule");
-            for (x, y) in other {
-                assert!(!p.path.contains(x, y), "+{n} ms: no other capsule");
-            }
-        }
-        for zone in ZONES.filter(|&z| extent(&island, z, now).is_some()) {
-            assert_eq!(
-                glass_count(&island, &paths, zone),
-                1,
-                "+{n} ms: zone {zone}"
-            );
-        }
-    }
-    let after = t + ms(250);
-    let paths = frame(&mut island, after);
-    assert_eq!(paths.len(), 1, "the old window has closed");
-    assert_eq!(paths[0].joined, Some(bell_zone));
+/// The zones the menus painted at `now` hang from.
+fn zones(island: &Island, now: Instant) -> Vec<usize> {
+    let anchor = island.sheet_anchor(now).expect("an anchor");
+    let glass = island.sheets.glass(Some(&anchor), island.size, now);
+    glass.iter().map(|g| g.zone).collect()
 }
 
 #[test]
@@ -280,16 +58,8 @@ fn the_media_window_hangs_from_the_media_capsule() {
     );
     for n in (0..=500).step_by(10) {
         let now = t0 + ms(n);
-        let paths = frame(&mut island, now);
-        for zone in ZONES.filter(|&z| extent(&island, z, now).is_some()) {
-            assert_eq!(
-                glass_count(&island, &paths, zone),
-                1,
-                "+{n} ms: zone {zone}"
-            );
-        }
-        assert_eq!(paths.len(), 1, "+{n} ms");
-        assert_eq!(paths[0].joined, Some(MEDIA_ZONE), "+{n} ms");
+        step(&mut island, now);
+        assert_eq!(zones(&island, now), [MEDIA_ZONE], "+{n} ms");
     }
     let now = t0 + ms(500);
     let piece = island
@@ -335,62 +105,13 @@ fn a_live_window_hangs_from_the_capsule_of_its_activity() {
     assert_eq!(island.sheets.page(), Some(PageId::LIVE));
     for n in (0..=500).step_by(10) {
         let now = t0 + ms(n);
-        let paths = frame(&mut island, now);
-        assert_eq!(paths.len(), 1, "+{n} ms");
-        assert_eq!(paths[0].joined, Some(second), "+{n} ms");
-        for zone in ZONES.filter(|&z| extent(&island, z, now).is_some()) {
-            assert_eq!(
-                glass_count(&island, &paths, zone),
-                1,
-                "+{n} ms: zone {zone}"
-            );
-        }
+        step(&mut island, now);
+        assert_eq!(zones(&island, now), [second], "+{n} ms");
     }
 }
 
 #[test]
-fn a_reduced_motion_window_is_its_own_path_under_its_glass() {
-    let (mut island, t0) = level_island();
-    island.set_reduced_motion(true);
-    assert!(open_on(&mut island, volume(), t0));
-    // Half way through the 90 ms fade.
-    let now = t0 + ms(45);
-    let paths = frame(&mut island, now);
-    assert_eq!(paths.len(), 1);
-    assert_eq!(paths[0].joined, None, "not joined to its capsule");
-    assert!(
-        (paths[0].opacity - 0.5).abs() < 0.02,
-        "under its glass: {}",
-        paths[0].opacity
-    );
-    let window = shown_rect(&island, now);
-    assert!(paths[0].path.contains(middle(window).0, middle(window).1));
-    let capsule = extent(&island, 3, now).expect("the capsule");
-    assert!(
-        !paths[0].path.contains(middle(capsule).0, middle(capsule).1),
-        "the capsule's glass is the tree's"
-    );
-    assert_eq!(glass_count(&island, &paths, 3), 1);
-    // Faded in: it joins the capsule's path.
-    let paths = frame(&mut island, t0 + ms(90));
-    assert_eq!(paths.len(), 1);
-    assert_eq!(paths[0].joined, Some(3));
-    assert_eq!(glass_count(&island, &paths, 3), 1);
-    // Fading out on the close: its own path again, at its glass.
-    let close = t0 + ms(400);
-    island.close_sheet(close);
-    let paths = frame(&mut island, close + ms(45));
-    assert_eq!(paths.len(), 1);
-    assert_eq!(paths[0].joined, None);
-    assert!((paths[0].opacity - 0.5).abs() < 0.02);
-    assert_eq!(glass_count(&island, &paths, 3), 1);
-    let gone = frame(&mut island, close + ms(90));
-    assert!(gone.is_empty());
-    assert_eq!(glass_count(&island, &gone, 3), 1);
-}
-
-#[test]
-fn the_tray_chevron_window_joins_the_capsule_that_holds_the_chevron() {
+fn the_tray_chevron_window_hangs_from_the_capsule_that_holds_the_chevron() {
     let t0 = Instant::now();
     let mut island = Island::new("DP-1", (1920.0, 560.0));
     island.model = Some(model("DP-1", 1));
@@ -425,117 +146,48 @@ fn the_tray_chevron_window_joins_the_capsule_that_holds_the_chevron() {
     click_at(&mut island, at, BTN_LEFT, t);
     assert_eq!(island.sheets.piece(), Some(chevron_key()));
     let now = t + ms(350);
-    let paths = frame(&mut island, now);
-    assert_eq!(paths.len(), 1);
-    assert_eq!(paths[0].joined, Some(zone));
+    step(&mut island, now);
+    assert_eq!(zones(&island, now), [zone]);
     let capsule = extent(&island, zone, now).expect("the capsule");
     let chevron = bar_rect(&island, chevron_key());
     assert!(
         capsule.w > chevron.w,
         "premise: the capsule is more than the chevron"
     );
-    // The capsule's own glass, away from the chevron, is in the path.
-    assert!(paths[0].path.contains(capsule.x + 2.0, middle(capsule).1));
-    let window = shown_rect(&island, now);
-    assert!(paths[0].path.contains(middle(window).0, middle(window).1));
-    assert_eq!(glass_count(&island, &paths, zone), 1);
-}
-
-#[test]
-fn a_window_never_fades_with_a_capsule_whose_pieces_are_leaving() {
-    let (mut island, t) = settled();
-    island.set_bar(&BarLayout {
-        start: vec!["notifications".to_owned()],
-        centre: Vec::new(),
-        end: Vec::new(),
-        tray_hidden: Vec::new(),
-    });
-    island.apply_views(t);
-    step(&mut island, t + ms(1));
-    // The volume piece is gone: its window closes towards the last pill
-    // while the capsule fades out. Whatever the capsule does, the window's
-    // glass is whole and the capsule's glass is painted once.
-    let mut fading = false;
-    for n in (1..=249).step_by(7) {
-        let now = t + ms(n);
-        let paths = frame(&mut island, now);
-        assert_eq!(paths.len(), 1, "+{n} ms");
-        assert_eq!(paths[0].opacity, 1.0, "+{n} ms: the window's glass");
-        fading |= paths[0].joined.is_none();
-        let bounds = paths[0].path.bounds().expect("a shape");
-        assert!(
-            [bounds.x, bounds.y, bounds.w, bounds.h]
-                .iter()
-                .all(|v| v.is_finite()),
-            "+{n} ms: {bounds:?}"
-        );
-        assert_eq!(glass_count(&island, &paths, 3), 1, "+{n} ms");
-    }
-    assert!(fading, "premise: the capsule fades while the window closes");
-    let done = frame(&mut island, t + ms(252));
-    assert!(done.is_empty());
-    assert_eq!(glass_count(&island, &done, 3), 1);
 }
 
 fn covers(bands: &[Rect], at: (f32, f32)) -> bool {
     bands.iter().any(|b| b.contains(at.0, at.1))
 }
 
-/// Whether the pixel centre (`x` + 0.5, `y` + 0.5) is painted glass at `now`:
-/// inside a glass path, or inside a bar capsule the paths do not hold.
-fn glass_at(island: &Island, paths: &[GlassPath], now: Instant, x: i32, y: i32) -> bool {
-    let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-    if paths.iter().any(|p| p.path.contains(px, py)) {
-        return true;
-    }
-    island.shapes(now).iter().any(|&(rect, radius)| {
-        let rad = radius.min(rect.w / 2.0).min(rect.h / 2.0);
-        let cx = px.clamp(rect.x + rad, rect.x + rect.w - rad);
-        let cy = py.clamp(rect.y + rad, rect.y + rect.h - rad);
-        rect.contains(px, py) && (px - cx).powi(2) + (py - cy).powi(2) <= rad * rad
-    })
-}
-
-/// Whether the pixel is glass with glass two pixels around it: the blur stays inside the rim,
-/// so the pixels on the edge itself go without a band.
-fn deep_glass_at(island: &Island, paths: &[GlassPath], now: Instant, x: i32, y: i32) -> bool {
-    [(0, 0), (2, 0), (-2, 0), (0, 2), (0, -2)]
-        .iter()
-        .all(|(dx, dy)| glass_at(island, paths, now, x + dx, y + dy))
-}
-
-/// Every sampled pixel painted at `now`, off the rim, has a band: every pixel of the
-/// neck's rows, one in `stride` elsewhere.
+/// Every piece the menus paint at `now` has a band at its centre, and the
+/// region holds nothing else than the pieces and the capsules.
 fn assert_covered(island: &mut Island, now: Instant, label: &str) {
-    let paths = frame(island, now);
+    step(island, now);
     let bands = island.blur_bands(now);
-    let (w, h) = (island.size.0 as i32, island.size.1 as i32);
-    let stride = 11;
-    for y in 0..h {
-        let rows = (40..72).contains(&y);
-        let step = if rows { 3 } else { stride };
-        if !rows && y % stride != 0 {
-            continue;
-        }
-        let mut x = 0;
-        while x < w {
-            if deep_glass_at(island, &paths, now, x, y)
-                && !covers(&bands, (x as f32 + 0.5, y as f32 + 0.5))
-            {
-                panic!("{label}: painted ({x},{y}) has no band");
-            }
-            x += step;
-        }
+    let pieces = island.piece_shapes(now);
+    for (rect, _) in pieces.iter().filter(|(r, _)| r.w >= 2.0 && r.h >= 2.0) {
+        assert!(
+            covers(&bands, middle(*rect)),
+            "{label}: {rect:?} has no band"
+        );
     }
+    let mut shapes = island.shapes(now);
+    shapes.extend(pieces);
+    assert_eq!(bands, silhouette::blur(&shapes), "{label}");
 }
 
 #[test]
-fn the_region_never_misses_a_painted_pixel_through_a_whole_open_and_close() {
+fn the_region_holds_every_piece_through_a_whole_open_and_close() {
     let (mut island, t0) = level_island();
     assert!(open_on(&mut island, volume(), t0));
     for n in (0..=480).step_by(20) {
         assert_covered(&mut island, t0 + ms(n), &format!("open +{n} ms"));
     }
+    assert!(
+        !island.piece_shapes(t0 + ms(480)).is_empty(),
+        "premise: pieces"
+    );
     let t = t0 + ms(500);
     step(&mut island, t);
     island.close_sheet(t);
@@ -556,61 +208,47 @@ fn capsule_region(bands: &[Rect]) -> std::collections::BTreeSet<(i32, i32)> {
 
 #[test]
 fn the_capsules_blur_region_is_the_same_with_its_menu_open() {
-    // The compositor blurs what the region holds: a joined capsule must hold
+    // The compositor blurs what the region holds: a capsule with a menu must hold
     // the pixels it holds at rest, or its outline changes as the menu opens
     // (CEL-D-024).
     let (mut island, t0) = level_island();
-    frame(&mut island, t0);
+    step(&mut island, t0);
     let rest = capsule_region(&island.blur_bands(t0));
     assert!(!rest.is_empty(), "premise: the capsules are in the region");
     assert!(open_on(&mut island, volume(), t0));
     for n in (0..=700).step_by(50) {
-        frame(&mut island, t0 + ms(n));
+        step(&mut island, t0 + ms(n));
         let now = capsule_region(&island.blur_bands(t0 + ms(n)));
         assert!(now == rest, "open +{n} ms");
     }
     let close = t0 + ms(800);
     island.close_sheet(close);
     for n in (0..=560).step_by(40) {
-        frame(&mut island, close + ms(n));
+        step(&mut island, close + ms(n));
         let now = capsule_region(&island.blur_bands(close + ms(n)));
         assert!(now == rest, "close +{n} ms");
     }
 }
 
 #[test]
-fn the_region_covers_two_drops_at_once() {
+fn the_region_covers_two_menus_at_once() {
     let (mut island, t) = settled();
     let bell = Key::named("bell");
     let at = centre(bar_rect(&island, bell));
     assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
-    assert!(island.sheets.is_leaving(), "premise: two drops");
+    assert!(island.sheets.is_leaving(), "premise: two menus");
     for n in (10..=410).step_by(40) {
-        assert_covered(&mut island, t + ms(n), &format!("two drops +{n} ms"));
+        assert_covered(&mut island, t + ms(n), &format!("two menus +{n} ms"));
     }
 }
 
 #[test]
-fn the_region_keeps_the_window_until_the_capsule_absorbs_it() {
+fn the_region_keeps_a_closing_menus_pieces_until_it_is_reaped() {
     let (mut island, t) = settled();
     island.close_sheet(t);
-    // No fraction of the glass's opacity drops the window from the region:
-    // the drop's pixels stay covered until the sheet is reaped.
-    for n in [1, 63, 125, 188, 249] {
-        let now = t + ms(n);
-        let paths = frame(&mut island, now);
-        let bands = island.blur_bands(now);
-        assert!(!paths.is_empty(), "+{n} ms: a path still holds the glass");
-        let joined = paths.iter().find(|p| p.joined == Some(3));
-        let capsule = extent(&island, 3, now).expect("the capsule");
-        assert!(joined.is_some(), "+{n} ms");
-        assert!(covers(&bands, middle(capsule)), "+{n} ms: the capsule");
-        let below = (middle(capsule).0, capsule.y + capsule.h + 1.0);
-        let in_path = joined.is_some_and(|p| p.path.contains(below.0, below.1));
-        assert!(
-            !in_path || covers(&bands, below),
-            "+{n} ms: what the drop paints below the capsule is covered"
-        );
+    for n in [1, 63, 125] {
+        assert_covered(&mut island, t + ms(n), &format!("close +{n} ms"));
+        assert!(!island.piece_shapes(t + ms(n)).is_empty(), "+{n} ms");
     }
 }
 
@@ -623,8 +261,11 @@ fn after_the_close_no_region_of_the_old_window_is_left() {
     step(&mut island, before);
     assert!(island.sheets.is_shown(before));
     let after = t + ms(250);
-    let paths = frame(&mut island, after);
-    assert!(paths.is_empty(), "no path once the sheet is reaped");
+    step(&mut island, after);
+    assert!(
+        island.piece_shapes(after).is_empty(),
+        "no piece once reaped"
+    );
     let bands = island.blur_bands(after);
     assert!(!covers(&bands, middle(window)), "the window's region");
     assert_eq!(
@@ -632,69 +273,6 @@ fn after_the_close_no_region_of_the_old_window_is_left() {
         silhouette::blur(&island.shapes(after)),
         "only the capsules and the Island are left"
     );
-}
-
-/// The compositor draws a window's glass as one rounded rect only when its bands mirror each
-/// other left to right; otherwise it cuts the glass where they stop fitting.
-#[test]
-fn a_moving_windows_bands_are_those_of_a_rounded_rect() {
-    let (mut island, t0) = level_island();
-    let mut seen = 0;
-    let mut check = |island: &mut Island, now: Instant, label: &str| {
-        let paths = frame(island, now);
-        let bands = island.blur_bands(now);
-        for (rect, radius) in paths.iter().flat_map(|p| p.windows.clone()) {
-            let own = silhouette::blur(&[(rect, radius)]);
-            let (left, right) = (rect.x.ceil(), (rect.x + rect.w).floor());
-            for b in &own {
-                assert!(bands.contains(b), "{label}: {b:?} is missing");
-                assert_eq!(b.x - left, right - (b.x + b.w), "{label}: {b:?}");
-            }
-            seen += usize::from(rect.x.fract() > 0.05);
-        }
-    };
-    assert!(open_on(&mut island, volume(), t0));
-    for n in (0..=480).step_by(10) {
-        check(&mut island, t0 + ms(n), &format!("open +{n} ms"));
-    }
-    let t = t0 + ms(500);
-    step(&mut island, t);
-    island.close_sheet(t);
-    for n in (0..=410).step_by(10) {
-        check(&mut island, t + ms(n), &format!("close +{n} ms"));
-    }
-    assert!(seen > 5, "premise: windows between two pixels, {seen}");
-}
-
-#[test]
-fn the_region_has_at_most_64_rects_for_a_capsule_a_window_and_a_neck() {
-    let (mut island, t0) = level_island();
-    let mut most = 0;
-    let mut check = |island: &mut Island, now: Instant, label: &str| {
-        let paths = frame(island, now);
-        let count: usize = paths
-            .iter()
-            .map(|p| celestina_paint::slices_of_path(&p.path).len())
-            .sum();
-        assert!(count <= 64, "{label}: {count} rects");
-        most = most.max(count);
-        // The region holds no more than the paths' bands and the capsules'.
-        let capsules = island.shapes(now).len();
-        let bands = island.blur_bands(now).len();
-        assert!(bands <= count + capsules * 48, "{label}: {bands} rects");
-    };
-    assert!(open_on(&mut island, volume(), t0));
-    for n in (0..=480).step_by(10) {
-        check(&mut island, t0 + ms(n), &format!("open +{n} ms"));
-    }
-    let t = t0 + ms(500);
-    step(&mut island, t);
-    island.close_sheet(t);
-    for n in (0..=410).step_by(10) {
-        check(&mut island, t + ms(n), &format!("close +{n} ms"));
-    }
-    assert!(most > 0, "premise: a path had bands");
-    eprintln!("most rects in one frame: {most}");
 }
 
 /// The bar's open pill and the held piece, as the bar has them at `now`.
@@ -846,10 +424,6 @@ fn a_switch_mid_drop_travels_from_the_shown_frame() {
         let glass = island.sheets.glass(Some(&anchor), island.size, now);
         assert_eq!(glass.len(), 1, "+{n} ms");
         assert!(glass[0].frame.liquid.is_none() && glass[0].frame.drawn);
-        // Joined to its capsule: one path, no liquid, the capsule's glass once.
-        let paths = frame(&mut island, now);
-        assert_eq!(paths.len(), 1, "+{n} ms");
-        assert_eq!(glass_count(&island, &paths, 3), 1, "+{n} ms");
         // It travels: from the shown rect towards the target, the old
         // content on its way out and the new one coming in.
         let target = sheet_frame(&island, now + ms(400)).rect;
@@ -888,15 +462,6 @@ fn a_switch_from_the_bulb_starts_from_the_bulbs_box_without_its_liquid() {
     assert!(first.rect.w <= 2.0 * first.radius + 1e-3 && first.rect.h <= 2.0 * first.radius + 1e-3);
     // No content yet: the old one was hidden, the new one starts at 0.
     assert_eq!(first.content, 0.0);
-    // The path of that frame holds the capsule and the box.
-    let paths = frame(&mut island, now);
-    assert_eq!(paths.len(), 1);
-    assert!(
-        paths[0]
-            .path
-            .contains(middle(first.rect).0, middle(first.rect).1),
-        "the box is painted"
-    );
 }
 
 #[test]
@@ -937,13 +502,12 @@ fn reopening_during_the_close_travels_from_the_shown_frame() {
             "+{n} ms: starts from the radius shown"
         );
         // Never a new drop from the piece: the window stays out of the
-        // liquid-only phase to its end, and the capsule's glass is once.
+        // liquid-only phase to its end.
         for m in (0..=300).step_by(20) {
             let at = now + ms(m);
             let f = sheet_frame(&island, at);
             assert!(f.drawn && f.liquid.is_none(), "+{n}+{m} ms");
-            let paths = frame(&mut island, at);
-            assert_eq!(glass_count(&island, &paths, 3), 1, "+{n}+{m} ms");
+            step(&mut island, at);
         }
         // The piece is held again, pill and all, once it is open.
         assert_eq!(island.sheets.held_piece(now + ms(10)), Some(volume()));
@@ -1025,55 +589,10 @@ fn a_press_on_the_falling_bulb_does_not_reach_the_body() {
     );
     // A drawn window still takes its own presses.
     let (mut island, t) = settled();
-    let sheet = shown_rect(&island, t);
     assert!(sheet_frame(&island, t).drawn);
-    let body = (sheet.x + sheet.w / 2.0, sheet.y + sheet.h - 4.0);
+    let body = off_controls(&island, t);
     assert!(click_at(&mut island, body, BTN_LEFT, t).is_empty());
     assert!(island.sheets.is_open());
-}
-
-#[test]
-fn under_reduced_motion_a_faint_window_leaves_the_blur_region() {
-    let (mut island, t0) = level_island();
-    island.set_reduced_motion(true);
-    assert!(open_on(&mut island, volume(), t0));
-    let window = |island: &Island, now: Instant| middle(shown_rect(island, now));
-    // 12 ms into the 90 ms fade the glass is 0.13: no region, though the
-    // window's glass is painted at that opacity.
-    let now = t0 + ms(12);
-    let paths = frame(&mut island, now);
-    assert_eq!(paths.len(), 1);
-    assert_eq!(paths[0].joined, None);
-    assert!(paths[0].opacity > 0.0 && paths[0].opacity < 0.35);
-    let at = window(&island, now);
-    assert!(paths[0].path.contains(at.0, at.1), "premise: painted");
-    assert!(!covers(&island.blur_bands(now), at));
-    // At 0.4 it is back in the region.
-    let now = t0 + ms(36);
-    let paths = frame(&mut island, now);
-    assert!(paths[0].opacity > 0.35 && paths[0].opacity < 1.0);
-    let at = window(&island, now);
-    assert!(covers(&island.blur_bands(now), at));
-    // Fading out on the close: in the region above 0.35, out below it.
-    let close = t0 + ms(400);
-    island.close_sheet(close);
-    for (n, in_region) in [(18u64, true), (72, false)] {
-        let now = close + ms(n);
-        let paths = frame(&mut island, now);
-        assert_eq!(paths[0].joined, None, "+{n} ms");
-        let at = window(&island, now);
-        assert!(paths[0].path.contains(at.0, at.1), "+{n} ms: painted");
-        assert_eq!(covers(&island.blur_bands(now), at), in_region, "+{n} ms");
-    }
-    // A whole glass is always in the region (outside reduced motion).
-    let (mut island, t0) = level_island();
-    assert!(open_on(&mut island, volume(), t0));
-    for n in (0..=290).step_by(20) {
-        let now = t0 + ms(n);
-        let paths = frame(&mut island, now);
-        assert!(paths.iter().all(|p| p.opacity == 1.0), "+{n} ms");
-        assert_covered(&mut island, now, &format!("+{n} ms"));
-    }
 }
 
 /// The pills the bar paints at `now`, by zone.

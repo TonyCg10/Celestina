@@ -49,12 +49,6 @@ impl World {
             reduced: true,
         }
     }
-
-    fn open(&self, kept: &mut Kept) {
-        let place = Place::under(44.0, (1920, 1080), &self.settings);
-        let output = (OutputId(1), "DP-1".to_owned());
-        kept.open(output, SurfaceId(9), SurfaceId(8), place, &self.cx());
-    }
 }
 
 fn asked(out: &Outcome) -> Vec<u64> {
@@ -103,7 +97,6 @@ fn the_thumbnails_close_with_the_last_window_the_duty_and_the_link() {
     for (on, after) in [(false, &world), (true, &lost), (true, &World::with(&[]))] {
         let mut kept = Kept::default();
         kept.sync(true, &world.cx());
-        world.open(&mut kept);
         assert!(!kept.sync(true, &world.cx()).close);
         assert!(kept.sync(on, &after.cx()).close);
         assert_eq!(kept.count(), 0);
@@ -116,7 +109,6 @@ fn a_locked_session_shows_and_asks_nothing() {
     let mut kept = Kept::default();
     kept.sync(true, &world.cx());
     kept.shot(reply(1), world.now);
-    world.open(&mut kept);
     let out = kept.locked();
     assert!(out.close && out.drop_generation);
     world.locked = true;
@@ -124,29 +116,6 @@ fn a_locked_session_shows_and_asks_nothing() {
     // At the release the pictures are asked again.
     world.locked = false;
     assert_eq!(asked(&kept.sync(true, &world.cx())), [1]);
-}
-
-#[test]
-fn the_stack_closes_the_thumbnails_of_its_own_output_only() {
-    let world = World::with(&[1]);
-    let mut kept = Kept::default();
-    kept.sync(true, &world.cx());
-    assert!(!kept.open_on(OutputId(1)));
-    world.open(&mut kept);
-    assert!(kept.open_on(OutputId(1)));
-    assert!(!kept.open_on(OutputId(2)));
-}
-
-#[test]
-fn the_thumbnails_follow_the_island_of_their_own_output() {
-    let world = World::with(&[1]);
-    let mut kept = Kept::default();
-    kept.sync(true, &world.cx());
-    world.open(&mut kept);
-    let lower = Place::under(144.0, (1920, 1080), &world.settings);
-    assert_eq!(kept.follow(OutputId(2), lower), None);
-    assert_eq!(kept.follow(OutputId(1), lower), Some(SurfaceId(9)));
-    assert_eq!(kept.follow(OutputId(1), lower), None);
 }
 
 #[test]

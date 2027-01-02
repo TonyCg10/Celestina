@@ -21,7 +21,7 @@ pub const PILL_TOP: f32 = (CAPSULE_H - PILL_H) / 2.0;
 /// Gap between the surface top and the Island, logical px.
 pub const TOP_GAP: f32 = 8.0;
 /// The page size a page gets unless it asks for another, logical px.
-pub const PAGE_SIZE: (f32, f32) = (420.0, 300.0);
+pub const PAGE_SIZE: (f32, f32) = (532.0, 190.0);
 /// The space a page keeps from the surface's sides and bottom edge, logical
 /// px (the top keeps [`TOP_GAP`]).
 pub const PAGE_MARGIN: f32 = 8.0;
@@ -413,6 +413,9 @@ mod tests {
 
     use super::*;
 
+    /// The default page's left edge, centred on the surface.
+    const PAGE_X: f32 = (SURFACE_W - PAGE_SIZE.0) / 2.0;
+
     const SURFACE_W: f32 = 760.0;
     const CAPSULE_W: f32 = 200.0;
 
@@ -438,7 +441,7 @@ mod tests {
     }
 
     #[test]
-    fn open_settles_on_the_420_by_300_page_with_the_same_top_edge() {
+    fn open_settles_on_the_default_page_with_the_same_top_edge() {
         let t0 = Instant::now();
         let mut s = IslandState::new(CAPSULE_W);
         s.open(PageId::ACTIVITY, t0, false);
@@ -446,7 +449,10 @@ mod tests {
         assert_eq!(s.page(), Some(PageId::ACTIVITY));
         let end = ms(t0, 350);
         let r = s.rect(end, SURFACE_W);
-        assert_eq!((r.x, r.y, r.w, r.h), (170.0, 8.0, 420.0, 300.0));
+        assert_eq!(
+            (r.x, r.y, r.w, r.h),
+            (PAGE_X, 8.0, PAGE_SIZE.0, PAGE_SIZE.1)
+        );
         assert_eq!(s.capsule_opacity(end), 0.0);
         assert_eq!(s.page_opacity(end), 1.0);
     }
@@ -460,8 +466,8 @@ mod tests {
         let p = s.progress(t);
         assert!(p > 0.0 && p < 1.0);
         let r = s.rect(t, SURFACE_W);
-        assert!(close_to(r.w, 200.0 + (420.0 - 200.0) * p));
-        assert!(close_to(r.h, 40.0 + (300.0 - 40.0) * p));
+        assert!(close_to(r.w, 200.0 + (PAGE_SIZE.0 - 200.0) * p));
+        assert!(close_to(r.h, 40.0 + (PAGE_SIZE.1 - 40.0) * p));
         // Always centred and glued to the same top edge.
         assert!(close_to(r.x + r.w / 2.0, SURFACE_W / 2.0));
         assert_eq!(r.y, 8.0);
@@ -762,18 +768,18 @@ mod tests {
         s.open(PageId::ACTIVITY, t0, true);
         let before = s.rect(t0, SURFACE_W);
         assert_eq!((before.w, before.h), PAGE_SIZE);
-        s.request_page_size((500.0, 400.0), t0, false);
+        s.request_page_size((600.0, 400.0), t0, false);
         assert_eq!(s.rect(t0, SURFACE_W), before, "no jump at the request");
         assert!(s.wants_frame(t0));
         let mid = s.rect(t0 + normal / 2, SURFACE_W);
-        assert!(mid.w > 420.0 && mid.w < 500.0, "{mid:?}");
-        assert!(mid.h > 300.0 && mid.h < 400.0, "{mid:?}");
+        assert!(mid.w > PAGE_SIZE.0 && mid.w < 600.0, "{mid:?}");
+        assert!(mid.h > PAGE_SIZE.1 && mid.h < 400.0, "{mid:?}");
         assert!(close_to(mid.x + mid.w / 2.0, SURFACE_W / 2.0), "centred");
         let end = s.rect(t0 + normal, SURFACE_W);
-        assert_eq!((end.w, end.h), (500.0, 400.0));
+        assert_eq!((end.w, end.h), (600.0, 400.0));
         assert!(!s.wants_frame(t0 + normal));
         // The same request again restarts nothing.
-        s.request_page_size((500.0, 400.0), t0 + normal, false);
+        s.request_page_size((600.0, 400.0), t0 + normal, false);
         assert!(!s.wants_frame(t0 + normal));
         // A retarget mid-flight starts from the size shown then.
         s.request_page_size((420.0, 300.0), t0 + normal, false);
@@ -805,7 +811,10 @@ mod tests {
         s.open(PageId::NOTIFICATIONS, t0, true);
         assert!(!s.wants_frame(t0));
         let r = s.rect(t0, SURFACE_W);
-        assert_eq!((r.x, r.y, r.w, r.h), (170.0, 8.0, 420.0, 300.0));
+        assert_eq!(
+            (r.x, r.y, r.w, r.h),
+            (PAGE_X, 8.0, PAGE_SIZE.0, PAGE_SIZE.1)
+        );
         assert_eq!(s.page_opacity(t0), 1.0);
         s.close(t0, true);
         assert!(!s.wants_frame(t0));

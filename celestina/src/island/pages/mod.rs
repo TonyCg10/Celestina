@@ -30,7 +30,7 @@ use crate::{
     connectivity::state::ConnectivityState,
     island::{
         state::PAGE_SIZE,
-        view::{centred, text_style},
+        view::{centred, chrome_height, text_style},
     },
     pieces::{self, PageId},
     providers::{niri::NiriModel, sysmon::SysReading, weather::WeatherReading},
@@ -39,6 +39,20 @@ use crate::{
 
 /// The widest an explanation line gets before it wraps, logical px.
 const NOTE_MAX_W: f32 = PAGE_SIZE.0 - 64.0;
+/// The body of a page whose content asks for no height of its own: a step's
+/// card, the phone.
+const FIXED_BODY_H: f32 = 184.0;
+
+/// What such a page asks of the Island.
+pub(super) fn fixed_page(theme: &Theme) -> (f32, f32) {
+    let height = chrome_height(theme) + FIXED_BODY_H;
+    (PAGE_SIZE.0, PAGE_SIZE.1.max(height))
+}
+
+/// The corner of a page's glass tile: a row, or a tile of the Clock page.
+pub(super) const TILE_RADIUS: f32 = 22.0;
+/// The corner of a tile that holds a block: a meter, a notification.
+pub(super) const CARD_RADIUS: f32 = 20.0;
 
 /// Who holds the well-known bus names the shell would serve, so a page can
 /// say why its feature is off instead of showing nothing. `None` while the
@@ -152,6 +166,9 @@ pub struct PageCx<'a> {
     pub places: Option<&'a place::PlacePicker>,
     /// The local UTC offset in seconds, for the times a page prints.
     pub utc_offset: i64,
+    /// The hour as the capsule reads it (`HH:MM`), turned by the Island's
+    /// minute tick.
+    pub clock: &'a str,
     /// The clipboard history's previews (CEL-2-G); empty while the duty is
     /// off.
     pub clipboard: &'a clipboard::ClipboardPanel,
@@ -190,6 +207,7 @@ impl std::fmt::Debug for PageCx<'_> {
             .field("month_offset", &self.month_offset)
             .field("places", &self.places)
             .field("utc_offset", &self.utc_offset)
+            .field("clock", &self.clock)
             .field("clipboard", &self.clipboard)
             .field("connectivity", &self.connectivity)
             .field("phone", &self.phone)
@@ -353,6 +371,7 @@ pub(crate) fn wants_of(
             month_offset: 0,
             places: None,
             utc_offset: 0,
+            clock: "",
             connectivity: &ConnectivityState::default(),
             phone: &celestina_shell::phone::PhoneState::Absent,
             media: &crate::island::pages::media::NO_MEDIA,
@@ -424,6 +443,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -673,6 +693,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &fixture.media,
@@ -702,7 +723,7 @@ mod tests {
             page: PageId::ACTIVITY,
             fixture: "empty",
             title: "Actividad",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(11973191988154937484) box",
                 " Key(3549857502210335328) text \"Sin datos del compositor\"",
@@ -712,7 +733,7 @@ mod tests {
             page: PageId::ACTIVITY,
             fixture: "populated",
             title: "Actividad",
-            wants: (420.0, 300.0),
+            wants: (532.0, 331.0),
             tree: &[
                 "Key(11973191988154937484) box",
                 " Key(18010335123842183115) box",
@@ -736,7 +757,7 @@ mod tests {
             page: PageId::ACTIVITY,
             fixture: "name-held",
             title: "Actividad",
-            wants: (420.0, 300.0),
+            wants: (532.0, 331.0),
             tree: &[
                 "Key(11973191988154937484) box",
                 " Key(18010335123842183115) box",
@@ -760,7 +781,7 @@ mod tests {
             page: PageId::NOTIFICATIONS,
             fixture: "empty",
             title: "Notificaciones",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(4062871517857070543) box",
                 " Key(2551833107654166475) box",
@@ -772,7 +793,7 @@ mod tests {
             page: PageId::NOTIFICATIONS,
             fixture: "populated",
             title: "Notificaciones",
-            wants: (420.0, 302.0),
+            wants: (532.0, 328.0),
             tree: &[
                 "Key(4062871517857070543) box",
                 " Key(2551833107654166475) box",
@@ -807,7 +828,7 @@ mod tests {
             page: PageId::NOTIFICATIONS,
             fixture: "name-held",
             title: "Notificaciones",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(4062871517857070543) box",
                 " Key(2551833107654166475) box",
@@ -819,7 +840,7 @@ mod tests {
             page: PageId::TRAY,
             fixture: "empty",
             title: "Bandeja",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(6564195396842955373) box",
                 " Key(12562133755713480981) box",
@@ -831,7 +852,7 @@ mod tests {
             page: PageId::TRAY,
             fixture: "populated",
             title: "Bandeja",
-            wants: (420.0, 300.0),
+            wants: (532.0, 218.0),
             tree: &[
                 "Key(6564195396842955373) box",
                 " Key(12562133755713480981) box",
@@ -849,7 +870,7 @@ mod tests {
             page: PageId::TRAY,
             fixture: "name-held",
             title: "Bandeja",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(6564195396842955373) box",
                 " Key(12562133755713480981) box",
@@ -861,7 +882,7 @@ mod tests {
             page: PageId::MEDIA,
             fixture: "empty",
             title: "Medios",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(12912867724530986883) box",
                 " Key(12908918722445455807) box",
@@ -873,7 +894,7 @@ mod tests {
             page: PageId::MEDIA,
             fixture: "populated",
             title: "Medios",
-            wants: (420.0, 480.0),
+            wants: (532.0, 502.0),
             tree: &[
                 "Key(12912867724530986883) box",
                 " Key(5984315999405549088) box",
@@ -911,7 +932,7 @@ mod tests {
             page: PageId::MEDIA,
             fixture: "name-held",
             title: "Medios",
-            wants: (420.0, 300.0),
+            wants: (532.0, 190.0),
             tree: &[
                 "Key(12912867724530986883) box",
                 " Key(12908918722445455807) box",
@@ -1031,7 +1052,13 @@ mod tests {
         for page in PageId::all() {
             let pv = page_view(page);
             assert_eq!(pv.title(), crate::island::view::page_title(page));
-            assert_eq!(wants_of(pv, None, (760.0, 560.0)), PAGE_SIZE);
+            // With nothing known yet, only the phone keeps a taller body.
+            let want = if page == PageId::PHONE {
+                fixed_page(&celestina_paint::Theme::dark())
+            } else {
+                PAGE_SIZE
+            };
+            assert_eq!(wants_of(pv, None, (760.0, 560.0)), want);
         }
     }
 }

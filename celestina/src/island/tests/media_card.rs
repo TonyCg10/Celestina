@@ -349,7 +349,10 @@ fn the_islands_page_survives_the_same() {
     };
     let card = at("media-card");
     assert!(card.x > 0.0 && card.y > 0.0, "premise: {card:?}");
-    assert_eq!(card.w, PAGE_SHEET_W - 2.0 * island.theme.spacing.lg);
+    assert_eq!(
+        card.w,
+        crate::island::state::PAGE_SIZE.0 - 2.0 * island.theme.spacing.lg
+    );
     for name in ["media-veil", "media-placeholder"] {
         assert!(near(at(name), card), "{name}: {:?}", at(name));
     }

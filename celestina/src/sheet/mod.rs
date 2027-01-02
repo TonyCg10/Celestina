@@ -2,7 +2,7 @@
 //! the bar (CEL-D-002, CEL-D-009). The piece stays in its slot in the bar,
 //! under the grey open pill (CEL-D-014), and the window hangs from it. The
 //! pure rules ([`geometry`]) and clocks ([`motion`]) hold no painter and no
-//! GL; [`Sheets`] owns what is open on one output: the window's rect, its
+//! GL; a menu is drawn as loose glass pieces ([`pieces`]); [`Sheets`] owns what is open on one output: the window's rect, its
 //! body, the body it is leaving when another menu of the same capsule takes
 //! its place (the window stays and travels to the new menu's shape,
 //! CEL-D-015), the window of another capsule that closes towards its own
@@ -17,13 +17,16 @@ pub mod body;
 pub mod divider;
 pub mod drop;
 pub mod geometry;
+pub mod ink;
 pub mod liquid;
 pub mod mission;
 pub mod motion;
+mod pieces;
 pub mod shots;
 pub mod silhouette;
 pub mod spread;
 pub mod subtitle;
+pub mod tile;
 pub mod tray_menu;
 pub mod tray_overflow;
 pub mod workspaces;
@@ -35,20 +38,30 @@ use celestina_ui::{Key, Scroll, Tree};
 use celestina_wayland::InputEvent;
 
 pub use body::{BodyOutcome, PageBody, SheetBody, TrayOverflowBody, WorkspacesBody};
-use drop::{DropFrame, Source};
+use drop::DropFrame;
+#[cfg(test)]
+use drop::Source;
 use geometry::Edge;
+use ink::MenuInk;
 pub use mission::MissionBody;
 use motion::{SheetMotion, Shown};
+use pieces::Place;
+pub(crate) use pieces::{
+    aim, beside_tiles, card_pieces, cut_to_view, has_bare, mark_rows, paint_row, paint_tile, tiles,
+    Aim, Piece,
+};
 use shots::ShotHolder;
 pub use tray_menu::TrayMenuBody;
 
 use celestina_ui::scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W};
 
 use crate::{
+    capture::ink::LumaGrid,
     peripherals::view::PeripheralsCore,
     pieces::{PageId, SheetKind},
+    shelf::body::KeptBody,
     storage::view::StorageCore,
-    tray::{menu::ShellEntry, ItemId, MenuTree},
+    tray::{menu::ShellEntry, pane::TrayHead, ItemId, MenuTree},
 };
 
 /// The text measure of the caller: `(text, style, max width)` to `(width,
@@ -109,10 +122,9 @@ pub struct Anchor {
     pub room: f32,
 }
 
-/// One window's glass at a frame: the capsule zone it hangs from, its frame
-/// (rect, liquid, glass opacity) and where it hangs on the piece. The
-/// Island joins the ones of a zone into one Haze path with that capsule
-/// (CEL-D-013).
+/// One menu's motion at a frame, for the tests: the capsule zone it hangs
+/// from, its frame and where it hangs on the piece.
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WindowGlass {
     pub zone: usize,
@@ -156,16 +168,30 @@ struct OpenSheet {
     target: Rect,
     /// The body's size at the last look.
     size: (f32, f32),
-    /// The content a travel is leaving, until it has gone (90 ms in).
-    old: Option<OldBody>,
-    /// The window the content left sat in: with the live target it sizes the
-    /// travel's blur layer, so the layer keeps its size through the travel.
-    left: Rect,
+    /// The body a travel is leaving, until its time has gone (90 ms in): it
+    /// takes no input.
+    old: Option<SheetBody>,
     /// Until when the window shows its scroll bar.
     bar_until: Option<Instant>,
+    /// The ink of its bare text.
+    ink: MenuInk,
+    /// The slider or the mute of the standing level a press took, until its
+    /// release.
+    level_held: Option<Key>,
 }
 
 impl OpenSheet {
+    /// Where the window rests under the live `anchor` and what its pieces
+    /// come out of, with the body scrolled by `scroll`.
+    fn pieces_place(&self, live: &Anchor, scroll: f32) -> Place {
+        Place {
+            window: self.place(live, self.body.size()),
+            scroll,
+            pill: live.pill,
+            surface_w: live.surface.0,
+        }
+    }
+
     /// The window's rect for a body of `size`: an end or start window is
     /// placed from the anchor it opened with, so a text that changes width in
     /// the bar does not slide it; the centre and a lead window follow the live
@@ -185,16 +211,6 @@ impl OpenSheet {
     }
 }
 
-/// The body a travel leaves: it shows (fading and blurring out) where it was
-/// laid out, at its own scroll, and takes no input.
-#[derive(Debug)]
-struct OldBody {
-    body: SheetBody,
-    scroll: f32,
-    /// The window it had.
-    target: Rect,
-}
-
 /// The window of another capsule left when a menu opens: its body with the
 /// scroll it had, on its own clock, closing towards the pill of its own
 /// piece.
@@ -202,8 +218,6 @@ struct OldBody {
 struct Leaving {
     body: SheetBody,
     scroll: f32,
-    /// What was hidden past its window's ends, for the edge as it closes.
-    hidden: (f32, f32),
     /// The bar zone whose capsule it hung from.
     zone: usize,
     /// The piece it was open on.
@@ -214,8 +228,20 @@ struct Leaving {
     target: Rect,
     /// The pill of its piece, as last seen.
     pill: Rect,
-    /// The capsule it hung from, as last seen (its blur layer's room).
-    capsule: Rect,
+    /// The ink its bare text opened with.
+    ink: MenuInk,
+}
+
+impl Leaving {
+    /// Where its window rested and the pill its pieces go back to.
+    fn pieces_place(&self, surface: (f32, f32)) -> Place {
+        Place {
+            window: self.target,
+            scroll: self.scroll,
+            pill: self.pill,
+            surface_w: surface.0,
+        }
+    }
 }
 
 fn same(a: Rect, b: Rect) -> bool {
@@ -447,6 +473,18 @@ impl Sheets {
             .and_then(|o| o.body.mission_body_mut())
     }
 
+    /// The open body of the minimized windows (not closing), when the sheet
+    /// is one.
+    pub fn kept_body_mut(&mut self) -> Option<&mut KeptBody> {
+        self.open
+            .as_mut()
+            .filter(|o| !o.motion.is_closing())
+            .and_then(|o| match &mut o.body {
+                SheetBody::Kept(body) => Some(body.as_mut()),
+                _ => None,
+            })
+    }
+
     /// The open body that holds window pictures (not closing), when the
     /// sheet is one.
     #[must_use]
@@ -490,8 +528,7 @@ impl Sheets {
             let old = o
                 .old
                 .as_ref()
-                .filter(|_| o.motion.old_content(now).is_some())
-                .map(|old| &old.body);
+                .filter(|_| o.motion.old_content(now).is_some());
             body.into_iter().chain(old)
         });
         let leaving = self
@@ -513,8 +550,7 @@ impl Sheets {
     pub fn shots_leaving_until(&self) -> Option<Instant> {
         let holds = |body: &SheetBody| body.shot_holder().is_some();
         let open = self.open.as_ref().filter(|o| {
-            (o.motion.is_closing() && holds(&o.body))
-                || o.old.as_ref().is_some_and(|old| holds(&old.body))
+            (o.motion.is_closing() && holds(&o.body)) || o.old.as_ref().is_some_and(&holds)
         });
         let open = open.map(|o| &o.motion);
         let leaving = self
@@ -544,9 +580,11 @@ impl Sheets {
     /// Every body the sheets hold: the open window's, the content a travel
     /// is leaving and every window closing on another capsule.
     fn bodies_mut(&mut self) -> impl Iterator<Item = &mut SheetBody> {
-        let open = self.open.as_mut().into_iter().flat_map(|o| {
-            std::iter::once(&mut o.body).chain(o.old.as_mut().map(|old| &mut old.body))
-        });
+        let open = self
+            .open
+            .as_mut()
+            .into_iter()
+            .flat_map(|o| std::iter::once(&mut o.body).chain(o.old.as_mut()));
         let leaving = self.leaving.iter_mut().map(|l| &mut l.body);
         open.chain(leaving)
     }
@@ -558,9 +596,11 @@ impl Sheets {
             Some(Next::Sheet(request)) => Some(&mut request.body),
             _ => None,
         };
-        let open = self.open.as_mut().into_iter().flat_map(|o| {
-            std::iter::once(&mut o.body).chain(o.old.as_mut().map(|old| &mut old.body))
-        });
+        let open = self
+            .open
+            .as_mut()
+            .into_iter()
+            .flat_map(|o| std::iter::once(&mut o.body).chain(o.old.as_mut()));
         let leaving = self.leaving.iter_mut().map(|l| &mut l.body);
         for body in open.chain(leaving).chain(queued) {
             if let Some(page) = body.page_body_mut() {
@@ -660,9 +700,13 @@ impl Sheets {
             // A waiting body that kept the height of the window it took over
             // (a switch on the same capsule).
             let kept = o.body.holds_height();
+            let awaited = o.body.is_waiting();
             if o.body
                 .arrive_menu(item, theme, tree.clone(), shell, reduced, now)
             {
+                if awaited {
+                    o.motion.restart_pieces(now);
+                }
                 if kept && o.motion.travel_settled(now) {
                     // The switch finished while the app was asked: the window
                     // morphs to the menu's shape on the travel's own clock,
@@ -671,7 +715,7 @@ impl Sheets {
                         .motion
                         .frame(now, o.target, o.anchor.pill, o.anchor.surface);
                     o.motion.set_reduced(reduced);
-                    o.motion.travel(
+                    o.motion.reshape(
                         shown.rect,
                         shown.radius,
                         Shown {
@@ -728,7 +772,13 @@ impl Sheets {
     pub fn body_rect(&self, key: Key, anchor: &Anchor) -> Option<Rect> {
         let o = self.open.as_ref().filter(|o| !o.motion.is_closing())?;
         let tree = o.body.tree()?;
-        let rect = tree.rect(tree.node_by_key(key)?);
+        self.from_body(tree.rect(tree.node_by_key(key)?), anchor)
+    }
+
+    /// `rect` of the open body in the surface's coordinates.
+    #[must_use]
+    pub fn from_body(&self, rect: Rect, anchor: &Anchor) -> Option<Rect> {
+        let o = self.open.as_ref().filter(|o| !o.motion.is_closing())?;
         let at = o.place(anchor, o.body.size());
         Some(Rect {
             x: at.x + rect.x,
@@ -812,10 +862,9 @@ impl Sheets {
         open.map(|o| o.target).chain(leaving.map(|l| l.target))
     }
 
-    /// The glass of every window painted at `now`: the ones closing on other
-    /// capsules, then the open one (or closing, under `anchor`). A frame
-    /// whose window has no area paints none. What the Island's Haze paths
-    /// are built from.
+    /// The motion of every menu painted at `now`: the ones closing on other
+    /// capsules, then the open one (or closing, under `anchor`).
+    #[cfg(test)]
     #[must_use]
     pub fn glass(
         &self,
@@ -892,7 +941,7 @@ impl Sheets {
         if let Some(o) = self.open.as_mut() {
             if o.old.is_some() && o.motion.old_content(now).is_none() {
                 if let Some(mut old) = o.old.take() {
-                    old.body.flush(now);
+                    old.flush(now);
                 }
                 self.bump();
             }
@@ -951,21 +1000,21 @@ impl Sheets {
         }
         let size = body.size();
         let target = Sheets::target_of(anchor, size);
-        let fresh =
-            |motion: SheetMotion, body: SheetBody, old: Option<OldBody>, left: Rect| OpenSheet {
-                zone,
-                piece,
-                kind,
-                body,
-                motion,
-                anchor: *anchor,
-                placed: *anchor,
-                target,
-                size,
-                old,
-                left,
-                bar_until: None,
-            };
+        let fresh = |motion: SheetMotion, body: SheetBody, old: Option<SheetBody>| OpenSheet {
+            zone,
+            piece,
+            kind,
+            body,
+            motion,
+            anchor: *anchor,
+            placed: *anchor,
+            target,
+            size,
+            old,
+            bar_until: None,
+            ink: MenuInk::default(),
+            level_held: None,
+        };
         if self.open.as_ref().is_some_and(|o| o.zone == zone) {
             self.travel_in_place(fresh, body, theme, now, reduced);
         } else {
@@ -981,19 +1030,15 @@ impl Sheets {
                 let content = motion.content_shown(now);
                 motion.set_reduced(reduced);
                 motion.travel(shown.rect, shown.radius, content, theme, now);
-                let old = motion.old_content(now).is_some().then_some(OldBody {
-                    body: l.body,
-                    scroll: l.scroll,
-                    target: l.target,
-                });
-                self.open = Some(fresh(motion, body, old, l.target));
+                let old = motion.old_content(now).is_some().then_some(l.body);
+                self.open = Some(fresh(motion, body, old));
             } else {
                 let mut motion = SheetMotion::open(anchor.pill, theme, now, reduced);
                 if body.is_waiting() {
                     // A menu still being asked for: the drop holds.
                     motion.hold(now);
                 }
-                self.open = Some(fresh(motion, body, None, target));
+                self.open = Some(fresh(motion, body, None));
             }
             self.scroll = Scroll::default();
         }
@@ -1020,7 +1065,7 @@ impl Sheets {
     /// shape. `make` builds the window's new state around `body`.
     fn travel_in_place(
         &mut self,
-        make: impl FnOnce(SheetMotion, SheetBody, Option<OldBody>, Rect) -> OpenSheet,
+        make: impl FnOnce(SheetMotion, SheetBody, Option<SheetBody>) -> OpenSheet,
         body: SheetBody,
         theme: &Theme,
         now: Instant,
@@ -1045,7 +1090,7 @@ impl Sheets {
         let left = old.and_then(|mut old| match motion.old_content(now) {
             Some(s) => Some((old, s)),
             None => {
-                old.body.flush(now);
+                old.flush(now);
                 None
             }
         });
@@ -1053,37 +1098,31 @@ impl Sheets {
         // closed it: only its painting stays for the travel's first 90 ms.
         let mut previous = previous;
         previous.flush(now);
-        let previous = OldBody {
-            body: previous,
-            scroll: self.scroll.offset(),
-            target,
-        };
         // One old content at a time: whichever shows more now (ties: the
         // body that was open); the other is flushed and dropped.
         let (kept, content) = match left {
             Some((old, s)) if s.alpha > previous_shown.alpha => {
                 let mut gone = previous;
-                gone.body.flush(now);
+                gone.flush(now);
                 (old, s)
             }
             left => {
                 if let Some((mut old, _)) = left {
-                    old.body.flush(now);
+                    old.flush(now);
                 }
                 (previous, previous_shown)
             }
         };
         motion.set_reduced(reduced);
         motion.travel(shown.rect, shown.radius, content, theme, now);
-        let left = kept.target;
         let held = if motion.old_content(now).is_some() {
             Some(kept)
         } else {
             let mut kept = kept;
-            kept.body.flush(now);
+            kept.flush(now);
             None
         };
-        self.open = Some(make(motion, body, held, left));
+        self.open = Some(make(motion, body, held));
         self.scroll = Scroll::default();
     }
 
@@ -1102,10 +1141,12 @@ impl Sheets {
             anchor,
             target,
             old,
+            mut ink,
             ..
         } = o;
+        ink.close();
         if let Some(mut old) = old {
-            old.body.flush(now);
+            old.flush(now);
         }
         if !motion.is_closing() {
             let shown = motion.frame(now, target, anchor.pill, surface);
@@ -1115,13 +1156,12 @@ impl Sheets {
         self.leaving.push(Leaving {
             body,
             scroll: self.scroll.offset(),
-            hidden: self.scroll.hidden(),
             zone,
             piece,
             motion,
             target,
             pill: anchor.pill,
-            capsule: anchor.capsule,
+            ink,
         });
     }
 
@@ -1143,8 +1183,10 @@ impl Sheets {
         };
         o.body.flush(now);
         if let Some(mut old) = o.old.take() {
-            old.body.flush(now);
+            old.flush(now);
         }
+        o.ink.close();
+        o.level_held = None;
         o.motion.close(shown.rect, shown.radius, anchor.pill, now);
         self.hovering = false;
         self.bump();
@@ -1157,7 +1199,7 @@ impl Sheets {
         if let Some(mut old) = self.open.take() {
             old.body.flush(now);
             if let Some(mut left) = old.old.take() {
-                left.body.flush(now);
+                left.flush(now);
             }
             self.leaving.clear();
             self.scroll = Scroll::default();
@@ -1266,7 +1308,8 @@ impl Sheets {
     /// over the body or during its drag): the wheel scrolls the window unless
     /// it is over a slider or a menu of its own, what the window does not take
     /// goes on to the body, and a key that moves the focus scrolls to it.
-    /// `measure` is in hand for this call only.
+    /// A press off every piece closes the menu. `measure` is in hand for this
+    /// call only.
     pub fn input(
         &mut self,
         ev: &InputEvent,
@@ -1274,19 +1317,19 @@ impl Sheets {
         now: Instant,
         measure: &mut Measure<'_>,
     ) -> BodyOutcome {
-        if self.rect(anchor, now).is_none() {
-            return BodyOutcome::Keep { changed: false };
-        }
-        let at = self
-            .open
-            .as_ref()
-            .map_or(Sheets::target_of(anchor, (0.0, 0.0)), |o| {
-                o.place(anchor, o.body.size())
-            });
-        let (dx, dy) = (at.x, at.y - self.scroll.offset());
+        let scroll = self.scroll.offset();
         let Some(o) = self.open.as_mut().filter(|o| !o.motion.is_closing()) else {
             return BodyOutcome::Keep { changed: false };
         };
+        let place = o.pieces_place(anchor, scroll);
+        let ev = match pointer_at(ev) {
+            None => ev.clone(),
+            Some(at) => match aimed(o, &place, at, ev, now) {
+                Some((x, y)) => translated(ev, at.0 - x, at.1 - y),
+                None => return BodyOutcome::Close,
+            },
+        };
+        let ev = &ev;
         let pointer = !matches!(
             ev,
             InputEvent::Key { .. } | InputEvent::KeyRepeat { .. } | InputEvent::FocusLost
@@ -1304,7 +1347,7 @@ impl Sheets {
         {
             // A wheel notch scrolls two rows, not the compositor's 15 px.
             let vertical = scrolling::wheel_px(vertical, notches);
-            if !o.body.takes_wheel(x - dx, y - dy) {
+            if !o.body.takes_wheel(x, y) {
                 let before = self.scroll.offset();
                 let mut moved = self.scroll_by(vertical, now);
                 // A sideways gesture does not take the window.
@@ -1336,7 +1379,7 @@ impl Sheets {
         let Some(o) = self.open.as_mut() else {
             return BodyOutcome::Keep { changed: false };
         };
-        let outcome = o.body.input(&translated(ev, dx, dy), now, measure);
+        let outcome = o.body.input(ev, now, measure);
         self.retarget(now);
         if focus.is_some_and(|before| before != self.focus_mark()) {
             self.reveal_focus(now);
@@ -1513,6 +1556,13 @@ impl Sheets {
         }
     }
 
+    /// The height the minimized windows on screen take (not closing).
+    #[must_use]
+    pub fn kept_target_h(&self) -> Option<f32> {
+        let o = self.open.as_ref().filter(|o| !o.motion.is_closing())?;
+        matches!(o.body, SheetBody::Kept(_)).then(|| o.body.size().1)
+    }
+
     /// The pointer is no longer over the body: its hover ends.
     pub fn leave_body(&mut self, now: Instant, measure: &mut Measure<'_>) {
         if !std::mem::take(&mut self.hovering) {
@@ -1571,7 +1621,7 @@ impl Sheets {
         if let Some(o) = self.open.as_mut() {
             o.body.layout(lay);
             if let Some(old) = o.old.as_mut() {
-                old.body.layout(lay);
+                old.layout(lay);
             }
         }
         for l in &mut self.leaving {
@@ -1579,109 +1629,86 @@ impl Sheets {
         }
     }
 
-    /// How the bodies are painted at `now`: one entry per window closing on
-    /// another capsule (in `leaving`'s order, `None` for one that is not
-    /// shown) and the open one's. Each body sits at its window's target,
-    /// clipped to its frame's rounded rect, at the frame's content opacity and
-    /// blur: the clip reveals the body, it is not scaled with the window.
-    fn looks(&self, anchor: &Anchor, now: Instant) -> (Vec<Option<Look>>, Option<Look>) {
-        let surface = anchor.surface;
-        let leaving = self
-            .leaving
-            .iter()
-            .map(|l| {
-                if l.motion.closed(now) {
-                    return None;
-                }
-                let frame = l.motion.frame(now, l.target, l.pill, surface);
-                (frame.rect.w > 0.0 && frame.rect.h > 0.0).then(|| Look {
-                    frame,
-                    at: (l.target.x, l.target.y - l.scroll),
-                    layer: blur_layer(
-                        l.motion.start_rect(),
-                        frame.blur,
-                        l.capsule,
-                        l.pill,
-                        surface,
-                    ),
-                })
-            })
-            .collect();
-        let open = self.open.as_ref().and_then(|o| {
-            let frame = self.frame(anchor, now)?;
-            if frame.rect.w <= 0.0 || frame.rect.h <= 0.0 {
-                return None;
-            }
-            let target = o.place(anchor, o.body.size());
-            let at = (target.x, target.y - self.scroll.offset());
-            let layer = if o.motion.is_closing() {
-                blur_layer(
-                    o.motion.start_rect(),
-                    frame.blur,
-                    anchor.capsule,
-                    anchor.pill,
-                    surface,
-                )
-            } else {
-                (cover(&[o.left, target], surface), frame.blur)
-            };
-            Some(Look { frame, at, layer })
-        });
-        (leaving, open)
+    /// Ends an ink wait that is over at `now` and, the first time the open
+    /// menu has bare text laid out, starts one: the opening's number and
+    /// the place the menu will fill under `anchor`.
+    pub fn ask_ink(&mut self, anchor: &Anchor, now: Instant) -> Option<(u64, Rect)> {
+        let o = self.open.as_mut().filter(|o| !o.motion.is_closing())?;
+        o.ink.expire(now);
+        if !(o.ink.is_unasked() && o.body.writes_bare(now)) {
+            return None;
+        }
+        let at = o.place(anchor, o.body.size());
+        Some((o.ink.ask(now), at))
     }
 
-    /// Paints the windows' bodies: the ones closing on other capsules
-    /// (towards their pills) under the open one. The glass is not here: the
-    /// Island paints it, joined to the capsules, before the bar
-    /// ([`Sheets::glass`]). An open window then draws the content it is
-    /// leaving and the new body, each at its own opacity and blur, sitting at
-    /// its own window's target: the rect reveals them rather than carrying
-    /// them.
+    /// Hands the open menu the answer to `opening`; whether it awaited it.
+    pub fn answer_ink(&mut self, opening: u64, grid: Option<&LumaGrid>, shadow: f32) -> bool {
+        self.open
+            .as_mut()
+            .is_some_and(|o| o.ink.answer(opening, grid, shadow))
+    }
+
+    /// Writes `head` over `item`'s menu window, open or closing under it.
+    pub fn set_tray_head(&mut self, item: &ItemId, head: &TrayHead, now: Instant) {
+        let open = self.open.as_mut().map(|o| &mut o.body);
+        let leaving = self.leaving.iter_mut().map(|l| &mut l.body);
+        for body in open.into_iter().chain(leaving) {
+            if let SheetBody::TrayMenu(menu) = body {
+                if menu.item() == item {
+                    menu.set_head(head.clone(), now);
+                }
+            }
+        }
+    }
+
+    /// Paints the menus' pieces: the ones closing on other capsules (towards
+    /// their pills) under the open one, then its scroll bar. The glass under
+    /// them is the compositor's ([`Sheets::piece_shapes`]).
     pub fn paint(&mut self, painter: &mut Painter, anchor: &Anchor, now: Instant) {
-        let (leaving, open) = self.looks(anchor, now);
-        let thumb = self.thumb_rect(anchor, now);
-        for (l, look) in self.leaving.iter_mut().zip(leaving) {
-            if let Some(look) = look {
-                painter.soft_scroll(look.frame.rect, look.frame.radius, l.hidden, &mut |p| {
-                    paint_look(p, &look, &mut |p| l.body.paint(p, now));
-                });
-            }
+        for l in &mut self.leaving {
+            let place = l.pieces_place(anchor.surface);
+            let shown = pieces::menu_pieces(&l.body, &l.motion, &place, now);
+            pieces::paint_menu(painter, &mut l.body, &l.ink, &shown, now);
         }
-        let Some(look) = open else {
-            return;
-        };
-        let Some(o) = self.open.as_mut() else {
-            return;
-        };
-        let Look { frame, layer, .. } = look;
-        if !o.motion.is_closing() {
-            if let (Some(old), Some(shown)) = (o.old.as_mut(), o.motion.old_content(now)) {
-                let at = (old.target.x, old.target.y - old.scroll);
-                paint_content(
-                    painter,
-                    frame.rect,
-                    frame.radius,
-                    at,
-                    shown.alpha,
-                    (layer.0, shown.blur),
-                    &mut |p| old.body.paint(p, now),
-                );
-            }
+        let scroll = self.scroll.offset();
+        if let Some(o) = self.open.as_mut() {
+            let place = o.pieces_place(anchor, scroll);
+            let shown = pieces::menu_pieces(&o.body, &o.motion, &place, now);
+            pieces::paint_menu(painter, &mut o.body, &o.ink, &shown, now);
         }
-        // A closing window keeps its scroll, so its edges stay soft.
-        let hidden = self.scroll.hidden();
-        painter.soft_scroll(frame.rect, frame.radius, hidden, &mut |p| {
-            paint_look(p, &look, &mut |p| o.body.paint(p, now));
-        });
-        if let Some(thumb) = thumb {
-            painter.push_clip(frame.rect, frame.radius);
-            painter.push_state();
-            painter.opacity(frame.content);
+        if let Some(thumb) = self.thumb_rect(anchor, now) {
             let color = painter.color(Role::ControlHover);
             painter.fill_rounded(thumb, THUMB_RADIUS, color);
-            painter.pop_state();
-            painter.pop_clip();
         }
+    }
+
+    /// The glass of every menu's pieces at `now`, as rounded rects of the
+    /// surface: what the compositor blurs and shades. Bare text has none.
+    #[must_use]
+    pub fn piece_shapes(
+        &self,
+        anchor: Option<&Anchor>,
+        surface: (f32, f32),
+        now: Instant,
+    ) -> Vec<(Rect, f32)> {
+        // The open menu's before those on their way out, and the pieces an
+        // edge cuts after every whole one: past the compositor's limit the
+        // region drops them from the end.
+        let mut shown = Vec::new();
+        if let (Some(o), Some(anchor)) = (&self.open, anchor) {
+            let place = o.pieces_place(anchor, self.scroll.offset());
+            shown.extend(pieces::menu_pieces(&o.body, &o.motion, &place, now));
+            if matches!(o.body, SheetBody::Kept(_)) {
+                pieces::outermost_first(&mut shown);
+            }
+        }
+        for l in &self.leaving {
+            let place = l.pieces_place(surface);
+            shown.extend(pieces::menu_pieces(&l.body, &l.motion, &place, now));
+        }
+        shown.sort_by_key(pieces::Piece::is_cut);
+        pieces::glass_shapes(&shown).collect()
     }
 
     /// Whether the capsule's changes at `now` are the bar's slide (tests).
@@ -1759,9 +1786,11 @@ impl Sheets {
     pub fn wants_frame(&self, now: Instant) -> bool {
         let open = self.open.as_ref().is_some_and(|o| {
             o.motion.wants_frame(now)
+                || o.ink.is_waiting()
                 || o.motion.closed(now)
                 || o.old.is_some()
                 || o.body.is_animating(now)
+                || o.body.headed() && o.motion.head_moving(now)
                 || o.bar_until.is_some_and(|until| now < until)
         });
         let folding = !self.leaving.is_empty();
@@ -1793,142 +1822,45 @@ impl Sheets {
     }
 }
 
-/// The blur's reach past a window's edge, in logical px: three times the
-/// close's blur.
-const BLUR_REACH: f32 = 36.0;
-/// The grid the blur layer's edges are cut to, in logical px, so the layer
-/// keeps its pixel size while the pill and the capsule slide a little.
-const LAYER_GRID: f32 = 32.0;
+/// A point no node of a body is under.
+pub(crate) const OFF_BODY: (f32, f32) = (-9999.0, -9999.0);
 
-/// The offscreen layer a closing window's body paints through, with its blur
-/// `sigma` in logical px (0 for a window that is not blurred). The layer
-/// holds the window as it was shown, the capsule it hung from, the pill it
-/// heads to and the blur's reach, on a grid, whole through the close so its
-/// images are made once.
-fn blur_layer(
-    start: Rect,
-    sigma: f32,
-    capsule: Rect,
-    pill: Rect,
-    surface: (f32, f32),
-) -> (Rect, f32) {
-    if sigma <= 0.0 {
-        return (pill, 0.0);
-    }
-    (cover(&[start, pill, capsule], surface), sigma)
-}
-
-/// The room a blurred layer needs for `rects`: their union plus
-/// [`BLUR_REACH`], its edges cut to [`LAYER_GRID`] and to the surface.
-fn cover(rects: &[Rect], surface: (f32, f32)) -> Rect {
-    let low = |edge: fn(&Rect) -> f32| rects.iter().map(edge).fold(f32::INFINITY, f32::min);
-    let high = |edge: fn(&Rect) -> f32| rects.iter().map(edge).fold(f32::NEG_INFINITY, f32::max);
-    let (x0, y0) = (low(|r| r.x) - BLUR_REACH, low(|r| r.y) - BLUR_REACH);
-    let (x1, y1) = (
-        high(|r| r.x + r.w) + BLUR_REACH,
-        high(|r| r.y + r.h) + BLUR_REACH,
-    );
-    if !(x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite()) {
-        return Rect {
-            x: 0.0,
-            y: 0.0,
-            w: 0.0,
-            h: 0.0,
-        };
-    }
-    let down = |v: f32| (v / LAYER_GRID).floor() * LAYER_GRID;
-    let up = |v: f32| (v / LAYER_GRID).ceil() * LAYER_GRID;
-    let (x1, y1) = (
-        up(x1).min(surface.0).max(0.0),
-        up(y1).min(surface.1).max(0.0),
-    );
-    let (x0, y0) = (down(x0).max(0.0).min(x1), down(y0).max(0.0).min(y1));
-    Rect {
-        x: x0,
-        y: y0,
-        w: (x1 - x0).max(0.0),
-        h: (y1 - y0).max(0.0),
-    }
-}
-
-/// A content's blur under this (logical px) is drawn plain.
-const MIN_CONTENT_BLUR_PX: f32 = 0.05;
-
-/// What one window's body is painted with at a frame.
-#[derive(Clone, Copy, Debug)]
-struct Look {
-    /// The window's frame: its rect and radius clip the body, its content
-    /// and blur dress it.
-    frame: DropFrame,
-    /// The body's origin in the surface, the scroll taken off.
+/// The point of `o`'s body for `ev`'s pointer, at `at` on the surface; `None`
+/// for a press off every piece. A drag of a lying slider goes on past its row.
+fn aimed(
+    o: &mut OpenSheet,
+    place: &Place,
     at: (f32, f32),
-    /// The blur layer and the blur (0: none).
-    layer: (Rect, f32),
-}
-
-/// Paints one window's body under one rounded clip of its frame, at the
-/// frame's content opacity and blur.
-fn paint_look(painter: &mut Painter, look: &Look, body: &mut dyn FnMut(&mut Painter)) {
-    let DropFrame {
-        rect,
-        radius,
-        content,
-        ..
-    } = look.frame;
-    paint_content(painter, rect, radius, look.at, content, look.layer, body);
-}
-
-/// Paints one body under one rounded clip of `view`, translated to `at`, at
-/// `alpha`.
-fn paint_body(
-    painter: &mut Painter,
-    view: Rect,
-    radius: f32,
-    at: (f32, f32),
-    alpha: f32,
-    paint: &mut dyn FnMut(&mut Painter),
-) {
-    painter.push_clip(view, radius);
-    painter.push_state();
-    painter.translate(at.0, at.1);
-    painter.opacity(alpha);
-    paint(painter);
-    painter.pop_state();
-    painter.pop_clip();
-}
-
-/// Paints one content of a travelling window: under one rounded clip of
-/// `rect`, at `at`, at `alpha`. Below 0.05 px of blur it is plain; otherwise
-/// the clip is set outside the blur's layer (the composite honours it) and the
-/// content goes through [`Painter::blurred`] over `blur.0`.
-fn paint_content(
-    painter: &mut Painter,
-    rect: Rect,
-    radius: f32,
-    at: (f32, f32),
-    alpha: f32,
-    blur: (Rect, f32),
-    body: &mut dyn FnMut(&mut Painter),
-) {
-    if alpha <= 0.0 {
-        return;
+    ev: &InputEvent,
+    now: Instant,
+) -> Option<(f32, f32)> {
+    let shown = pieces::menu_pieces(&o.body, &o.motion, place, now);
+    let aim = match o.body.tree() {
+        Some(tree) => aim(&shown, tree, at, &mut o.level_held, o.body.held(), ev),
+        None => Aim::Outside,
+    };
+    match aim {
+        Aim::At(x, y) => Some((x, y)),
+        _ if o.body.held() => Some((at.0 - place.window.x, at.1 - place.window.y + place.scroll)),
+        // A quick press where a piece is still on its way to closes nothing.
+        Aim::Outside
+            if matches!(ev, InputEvent::PointerPress { .. })
+                && !(o.motion.wants_frame(now) && place.window.contains(at.0, at.1)) =>
+        {
+            None
+        }
+        _ => Some(OFF_BODY),
     }
-    let (layer, sigma) = blur;
-    if sigma < MIN_CONTENT_BLUR_PX {
-        paint_body(painter, rect, radius, at, alpha, body);
-        return;
+}
+
+pub(crate) fn pointer_at(ev: &InputEvent) -> Option<(f32, f32)> {
+    match *ev {
+        InputEvent::PointerMotion { x, y }
+        | InputEvent::PointerPress { x, y, .. }
+        | InputEvent::PointerRelease { x, y, .. }
+        | InputEvent::Axis { x, y, .. } => Some((x, y)),
+        _ => None,
     }
-    painter.push_clip(rect, radius);
-    painter.push_state();
-    painter.opacity(alpha);
-    painter.blurred(layer, sigma, &mut |p| {
-        p.push_state();
-        p.translate(at.0, at.1);
-        body(p);
-        p.pop_state();
-    });
-    painter.pop_state();
-    painter.pop_clip();
 }
 
 /// `holder` when it wants pictures at `now`.
@@ -2133,82 +2065,6 @@ mod tests {
         assert_eq!(sheets.held_piece(at + ms(200)), None);
     }
 
-    fn closing(reduced: bool, t0: Instant) -> SheetMotion {
-        let pill = r(1040.0, 14.0, 60.0, 28.0);
-        let mut m = SheetMotion::open(pill, &Theme::dark(), t0, reduced);
-        m.close(
-            r(930.0, 56.0, 240.0, 236.0),
-            20.0,
-            pill,
-            t0 + Duration::from_millis(400),
-        );
-        m
-    }
-
-    #[test]
-    fn a_closing_window_paints_through_one_layer_for_its_whole_close() {
-        let t0 = Instant::now();
-        let pill = r(1040.0, 14.0, 60.0, 28.0);
-        let capsule = r(905.0, 8.0, 265.0, 40.0);
-        let surface = (1920.0, 560.0);
-        let m = closing(false, t0);
-        let from = m.start_rect();
-        let (layer, sigma) = blur_layer(from, 6.0, capsule, pill, surface);
-        assert!(sigma > 0.0);
-        // The window as shown, the capsule, the pill and the blur's reach are
-        // inside it, on the grid.
-        let (w, h) = (layer.w, layer.h);
-        assert!(layer.x <= from.x - 36.0 && layer.x + w >= from.x + from.w + 36.0);
-        assert!(layer.y + h >= from.y + from.h + 36.0);
-        assert_eq!((layer.x % 32.0, layer.y % 32.0), (0.0, 0.0));
-        assert_eq!(blur_layer(from, 6.0, capsule, pill, surface).0, layer);
-        // The pill and the capsule sliding a little keep the layer's size.
-        let moved = r(pill.x + 7.0, pill.y, pill.w + 5.0, pill.h);
-        let wider = r(capsule.x - 4.0, capsule.y, capsule.w + 4.0, capsule.h);
-        assert_eq!(blur_layer(from, 6.0, wider, moved, surface).0, layer);
-        // No blur, no layer: the body draws plain.
-        assert_eq!(blur_layer(from, 0.0, capsule, pill, surface).1, 0.0);
-    }
-
-    #[test]
-    fn a_layer_is_never_larger_than_the_surface() {
-        let t0 = Instant::now();
-        let pill = r(1040.0, 14.0, 60.0, 28.0);
-        let capsule = r(900.0, 8.0, 270.0, 40.0);
-        let m = closing(false, t0);
-        let (layer, _) = blur_layer(m.start_rect(), 6.0, capsule, pill, (400.0, 200.0));
-        assert!(layer.x >= 0.0 && layer.y >= 0.0);
-        assert!(layer.x + layer.w <= 400.0 && layer.y + layer.h <= 200.0);
-        // A pill beyond the surface leaves an empty layer, drawn plain.
-        let far = r(5000.0, 5000.0, 1.0, 1.0);
-        let (gone, _) = blur_layer(m.start_rect(), 6.0, far, far, (100.0, 100.0));
-        assert!(gone.w >= 0.0 && gone.h >= 0.0);
-    }
-
-    #[test]
-    fn the_travel_layer_covers_both_bodies_on_the_grid() {
-        let surface = (1920.0, 1080.0);
-        let old = r(930.0, 56.0, 240.0, 236.0);
-        let new = r(800.0, 56.0, 360.0, 300.0);
-        let layer = cover(&[old, new], surface);
-        for body in [old, new] {
-            assert!(layer.x <= body.x - BLUR_REACH);
-            assert!(layer.y <= body.y - BLUR_REACH);
-            assert!(layer.x + layer.w >= body.x + body.w + BLUR_REACH);
-            assert!(layer.y + layer.h >= body.y + body.h + BLUR_REACH);
-        }
-        for edge in [layer.x, layer.y, layer.x + layer.w, layer.y + layer.h] {
-            assert_eq!(edge % LAYER_GRID, 0.0, "{layer:?}");
-        }
-        assert!(layer.x >= 0.0 && layer.y >= 0.0);
-        assert!(layer.x + layer.w <= surface.0 && layer.y + layer.h <= surface.1);
-        // The order does not matter, and a body beside the surface's edge is
-        // cut to it.
-        assert_eq!(cover(&[new, old], surface), layer);
-        let cut = cover(&[old, new], (1000.0, 200.0));
-        assert!(cut.x + cut.w <= 1000.0 && cut.y + cut.h <= 200.0);
-    }
-
     fn zoned(sheets: &mut Sheets, zone: usize, piece: Key, anchor: &Anchor, now: Instant) {
         let body = WorkspacesBody::new(
             &Theme::dark(),
@@ -2389,56 +2245,5 @@ mod tests {
         assert!(sheets.is_leaving());
         assert_eq!(sheets.held_pieces(t1), [bell]);
         assert_eq!(sheets.held_pieces(t1 + ms(50)), [bell]);
-    }
-
-    #[test]
-    fn the_body_is_clipped_to_the_drop_and_blurred_while_opening() {
-        let t0 = Instant::now();
-        let (sheets, anchor) = bare_open(Key::named("volume"), t0);
-        // At 70 % of the open the window is drawn, its content is coming in
-        // and its blur is going out.
-        let now = t0 + ms(203);
-        let frame = sheets.frame(&anchor, now).expect("shown");
-        assert!(frame.drawn && frame.content > 0.0 && frame.blur > 0.0);
-        let (_, open) = sheets.looks(&anchor, now);
-        let look = open.expect("a body look");
-        assert_eq!(look.frame, frame, "the clip is the frame's rect and radius");
-        let target = Sheets::target_of(
-            &anchor,
-            sheets.open.as_ref().map_or((0.0, 0.0), |o| o.body.size()),
-        );
-        assert_eq!(look.at, (target.x, target.y), "laid out at its target");
-        assert_eq!(look.layer.1, frame.blur);
-        assert!(look.layer.0.w > 0.0 && look.layer.0.h > 0.0);
-        assert!(
-            look.layer.0.x <= target.x - BLUR_REACH,
-            "the layer holds the body"
-        );
-        // A liquid-only frame has a clip of the bulb and no content.
-        let early = sheets.looks(&anchor, t0 + ms(63)).1.expect("a look");
-        assert!(!early.frame.drawn);
-        assert_eq!(early.frame.content, 0.0);
-    }
-
-    #[test]
-    fn a_closing_body_stays_at_its_target_while_its_clip_shrinks() {
-        let t0 = Instant::now();
-        let (mut sheets, anchor) = bare_open(Key::named("volume"), t0);
-        let settled = t0 + ms(600);
-        let size = sheets.open.as_ref().map_or((0.0, 0.0), |o| o.body.size());
-        let target = Sheets::target_of(&anchor, size);
-        sheets.close(&anchor, settled);
-        let mut sizes = Vec::new();
-        for n in [0, 38, 75, 100] {
-            let look = sheets
-                .looks(&anchor, settled + ms(n))
-                .1
-                .expect("a look while it gathers");
-            assert_eq!(look.at.0, target.x, "+{n} ms: not scaled");
-            assert_eq!(look.at.1, target.y, "+{n} ms");
-            assert!(look.frame.drawn);
-            sizes.push(look.frame.rect.w);
-        }
-        assert!(sizes.windows(2).all(|w| w[1] < w[0]), "{sizes:?}");
     }
 }

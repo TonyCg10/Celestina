@@ -1,21 +1,16 @@
 //! The app's part of the windows kept in the Island (CEL-D-049): their list
-//! and pictures, where a minimize flies to, and the thumbnails' surface.
+//! and pictures, where a minimize flies to, and the menu of thumbnails.
 
 use std::time::Instant;
 
 use celestina_settings::shell_file::{Duty, Settings};
 use celestina_shell::melibea::BubbleAnchor;
-use celestina_wayland::{InputEvent, Margin, OutputId, RuntimeCtl, SurfaceCtl, SurfaceId};
+use celestina_wayland::{RuntimeCtl, SurfaceId};
 
-use super::{drop_area::on_output, focused_output, App};
+use super::{drop_area::on_output, focused_output, App, Islands};
 use crate::{
-    capture, catcher,
-    message::Message,
-    shelf::{
-        self,
-        scrim::{self, Act, Place},
-        Kept,
-    },
+    capture,
+    shelf::{self, body::Act, Kept},
 };
 
 impl App {
@@ -46,6 +41,14 @@ impl App {
     /// Runs `call` with what the app holds now. A closure, so that the borrows
     /// are seen to be of separate fields.
     pub(super) fn ask_kept<T>(&mut self, call: impl FnOnce(&mut Kept, &shelf::Cx<'_>) -> T) -> T {
+        self.with_kept(|kept, _, cx| call(kept, cx))
+    }
+
+    /// [`App::ask_kept`] with the Islands at hand.
+    fn with_kept<T>(
+        &mut self,
+        call: impl FnOnce(&mut Kept, &mut Islands, &shelf::Cx<'_>) -> T,
+    ) -> T {
         let theme = self.theme();
         let cx = shelf::Cx {
             bubbles: &self.bubbles_state,
@@ -57,7 +60,7 @@ impl App {
             now: Instant::now(),
             reduced: self.appearance.reduced_motion,
         };
-        call(&mut self.kept, &cx)
+        call(&mut self.kept, &mut self.islands, &cx)
     }
 
     pub(super) fn apply_kept(&mut self, outcome: shelf::Outcome, ctl: &mut RuntimeCtl<'_>) {
@@ -71,7 +74,7 @@ impl App {
     }
 
     /// Everything the kept windows asked for but the close and the frame: the
-    /// surface to draw again, which the caller asks for.
+    /// Island to draw again, which the caller asks for.
     #[must_use]
     pub(super) fn carry_out_kept(&mut self, outcome: shelf::Outcome) -> Option<SurfaceId> {
         // Every field is named: a new one cannot be left out unnoticed.
@@ -104,7 +107,7 @@ impl App {
         if let Some(due) = due {
             self.arm_shot_timer(due);
         }
-        redraw
+        redraw.then(|| self.islands.kept_open()).flatten()
     }
 
     /// Where a window minimized now flies to: the stack on the Island of the
@@ -116,12 +119,10 @@ impl App {
         on_output(name, rect)
     }
 
-    /// The thumbnails open under the Island on `island`; again closes them, and
-    /// those open on another output move to this one.
-    /// Whatever page the Island shows closes first: it holds the keyboard.
-    pub(super) fn open_kept(&mut self, island: SurfaceId, ctl: &mut RuntimeCtl<'_>) {
-        let output = self.islands.output_of(island);
-        let here = output.is_some_and(|output| self.kept.open_on(output));
+    /// The thumbnails open under the Island on `surface`; again closes them,
+    /// and those open on another output move to this one.
+    pub(super) fn open_kept(&mut self, surface: SurfaceId, ctl: &mut RuntimeCtl<'_>) {
+        let here = self.islands.kept_open() == Some(surface);
         self.close_kept(ctl);
         if here {
             return;
@@ -130,123 +131,57 @@ impl App {
             tracing::info!("kept windows: not opened now");
             return;
         }
-        let Some(output) = output else {
+        let Some(mut at) = ctl.surface(surface) else {
             return;
         };
-        if let (Some(slot), Some(mut surface)) = (
-            self.islands.slots.iter_mut().find(|s| s.surface == island),
-            ctl.surface(island),
-        ) {
-            if slot.island.anything_open() {
-                slot.island
-                    .command(&crate::command::Verb::IslandClose, &mut surface);
+        let opened = self.with_kept(|kept, islands, cx| {
+            islands
+                .get_mut(surface)
+                .is_some_and(|island| island.open_kept(|place| kept.body(place, cx), &mut at))
+        });
+        if opened {
+            tracing::info!(windows = self.kept.count(), "kept windows: opened");
+        }
+    }
+
+    pub(super) fn close_kept(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        for slot in &mut self.islands.slots {
+            if let Some(mut surface) = ctl.surface(slot.surface) {
+                slot.island.close_kept(&mut surface);
             }
         }
-        let Some(place) = self.kept_place(output) else {
+    }
+
+    /// The frame's part before the Island on `surface` draws: its open
+    /// thumbnails take what the windows are now.
+    pub(super) fn fill_kept(&mut self, surface: SurfaceId) {
+        if self.islands.kept_open() != Some(surface) {
+            return;
+        }
+        let Some(shared) = self.painter.clone() else {
             return;
         };
-        let name = self
-            .outputs
-            .iter()
-            .find(|o| o.id == output)
-            .map_or_else(String::new, |o| o.name.clone());
-        // The catcher first: surfaces of a layer stack in the order made.
-        let made = ctl
-            .create_layer_surface(catcher::spec(output))
-            .and_then(|under| {
-                let size =
-                    self.ask_kept(|kept, cx| place.grid(kept.count(), cx.settings, cx.theme).size);
-                match ctl.create_layer_surface(scrim::spec(output, size)) {
-                    Ok(surface) => Ok((surface, under)),
-                    Err(err) => {
-                        ctl.destroy_surface(under);
-                        Err(err)
-                    }
-                }
-            });
-        let (surface, under) = match made {
-            Ok(made) => made,
-            Err(err) => {
-                tracing::error!(output = %name, %err, "kept windows: no surface");
-                return;
-            }
-        };
-        if let Some(mut scrim) = ctl.surface(surface) {
-            scrim.set_layer_margin(Margin {
-                top: i32::try_from(place.top).unwrap_or(0),
-                right: 0,
-                bottom: 0,
-                left: 0,
-            });
-        }
-        tracing::info!(output = %name, windows = self.kept.count(), "kept windows: opened");
-        self.ask_kept(|kept, cx| kept.open((output, name), surface, under, place, cx));
-    }
-
-    /// Whether the thumbnails were open.
-    pub(super) fn close_kept(&mut self, ctl: &mut RuntimeCtl<'_>) -> bool {
-        let Some(open) = self.kept.close() else {
-            return false;
-        };
-        for surface in [open.surface, open.catcher] {
-            // Those of an unplugged output went with it.
-            if ctl.surface(surface).is_some() {
-                ctl.destroy_surface(surface);
-            }
-        }
-        tracing::info!(output = %open.output_name, "kept windows: closed");
-        true
-    }
-
-    /// The thumbnails' place under the Island of `output` as it is now.
-    fn kept_place(&self, output: OutputId) -> Option<Place> {
-        let info = self.outputs.iter().find(|o| o.id == output)?;
-        let rest = self.islands.island_of(output)?.rest_rect();
-        let settings = &self.settings.current().island;
-        Some(Place::under(rest.y + rest.h, info.logical_size, settings))
-    }
-
-    /// The Island of `output` drew: the thumbnails stay under it.
-    pub(super) fn kept_under(&mut self, output: Option<OutputId>) {
-        let Some(output) = output.filter(|_| self.kept.scrim().is_some()) else {
+        let Ok(mut painter) = shared.try_borrow_mut() else {
             return;
         };
-        if let Some(place) = self.kept_place(output) {
-            let moved = self.kept.follow(output, place);
-            self.post_shelf_redraw(moved.into_iter().collect());
-        }
+        self.with_kept(|kept, islands, cx| {
+            if let Some(island) = islands.get_mut(surface) {
+                island.fill_kept(|body, place| kept.fill(body, place, &mut painter, cx));
+            }
+        });
     }
 
-    /// An input on the thumbnails or on what lies under them; whether it was
-    /// theirs.
-    pub(super) fn kept_input(&mut self, ev: &InputEvent, ctl: &mut SurfaceCtl<'_>) -> bool {
-        let Some(open) = self.kept.scrim() else {
-            return false;
-        };
-        let surface = ctl.id();
-        if open.catcher == surface {
-            if catcher::closes(ev) {
-                self.post(Message::KeptClose);
-            }
-            return true;
-        }
-        if open.surface != surface {
-            return false;
-        }
-        let output = open.output_name.clone();
-        match self.kept.input(ev, Instant::now()) {
-            Some(Act::Restore { window, from }) => {
+    /// A thumbnail was used on the output of the Island on `surface`.
+    pub(super) fn kept_act(&mut self, act: Act, surface: SurfaceId) {
+        match act {
+            Act::Restore { window, from } => {
+                let island = self.islands.iter().find(|s| s.surface == surface);
+                let output = island.map_or_else(String::new, |s| s.island.output().to_owned());
                 self.restore_window(window, &output, Some(from));
-                self.post(Message::KeptClose);
+                self.kept.restored(window, Instant::now());
                 self.settle_window_shots();
             }
-            Some(Act::Dismiss) => self.post(Message::KeptClose),
-            Some(Act::CloseWindow(window)) => {
-                self.close_window(window);
-                ctl.request_redraw();
-            }
-            None => ctl.request_redraw(),
+            Act::CloseWindow(window) => self.close_window(window),
         }
-        true
     }
 }

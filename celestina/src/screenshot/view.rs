@@ -1,126 +1,100 @@
-//! The capture menu's view: the subtitle, then the groups of rows with a
-//! divider between two, and the size it takes.
+//! The capture menu's view: the subtitle, the shots and the recordings as
+//! tiles and the tools as bubbles, and the size it takes.
 
-use crate::sheet::divider;
-use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, Key, Plate, View};
+use celestina_paint::{Role, Theme};
+use celestina_ui::{view, Key, View};
 
 use super::{CaptureAction, MENU_W};
 use crate::{
     copy,
-    island::view::{centred, text_style},
     pieces::screenshot,
-    sheet::subtitle::{subtitle, SUBTITLE_H},
+    sheet::{
+        subtitle::{subtitle, SUBTITLE_H},
+        tile,
+    },
 };
 
-/// A row's icon, logical px.
-const ICON: f32 = 18.0;
 /// The menu card.
 #[must_use]
 pub fn menu_key() -> Key {
     Key::named("capture-menu")
 }
 
-/// The divider before group `n` (1 or 2), with its margins.
-#[must_use]
-pub fn divider_key(n: usize) -> Key {
-    Key::indexed("capture-divider", n as u64)
-}
+/// The record group's tiles in one line.
+const RECORDS_IN_LINE: usize = 2;
 
-/// A row's label.
-#[must_use]
-pub fn label_key(action: CaptureAction) -> Key {
-    Key::indexed("capture-label", action as u64)
-}
-
-/// A row's key letter.
-#[must_use]
-pub fn hint_key(action: CaptureAction) -> Key {
-    Key::indexed("capture-hint", action as u64)
-}
-
-/// The menu's size: the subtitle, the rows, a divider (with its margins)
-/// between two groups and the body's padding (`xs` on top, `sm` below and at
-/// the sides).
+/// The menu's size: the subtitle, a line of tiles for the shots and the ones
+/// the record group takes, the line of bubbles and the body's padding (`xs` on
+/// top, `sm` below and at the sides).
 #[must_use]
 pub fn list_size(theme: &Theme, recording: bool) -> (f32, f32) {
-    let groups = CaptureAction::groups(recording);
-    let rows: usize = groups.iter().map(|group| group.len()).sum();
-    let dividers = groups.len() - 1;
-    (
-        MENU_W,
-        theme.spacing.xs
-            + SUBTITLE_H
-            + rows as f32 * theme.row_height
-            + dividers as f32 * divider::height(theme)
-            + theme.spacing.sm,
-    )
+    let [_, records, _] = CaptureAction::groups(recording);
+    let lines = 1 + records.len().div_ceil(RECORDS_IN_LINE);
+    let h = theme.spacing.xs
+        + SUBTITLE_H
+        + lines as f32 * (tile::TALL_H + tile::GAP)
+        + tile::GAP
+        + tile::BUBBLE
+        + theme.spacing.sm;
+    (MENU_W, h)
 }
 
-/// The menu; the record group is the stop row alone while `recording`.
+/// The menu; the record group is the stop tile alone while `recording`.
 #[must_use]
 pub fn view(theme: &Theme, recording: bool) -> View {
     let (w, h) = list_size(theme, recording);
-    let mut card = view::col(menu_key()).size(w, h).padding_sides(
-        theme.spacing.xs,
-        theme.spacing.sm,
-        theme.spacing.sm,
-    );
-    card = card.child(subtitle(
-        theme,
-        &screenshot::face(),
-        copy::PIECE_CAPTURE,
-        None,
-    ));
-    for (n, group) in CaptureAction::groups(recording).into_iter().enumerate() {
-        if n > 0 {
-            card = card.child(divider::divider(theme, divider_key(n)));
-        }
-        for action in group {
-            card = card.child(row(theme, *action, recording));
-        }
-    }
-    card
-}
-
-fn row(theme: &Theme, action: CaptureAction, recording: bool) -> View {
-    // The stop row is the one thing in the menu that is under way: it takes
-    // the danger tone the piece shows.
-    let ink = if recording && action == CaptureAction::Record {
-        Role::Danger
-    } else {
-        Role::TextHi
-    };
-    let row = centred(view::row(action.key()))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
-        .gap(theme.spacing.md)
-        .radius(theme.radius_button)
-        .interactive()
-        .plate(Plate::Row)
-        .focusable()
-        .child(view::icon(Key::named("capture-icon"), action.icon(recording), ICON).tint(ink))
-        .child(
-            view::text(
-                label_key(action),
-                action.label(recording),
-                text_style(theme.type_scale.body, Weight::Regular, false, ink),
-            )
-            .grow(),
+    let [shots, records, tools] = CaptureAction::groups(recording);
+    let tall = |action: &CaptureAction, in_line: usize| {
+        // The stop tile is the one thing in the menu that is under way: it
+        // takes the danger tone the piece shows.
+        let ink = if recording && *action == CaptureAction::Record {
+            Role::Danger
+        } else {
+            Role::TextHi
+        };
+        let piece = tile::tall(
+            theme,
+            action.key(),
+            action.icon(recording),
+            ink,
+            action.label(recording),
         );
-    // The stop row names no key.
-    let hint = action.hint(recording);
-    if hint.is_empty() {
-        return row;
-    }
-    row.child(view::text(
-        hint_key(action),
-        hint,
-        text_style(
-            theme.type_scale.caption,
-            Weight::Regular,
-            false,
-            Role::TextLo,
-        ),
-    ))
+        // The tiles of a line share it evenly.
+        let gaps = tile::GAP * in_line.saturating_sub(1) as f32;
+        let width = (w - 2.0 * theme.spacing.sm - gaps) / in_line.max(1) as f32;
+        tile::keyed(theme, piece, action.hint(recording), width)
+    };
+    let bubble = |action: &CaptureAction| {
+        let piece = tile::bubble(
+            theme,
+            action.key(),
+            action.icon(recording),
+            (Role::TextHi, Role::TextHi),
+            action.label(recording),
+        );
+        tile::keyed(theme, piece, action.hint(recording), tile::BUBBLE)
+    };
+    let records = records
+        .chunks(RECORDS_IN_LINE)
+        .enumerate()
+        .map(|(n, pair)| {
+            tile::line(Key::indexed("capture-records", n as u64), false)
+                .children(pair.iter().map(|a| tall(a, pair.len())))
+        });
+    view::col(menu_key())
+        .size(w, h)
+        .padding_sides(theme.spacing.xs, theme.spacing.sm, theme.spacing.sm)
+        .gap(tile::GAP)
+        .child(subtitle(
+            theme,
+            &screenshot::face(),
+            copy::PIECE_CAPTURE,
+            None,
+        ))
+        .child(
+            tile::line(Key::named("capture-shots"), false)
+                .children(shots.iter().map(|a| tall(a, shots.len()))),
+        )
+        .children(records)
+        .child(tile::line(Key::named("capture-tools"), true).children(tools.iter().map(bubble)))
 }

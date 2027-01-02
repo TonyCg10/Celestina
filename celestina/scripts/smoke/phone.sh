@@ -3,8 +3,8 @@ set -eu
 
 # Smoke phase `phone`: three nested runs turn the phone and bubbles duties on
 # against `fake-melibea.py` in a private runtime directory (CEL-2-J): one must
-# draw no frame at rest and map no surface for the kept windows until they are
-# opened (`celestina-island-scrim`, CEL-D-049), one opens and closes the
+# draw no frame at rest and map no surface for the kept windows, a menu of the
+# Island (the retired `celestina-island-scrim` and `celestina-shelf`), one opens and closes the
 # bubbles selector and answers the phone verbs, and one must log the missing
 # Melibea socket as absent exactly once. The fake is started without `nest`: `phase_cleanup`
 # (`smoke/common.sh`) stops it on every way out, TERM included.

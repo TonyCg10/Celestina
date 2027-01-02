@@ -133,6 +133,7 @@ impl Tree {
             blur_now,
             plate,
             glass_plate,
+            tile,
             children,
             ..
         } = view;
@@ -200,6 +201,7 @@ impl Tree {
         slot.at_once = at_once;
         slot.plate = plate;
         slot.glass_plate = glass_plate;
+        slot.tile = tile;
         if opacity_now {
             slot.opacity.set(opacity);
         } else {
@@ -323,6 +325,7 @@ impl Tree {
             blur_now,
             plate,
             glass_plate,
+            tile,
             children,
         } = view;
         let field = matches!(kind, ViewKind::Field { .. }).then(Field::new);
@@ -382,6 +385,7 @@ impl Tree {
             popped: fades_in,
             plate,
             glass_plate,
+            tile,
             offset_x: Animated::new(0.0),
             offset_y: Animated::new(0.0),
             lag_h: Animated::new(0.0),

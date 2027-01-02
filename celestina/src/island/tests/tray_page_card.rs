@@ -579,6 +579,78 @@ fn an_app_before_the_open_one_leaving_keeps_the_page_card_under_its_app() {
 }
 
 #[test]
+fn the_page_cards_rows_are_pieces_with_their_glass() {
+    let (mut island, t) = unfolded(1, menu(3));
+    let glass = island.shapes(t);
+    for i in 0..3 {
+        let row = card_row(&island, entry_key(i));
+        let at = centre(row);
+        let over = |r: &Rect| r.contains(at.0, at.1);
+        let pieces = island.page_pieces(t);
+        assert!(
+            pieces.iter().any(|p| p.tile.is_none() && over(&p.seen)),
+            "entry {i} is not drawn"
+        );
+        assert!(glass.iter().any(|(r, _)| over(r)), "entry {i} has no glass");
+    }
+    // They go with the card.
+    island.drop_tray_card();
+    step(&mut island, t + ms(10));
+    assert!(island
+        .page_pieces(t + ms(10))
+        .iter()
+        .all(|p| p.tile.is_some()));
+}
+
+#[test]
+fn the_page_takes_the_pointer_where_its_pieces_are_painted() {
+    use crate::island::pages::tabs::{page_of, tab_key};
+    let (mut island, t) = page_island();
+    // The last tab opens to its left; the fake text leaves its name no width,
+    // only the room beside it.
+    let last = crate::pieces::pages()
+        .map(|entry| tab_key(entry.id))
+        .filter(|key| island.page.node_by_key(*key).is_some())
+        .last()
+        .expect("tabs");
+    let id = island.page.node_by_key(last).expect("the tab");
+    let at = centre(page_rect(&island, last));
+    feed(
+        &mut island,
+        InputEvent::PointerMotion { x: at.0, y: at.1 },
+        t,
+    );
+    // The hover starts with the frame that sees it.
+    step(&mut island, t);
+    island.page_pieces(t);
+    let t = t + ms(600);
+    let painted = |island: &Island| {
+        let pieces = island.page_pieces(t);
+        pieces
+            .into_iter()
+            .find(|p| p.id == Some(id))
+            .expect("it")
+            .rect
+    };
+    let shown = painted(&island);
+    let laid = page_rect(&island, last);
+    assert!(shown.w > laid.w + 5.0, "{shown:?} opens over {laid:?}");
+    let name = (shown.x + 3.0, shown.y + shown.h / 2.0);
+    assert!(!laid.contains(name.0, name.1));
+    feed(
+        &mut island,
+        InputEvent::PointerMotion {
+            x: name.0,
+            y: name.1,
+        },
+        t,
+    );
+    assert_eq!(island.page.highlight().hovered, Some(id));
+    click_at(&mut island, name, BTN_LEFT, t);
+    assert_eq!(island.state.page(), page_of(last));
+}
+
+#[test]
 fn rows_blur_only_once_the_page_card_is_open() {
     let (mut island, t) = asked(1);
     step(&mut island, t + ms(10));
@@ -880,7 +952,7 @@ fn rows_a_card_leaves_no_room_for_go_at_once_and_never_fade_over_its_box() {
 
 #[test]
 fn a_row_switch_puts_the_rows_and_the_footer_in_place_at_once_with_no_old_box() {
-    for (from, to) in [(4, 1), (1, 4), (0, 6)] {
+    for (from, to) in [(4, 1), (1, 4), (0, 4)] {
         let (mut island, t) = page_island_of(8);
         let at = row_centre(&island, from);
         click_at(&mut island, at, BTN_RIGHT, t);

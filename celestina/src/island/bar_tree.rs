@@ -776,16 +776,6 @@ impl BarTree {
         }
     }
 
-    /// Takes the glass of the capsules of `zones` out of the painted tree
-    /// and gives it back for the others: a capsule joined to a menu window
-    /// has its glass painted once, in the window's Haze path, under the bar
-    /// (CEL-D-013). Fill, wash, stroke and the pieces are unchanged.
-    pub fn set_joined(&mut self, zones: &[usize]) {
-        for (zone, key) in zone_keys().into_iter().enumerate() {
-            self.tree.set_glassless(key, zones.contains(&zone));
-        }
-    }
-
     /// The opacity the tree paints zone `zone`'s capsule at `now`: its node's
     /// own, with its ancestors'. 1 when the zone has no node, so a glass
     /// joined to a capsule that is gone shows whole.
@@ -793,15 +783,6 @@ impl BarTree {
     pub fn capsule_opacity(&self, zone: usize, now: Instant) -> f32 {
         self.zone_node(zone)
             .map_or(1.0, |id| self.tree.effective_opacity(id, now))
-    }
-
-    /// Whether the painted tree draws zone `zone`'s capsule glass itself
-    /// (tests).
-    #[cfg(test)]
-    #[must_use]
-    pub fn tree_paints_glass(&self, zone: usize) -> bool {
-        self.zone_node(zone)
-            .is_some_and(|id| self.tree.paints_haze(id))
     }
 
     /// Hands the tree the extents the capsules are painted at `now`.
@@ -1217,31 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn a_joined_capsule_gives_its_glass_up_and_takes_it_back() {
-        with_cx(|cx| {
-            let t0 = Instant::now();
-            let mut bar = BarTree::new(&only(&["notifications"], &["brightness"]), cx.theme, false);
-            bar.update(cx, 1920.0, 140.0, t0, &mut lay());
-            let zones = [0, 3];
-            assert!(zones.iter().all(|&z| bar.tree_paints_glass(z)));
-            bar.set_joined(&[3]);
-            assert!(bar.tree_paints_glass(0), "only the joined zone");
-            assert!(!bar.tree_paints_glass(3));
-            // Its fill and its pieces are still the tree's: the opacity is
-            // the node's own.
-            assert_eq!(bar.capsule_opacity(3, t0), 1.0);
-            bar.set_joined(&[0]);
-            assert!(!bar.tree_paints_glass(0) && bar.tree_paints_glass(3));
-            bar.set_joined(&[]);
-            assert!(zones.iter().all(|&z| bar.tree_paints_glass(z)));
-            // A zone with no capsule has none to join and shows whole.
-            assert_eq!(bar.capsule_opacity(1, t0), 1.0);
-            assert!(!bar.tree_paints_glass(1));
-        });
-    }
-
-    #[test]
-    fn the_media_capsule_is_painted_hit_and_joined_like_any_zone() {
+    fn the_media_capsule_is_painted_and_hit_like_any_zone() {
         use crate::pieces::tests_support::{media_player, media_state};
 
         let media = media_state(vec![media_player(true, "Artist", "Title")]);
@@ -1290,15 +1247,10 @@ mod tests {
             );
             assert!(bar.contains(now_bar.x + 1.0, now_bar.y + 20.0, t0));
             assert_no_dead_pixel(&mut bar, &cx, now_bar, t0);
-            // The open pill and the joined glass.
+            // The open pill and the held piece.
             bar.set_open(Some(key), &[], t0);
             let (plate, held) = bar.synced_look(MEDIA_ZONE, key, t0);
             assert!(plate.is_some() && held.is_some());
-            assert!(bar.tree_paints_glass(MEDIA_ZONE));
-            bar.set_joined(&[MEDIA_ZONE]);
-            assert!(!bar.tree_paints_glass(MEDIA_ZONE) && bar.tree_paints_glass(0));
-            bar.set_joined(&[]);
-            assert!(bar.tree_paints_glass(MEDIA_ZONE));
             // Too narrow for its whole width: the piece is off the bar at
             // once, though its capsule is still fading out.
             bar.update(&cx, 900.0, 140.0, t0, &mut lay());

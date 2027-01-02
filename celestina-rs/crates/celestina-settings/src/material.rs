@@ -65,6 +65,16 @@ pub mod range {
         min: 0.0,
         max: token::clamp::KNEE_CEILING,
     };
+    /// The compositor accepts up to 40.
+    pub const HALO_BLUR: Range = Range {
+        min: 0.0,
+        max: 24.0,
+    };
+    pub const HALO_SHADOW: Range = Range { min: 0.0, max: 0.6 };
+    pub const HALO_REACH: Range = Range {
+        min: 60.0,
+        max: 320.0,
+    };
     pub const STRENGTH: Range = Range { min: 0.0, max: 1.0 };
     /// The weights the suite's font ships.
     pub const WEIGHTS: [u16; 3] = [400, 500, 600];
@@ -124,6 +134,15 @@ pub struct Plates {
     pub brightness: f32,
 }
 
+/// The soft oval behind the shell's menus: blur (a sigma, px) and shadow opacity at its
+/// middle, and how far past the pieces it goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Halo {
+    pub blur: f32,
+    pub shadow: f32,
+    pub reach: f32,
+}
+
 /// Text weight (400, 500 or 600) and the two ink alphas behind text on the liquid.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Text {
@@ -151,6 +170,7 @@ pub struct Material {
     pub contrast: Contrast,
     pub shell: Liquid,
     pub plates: Plates,
+    pub halo: Halo,
     pub text: Text,
     pub colors: Colors,
 }
@@ -218,6 +238,16 @@ impl Default for Plates {
     }
 }
 
+impl Default for Halo {
+    fn default() -> Self {
+        Self {
+            blur: token::halo::BLUR,
+            shadow: token::halo::SHADOW,
+            reach: token::halo::REACH,
+        }
+    }
+}
+
 impl Default for Text {
     fn default() -> Self {
         Self {
@@ -255,6 +285,9 @@ impl Material {
     }
     pub fn reset_plates(&mut self) {
         self.plates = Plates::default();
+    }
+    pub fn reset_halo(&mut self) {
+        self.halo = Halo::default();
     }
     pub fn reset_text(&mut self) {
         self.text = Text::default();
@@ -429,6 +462,18 @@ const FIELDS: &[(&str, Kind)] = &[
     (
         "plate_brightness",
         Kind::Float(|m| &mut m.plates.brightness, range::PLATE_BRIGHTNESS),
+    ),
+    (
+        "halo_blur",
+        Kind::Float(|m| &mut m.halo.blur, range::HALO_BLUR),
+    ),
+    (
+        "halo_shadow",
+        Kind::Float(|m| &mut m.halo.shadow, range::HALO_SHADOW),
+    ),
+    (
+        "halo_reach",
+        Kind::Float(|m| &mut m.halo.reach, range::HALO_REACH),
     ),
     ("text_weight", Kind::Weight),
     (

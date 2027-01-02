@@ -139,26 +139,6 @@ layer-rule {
     }
 }
 
-// The windows kept in the Island, opened (`celestina-island-scrim`,
-// CEL-D-049): their only background is the compositor's blur, which fades out
-// towards the surface's edges (`falloff-from "edges"`, the fork's). The shell
-// asks for no region. `dev-session.sh` drops what a niri without these words
-// refuses, and says so.
-layer-rule {
-    match namespace="^celestina-island-scrim$"
-    background-effect {
-        blur true
-        xray false
-        passes 3
-        offset 3.2
-        brightness 0.7
-        noise 0.01
-        falloff-from "edges"
-        falloff-inner 0
-        falloff-outer 120
-    }
-}
-
 // The comparison surface: the nest's terminal carries the ordinary background
 // blur — the global slight sample — so the shell's strong glass can be judged
 // against what every other surface in the session gets, side by side.

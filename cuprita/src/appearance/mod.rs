@@ -26,8 +26,8 @@ use celestina_app::{
     controls::segment_key, FieldId, ImageCx, Key, Notice, NoticeKind, UiEvent, View, ViewCx,
 };
 use celestina_settings::{
-    shell_file::{Mode, WallpaperSettings},
-    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Feel, Roundness,
+    shell_file::{Mode, WallpaperSettings, BRIGHTNESS_MAX, BRIGHTNESS_MIN, BRIGHTNESS_STEP},
+    AnimationSpeed, Appearance, ContentChange, CornerRadius, Density, EdgeHeight, Feel, Roundness,
     ScrollEdgeMode, ShadeStrength, TextScale,
 };
 
@@ -137,6 +137,41 @@ pub fn edge_height_key() -> Key {
 
 pub fn shade_key() -> Key {
     Key::named("cuprita-appearance-shade")
+}
+
+pub fn brightness_key() -> Key {
+    Key::named("cuprita-appearance-brightness")
+}
+
+/// The top level of the brightness slider.
+pub fn brightness_steps() -> u8 {
+    brightness_level(BRIGHTNESS_MAX)
+}
+
+/// The slider level of a wallpaper's brightness, and back.
+pub fn brightness_level(percent: u8) -> u8 {
+    percent.saturating_sub(BRIGHTNESS_MIN) / BRIGHTNESS_STEP
+}
+
+pub fn brightness_at(level: u8) -> u8 {
+    BRIGHTNESS_MIN + level.min(brightness_steps()) * BRIGHTNESS_STEP
+}
+
+/// The slider level of the corners' radius, and back.
+pub fn corner_level(radius: CornerRadius) -> u8 {
+    level(radius.get(), CornerRadius::MIN, CornerRadius::STEP)
+}
+
+pub fn corner_at(level: u8) -> CornerRadius {
+    CornerRadius::new(CornerRadius::MIN + u16::from(level) * CornerRadius::STEP)
+}
+
+pub fn corner_radius_key() -> Key {
+    Key::named("cuprita-appearance-corner-radius")
+}
+
+pub fn corners_fullscreen_key() -> Key {
+    Key::named("cuprita-appearance-corners-fullscreen")
 }
 
 pub fn motion_key() -> Key {
@@ -636,6 +671,14 @@ impl Page {
         self.state.wallpaper()?.ok()?.outputs.get(output).cloned()
     }
 
+    /// The brightness `output`'s picture is shown at, percent.
+    pub fn brightness_of(&self, output: &str) -> u8 {
+        self.state
+            .wallpaper()
+            .and_then(Result::ok)
+            .map_or(BRIGHTNESS_MAX, |wallpaper| wallpaper.brightness_of(output))
+    }
+
     /// Enter in the folder's field: the typed path becomes the folder when
     /// the shell would keep it.
     fn commit_folder(&mut self) -> Reaction {
@@ -681,6 +724,16 @@ impl Page {
             self.change(Change::EdgeHeight(height_at(level)));
         } else if key == shade_key() {
             self.change(Change::ShadeStrength(shade_at(level)));
+        } else if key == corner_radius_key() {
+            self.change(Change::CornerRadius(corner_at(level)));
+        } else if key == brightness_key() {
+            let Some(output) = self.current_output() else {
+                return Reaction::No;
+            };
+            self.change(Change::Brightness {
+                output,
+                percent: brightness_at(level),
+            });
         } else {
             return Reaction::No;
         }
@@ -704,6 +757,15 @@ impl Page {
             // disabled, and nothing is saved.
             if !self.state.forced() {
                 self.change(Change::ReducedMotion(!appearance.reduced_motion));
+            }
+            return Reaction::Yes;
+        }
+        if key == corners_fullscreen_key() {
+            // Disabled while the corners are straight: there is no curve to
+            // keep over anything.
+            if appearance.corners.radius.get() > 0 {
+                let on = !appearance.corners.over_fullscreen;
+                self.change(Change::CornersOverFullscreen(on));
             }
             return Reaction::Yes;
         }

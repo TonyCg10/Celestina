@@ -20,7 +20,7 @@ use celestina_core::{atomic_file, xdg};
 use celestina_settings::{
     env_forces_reduced_motion, load_stored, load_stored_strict, save,
     shell_file::{self, Mode, Settings, UpdateError, WallpaperSettings},
-    AnimationSpeed, Appearance, ContentChange, Density, EdgeHeight, Feel, Roundness,
+    AnimationSpeed, Appearance, ContentChange, CornerRadius, Density, EdgeHeight, Feel, Roundness,
     ScrollEdgeMode, SettingsError, ShadeStrength, TextScale,
 };
 
@@ -39,6 +39,10 @@ pub enum Change {
     /// Also the compositor's file, which holds the window radius.
     Roundness(Roundness),
     AnimationSpeed(AnimationSpeed),
+    /// Also the compositor's file, which holds the screen corners.
+    CornerRadius(CornerRadius),
+    /// Also the compositor's file, as [`Change::CornerRadius`].
+    CornersOverFullscreen(bool),
     ContentChange(ContentChange),
     Press(Feel),
     Bounce(Feel),
@@ -53,6 +57,11 @@ pub enum Change {
     Image {
         output: String,
         file: String,
+    },
+    /// The brightness of one output's picture, percent.
+    Brightness {
+        output: String,
+        percent: u8,
     },
 }
 
@@ -71,6 +80,8 @@ impl Change {
             Change::ScrollEdge(mode) => appearance.scroll_edge = *mode,
             Change::EdgeHeight(height) => appearance.scroll_edge_height = *height,
             Change::ShadeStrength(shade) => appearance.scroll_shade = *shade,
+            Change::CornerRadius(radius) => appearance.corners.radius = *radius,
+            Change::CornersOverFullscreen(on) => appearance.corners.over_fullscreen = *on,
             _ => return false,
         }
         true
@@ -83,6 +94,9 @@ impl Change {
             Change::Folder(folder) => wallpaper.folder = Some(folder.clone()),
             Change::Image { output, file } => {
                 wallpaper.outputs.insert(output.clone(), file.clone());
+            }
+            Change::Brightness { output, percent } => {
+                wallpaper.set_brightness(output, *percent);
             }
             _ => return false,
         }
@@ -238,6 +252,8 @@ impl Backing for Disk {
                 | Change::ScrollEdge(_)
                 | Change::EdgeHeight(_)
                 | Change::ShadeStrength(_)
+                | Change::CornerRadius(_)
+                | Change::CornersOverFullscreen(_)
         ) {
             stored = Some(load_stored_strict().map_err(|error| {
                 eprintln!("cuprita: appearance.toml: {}", chain(&error));
@@ -253,7 +269,10 @@ impl Backing for Disk {
                 eprintln!("cuprita: appearance.toml: {}", chain(&error));
                 Failure::AppearanceWrite
             })?;
-            if matches!(change, Change::Roundness(_)) {
+            if matches!(
+                change,
+                Change::Roundness(_) | Change::CornerRadius(_) | Change::CornersOverFullscreen(_)
+            ) {
                 compositor::write().map_err(|error| {
                     eprintln!("cuprita: celestina-material.kdl: {}", chain(&error));
                     Failure::Compositor

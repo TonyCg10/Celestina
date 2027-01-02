@@ -9,7 +9,10 @@
 #![forbid(unsafe_code)]
 
 use celestina_tokens::generated::motion as motion_tokens;
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
 
 use celestina_paint::{Color, MotionMs, Rect, Role, TextRun, TextWeights, Theme};
 use taffy::{Display, TaffyTree};
@@ -23,6 +26,7 @@ use crate::{
     highlight::{glide_lifts, lifts_moving, Highlight, Lift, Plate},
     key::Key,
     layout::text::TextCache,
+    pieces::TileLifts,
     slider::{Slider, SliderMetrics},
     view::ViewKind,
 };
@@ -145,6 +149,8 @@ pub(crate) struct Slot {
     pub plate: Plate,
     /// The view's [`crate::View::glass_plate`].
     pub glass_plate: bool,
+    /// The view's [`crate::View::tile`].
+    pub tile: Option<crate::view::Tile>,
     /// The slide of a node a reconciliation moved, from its old place to
     /// its new one, relative to its parent's own slide; painted as a
     /// translate of its subtree.
@@ -235,6 +241,10 @@ pub(crate) enum Scope {
 
 /// The retained UI tree of one surface.
 pub struct Tree {
+    /// The eased hover and press of the marked tiles ([`Tree::pieces`]).
+    pub(crate) tile_lifts: RefCell<TileLifts>,
+    /// The nodes last handed out as pieces: their rings are their painter's.
+    pub(crate) pieced: RefCell<Vec<NodeId>>,
     pub(crate) slots: Vec<Option<Slot>>,
     pub(crate) free: Vec<NodeId>,
     /// Leaving roots first, the live root last.
@@ -370,6 +380,8 @@ impl Tree {
             entering: Vec::new(),
             replaced: false,
             lifts: Vec::new(),
+            tile_lifts: RefCell::default(),
+            pieced: RefCell::default(),
             handed: Vec::new(),
         }
     }
@@ -599,6 +611,10 @@ impl Tree {
             slot.lag_w.settle();
             slot.blur.settle();
         }
+        self.tile_lifts
+            .get_mut()
+            .values_mut()
+            .for_each(|l| l.settle());
     }
 
     /// While `on`, spatial motion falls in one step: slides, turns, zooms and
@@ -873,7 +889,9 @@ impl Tree {
     /// Whether any opacity, scale, slide or wave level is in flight. The
     /// motion of waves and marquees is not counted ([`Tree::ambient_wait`]).
     pub fn is_animating(&self, now: Instant) -> bool {
-        self.slots.iter().flatten().any(|s| s.is_animating(now)) || lifts_moving(&self.lifts, now)
+        self.slots.iter().flatten().any(|s| s.is_animating(now))
+            || lifts_moving(&self.lifts, now)
+            || self.tiles_moving(now)
     }
 
     pub fn highlight(&self) -> Highlight {

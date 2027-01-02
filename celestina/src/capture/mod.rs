@@ -10,7 +10,13 @@
 //! window at a time, through niri's per-window capture. The overview does not
 //! use it. See `windows.rs` for its rules.
 //!
-//! The rules this module keeps:
+//! [`ink`] is the third asker (CEL-D-056): when a menu or the Island's page
+//! opens with text written straight on the background, it takes one frame of
+//! the region that menu will fill and keeps only a coarse grid of how light
+//! it is. It has its own thread, mark and budget, so it neither refuses the
+//! overview's request nor is refused by it. See `ink.rs` for its rules.
+//!
+//! The rules the overview's capture keeps:
 //!
 //! - **Permission.** A capture is the direct result of a verb. Nothing here
 //!   captures on its own, on a timer or in the background. The worker owns a
@@ -46,6 +52,7 @@
 //! Starting the worker is behind the [`Spawner`] seam, as the energy duties
 //! do, so the request rules are tested without a compositor.
 
+pub mod ink;
 mod storage;
 pub mod windows;
 pub mod worker;
@@ -172,6 +179,11 @@ pub fn half_lumas(thumb: &Thumb) -> (u8, u8) {
     )
 }
 
+/// The luminance of one pixel, 0 to 255, with the Rec. 709 weights.
+fn luma(r: u8, g: u8, b: u8) -> u64 {
+    (54 * u64::from(r) + 183 * u64::from(g) + 19 * u64::from(b)) >> 8
+}
+
 /// The mean luminance of columns `[from, to)` of `thumb`; 0 when they hold
 /// no pixel. Rows past the bytes `thumb` holds are not counted.
 fn columns_luma(thumb: &Thumb, from: u32, to: u32) -> u8 {
@@ -191,12 +203,7 @@ fn columns_luma(thumb: &Thumb, from: u32, to: u32) -> u8 {
             continue;
         };
         for pixel in span.as_chunks::<4>().0 {
-            let (r, g, b) = (
-                u64::from(pixel[0]),
-                u64::from(pixel[1]),
-                u64::from(pixel[2]),
-            );
-            sum += (54 * r + 183 * g + 19 * b) >> 8;
+            sum += luma(pixel[0], pixel[1], pixel[2]);
             count += 1;
         }
     }
@@ -274,21 +281,25 @@ pub fn frame_matches(output: &OutputRequest, width: u32, height: u32) -> bool {
     if output.logical_width == 0 || output.logical_height == 0 || width == 0 || height == 0 {
         return false;
     }
-    let low = (scale - SCALE_BELOW).max(0.0);
-    let high = scale + SCALE_ABOVE;
-    let within = |logical: u32, actual: u32| {
-        let actual = f64::from(actual);
-        let logical = f64::from(logical);
-        actual >= (logical * low).round() - SIZE_TOLERANCE
-            && actual <= (logical * high).round() + SIZE_TOLERANCE
-    };
     let (lw, lh) = (
         f64::from(output.logical_width),
         f64::from(output.logical_height),
     );
     let (w, h) = (f64::from(width), f64::from(height));
     let aspect = (w * lh - h * lw).abs() <= ASPECT_TOLERANCE * (w * lh).max(h * lw);
-    aspect && within(output.logical_width, width) && within(output.logical_height, height)
+    aspect
+        && side_fits(output.logical_width, width, scale)
+        && side_fits(output.logical_height, height, scale)
+}
+
+/// Whether `actual` buffer pixels can be a side of `logical` pixels when the
+/// announced scale is `scale`, which may be the ceiling of the real one.
+fn side_fits(logical: u32, actual: u32, scale: f64) -> bool {
+    let low = (scale - SCALE_BELOW).max(0.0);
+    let high = scale + SCALE_ABOVE;
+    let (logical, actual) = (f64::from(logical), f64::from(actual));
+    actual >= (logical * low).round() - SIZE_TOLERANCE
+        && actual <= (logical * high).round() + SIZE_TOLERANCE
 }
 
 /// The most bytes a request holds at once once a frame of `next` bytes is

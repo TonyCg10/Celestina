@@ -13,7 +13,7 @@ use celestina_paint::{Painter, Rect};
 use celestina_wayland::InputEvent;
 
 use super::{
-    pages::tray::{self as tray_page, drawn_len, fitting_len},
+    pages::tray::{drawn_len, fitting_len},
     Island, IslandAction,
 };
 use crate::{
@@ -299,16 +299,10 @@ impl Island {
         }
     }
 
-    /// Paints the page's tree: the rows blurred by their distance from the
-    /// open one, then the card's content in its box.
-    pub(super) fn paint_page_tree(&mut self, painter: &mut Painter, now: Instant) {
-        if !self.on_tray_page() {
-            self.page.paint(painter, now);
-            return;
-        }
-        let rows = (0..self.tray_drawn()).map(tray_page::row_key);
+    /// Paints the card's menu in its box, seen through each of its rows.
+    pub(super) fn paint_tray_card(&mut self, painter: &mut Painter, now: Instant) {
         let radius = self.theme.radius_md;
         self.tray_card
-            .paint(&mut self.page, painter, now, rows, card_key(), radius);
+            .paint_card(&self.page, painter, now, card_key(), radius);
     }
 }

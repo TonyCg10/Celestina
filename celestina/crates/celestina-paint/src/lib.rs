@@ -7,6 +7,7 @@ mod atlas;
 mod backend;
 mod color;
 mod contrast;
+pub mod curve;
 mod haze;
 mod icon;
 mod lines;
@@ -24,6 +25,7 @@ pub mod wave;
 pub use backend::GpuError;
 pub use celestina_wayland::Rect;
 pub use color::{Color, ColorError};
+pub use contrast::ratio;
 pub use haze::{silhouette_slices, silhouette_slices_within, HazePlan};
 pub use icon::{
     broad_icon_dir, default_icon_dirs, glyph_rgba, icon_in_dir, peer_icon_file, IconKey, PixmapId,

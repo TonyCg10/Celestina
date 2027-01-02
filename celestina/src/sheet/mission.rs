@@ -782,6 +782,10 @@ impl MissionBody {
         self.tree.paint(painter, now);
     }
 
+    pub(super) fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+
     pub(super) fn tree(&self) -> &Tree {
         &self.tree
     }

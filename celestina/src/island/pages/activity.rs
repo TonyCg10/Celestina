@@ -84,9 +84,15 @@ impl PageView for Activity {
         } else {
             DIVIDER_H
         };
-        let needed = chrome_height(cx.theme) + rows as f32 * cx.theme.row_height + divider;
+        let needed = chrome_height(cx.theme) + rows as f32 * row_h(cx.theme) + divider;
         (PAGE_SIZE.0, PAGE_SIZE.1.max(needed))
     }
+}
+
+/// A workspace or window row's height: the theme's row and the room of its
+/// glass tile.
+fn row_h(theme: &Theme) -> f32 {
+    theme.row_height + theme.spacing.sm
 }
 
 /// The rows of one page: what is drawn, and so all that can take focus.
@@ -106,7 +112,7 @@ fn visible<'a>(
     max_size: (f32, f32),
 ) -> Visible<'a> {
     let room = (max_size.1 - chrome_height(theme) - DIVIDER_H).max(0.0);
-    let fit = (room / theme.row_height).floor() as usize;
+    let fit = (room / row_h(theme)).floor() as usize;
     let cap = fit.min(MAX_ROWS);
     let mut rows = rows_for(model, output);
     rows.truncate(cap);
@@ -185,8 +191,8 @@ pub fn truncate_graphemes(text: &str, max: usize) -> String {
 
 fn workspace_row(theme: &Theme, row: &Row) -> View {
     let mut v = centred(view::row(workspace_key(row.id)))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
+        .height(row_h(theme))
+        .padding_xy(theme.spacing.lg, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
@@ -240,8 +246,8 @@ fn window_row(theme: &Theme, window: &Window) -> View {
     )
     .size(ICON_SIZE, ICON_SIZE);
     let mut v = centred(view::row(window_key(window.id)))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
+        .height(row_h(theme))
+        .padding_xy(theme.spacing.lg, 0.0)
         .gap(theme.spacing.md)
         .radius(theme.radius_md)
         .interactive()
@@ -340,6 +346,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -509,6 +516,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -539,6 +547,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -553,15 +562,16 @@ mod tests {
         let theme = Theme::dark();
         let chrome = chrome_height(&theme);
         let big = (760.0, 1000.0);
-        // Few rows: the default height.
-        assert_eq!(wants_in(&crowded(1), &theme, big), PAGE_SIZE);
-        // 10 windows + 2 workspaces + the divider need more than 300.
+        // Few rows: the default height, or the rows' if they are taller.
+        let three = chrome + 3.0 * row_h(&theme) + DIVIDER_H;
+        assert_eq!(wants_in(&crowded(1), &theme, big).1, PAGE_SIZE.1.max(three));
+        // 10 windows + 2 workspaces + the divider need more than the default.
         let h = wants_in(&crowded(10), &theme, big).1;
-        assert_eq!(h, chrome + 12.0 * theme.row_height + DIVIDER_H);
+        assert_eq!(h, chrome + 12.0 * row_h(&theme) + DIVIDER_H);
         assert!(h > PAGE_SIZE.1);
         // The request keeps growing until the row cap, never past it.
         let h = wants_in(&crowded(100), &theme, (760.0, 2000.0)).1;
-        assert_eq!(h, chrome + MAX_ROWS as f32 * theme.row_height + DIVIDER_H);
+        assert_eq!(h, chrome + MAX_ROWS as f32 * row_h(&theme) + DIVIDER_H);
     }
 
     #[test]
@@ -571,7 +581,7 @@ mod tests {
         // A surface that fits 6 rows (and the divider) after the chrome.
         let max = (
             760.0,
-            chrome_height(&theme) + DIVIDER_H + 6.0 * theme.row_height + 3.0,
+            chrome_height(&theme) + DIVIDER_H + 6.0 * row_h(&theme) + 3.0,
         );
         let v = view_in(&m, &theme, max);
         let rows = v.children.len() - 1; // minus the divider
@@ -586,7 +596,7 @@ mod tests {
         // Workspaces win the room over windows.
         let tiny = (
             760.0,
-            chrome_height(&theme) + DIVIDER_H + 1.0 * theme.row_height,
+            chrome_height(&theme) + DIVIDER_H + 1.0 * row_h(&theme),
         );
         let v = view_in(&m, &theme, tiny);
         assert_eq!(keys(&v), [workspace_key(11)]);

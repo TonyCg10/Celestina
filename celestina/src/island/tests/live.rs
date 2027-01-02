@@ -1343,3 +1343,136 @@ fn a_file_is_dragged_out_once_the_pointer_has_moved_far_enough() {
     }
     assert_eq!(island.take_dragged(), None);
 }
+
+/// Three minimized windows open from the Island's stack, at rest by `t`.
+fn kept_opened() -> (Island, Instant) {
+    let (mut island, t) = weathered();
+    show(&mut island, &[kept_windows(7, 3)], t);
+    let windows: Vec<_> = (1..=3)
+        .map(|id| celestina_shell::melibea::Window {
+            id,
+            app_id: None,
+            title: Some("a title".to_owned()),
+            icon_name: None,
+        })
+        .collect();
+    let opened = island.open_kept_at(
+        |place| crate::shelf::test_body(&windows, place, &IslandSettings::default(), t),
+        t,
+    );
+    assert!(opened && island.kept_open());
+    (island, t)
+}
+
+#[test]
+fn the_minimized_windows_come_out_of_the_stack() {
+    let (mut island, t) = kept_opened();
+    lay_fake(&mut island, t);
+    let stack = island.kept_rect().expect("the stack");
+    let early = island.piece_shapes(t + ms(40));
+    lay_fake(&mut island, t + ms(900));
+    let rest = island.piece_shapes(t + ms(900));
+    assert_eq!(rest.len(), 3, "their pictures, and no glass for the titles");
+    let middle = |r: Rect| (r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let way = |(r, _): &(Rect, f32)| {
+        let (a, b) = (middle(*r), middle(stack));
+        (a.0 - b.0).hypot(a.1 - b.1)
+    };
+    let far = |shapes: &[(Rect, f32)]| shapes.iter().map(way).fold(0.0, f32::max);
+    assert!(far(&early) < far(&rest) / 2.0, "{early:?} {rest:?}");
+    // Centred on the output, each box as big as the settings say.
+    let (left, right) = (
+        rest.iter().map(|(r, _)| r.x),
+        rest.iter().map(|(r, _)| r.x + r.w),
+    );
+    let (left, right) = (left.fold(W, f32::min), right.fold(0.0, f32::max));
+    assert!((left + right - W).abs() < 0.1, "{left} {right}");
+    assert!(rest.iter().all(|(r, _)| r.w == 220.0));
+}
+
+#[test]
+fn a_thumbnail_says_where_it_is_on_the_output_and_its_menu_closes() {
+    let (mut island, t) = kept_opened();
+    let t = t + ms(900);
+    lay_fake(&mut island, t);
+    let shapes = island.piece_shapes(t);
+    let middle = shapes
+        .iter()
+        .map(|(r, _)| *r)
+        .find(|r| (r.x + r.w / 2.0 - W / 2.0).abs() < 1.0)
+        .expect("the middle one");
+    let at = (middle.x + 20.0, middle.y + 20.0);
+    let mut press = |x: f32, y: f32| {
+        let (button, serial) = (BTN_LEFT, 1);
+        let down = InputEvent::PointerPress {
+            x,
+            y,
+            button,
+            serial,
+        };
+        let up = InputEvent::PointerRelease {
+            x,
+            y,
+            button,
+            serial,
+        };
+        let mut out = feed(&mut island, down, t);
+        out.extend(feed(&mut island, up, t + ms(20)));
+        (out, island.kept_open())
+    };
+    let (out, open) = press(at.0, at.1);
+    let [IslandAction::Kept(crate::shelf::body::Act::Restore { window: 2, from })] = out[..] else {
+        panic!("{out:?}");
+    };
+    assert_eq!((from.x, from.y), (middle.x, middle.y));
+    assert!(!open, "the menu closes");
+}
+
+#[test]
+fn a_press_beside_the_thumbnails_and_escape_close_them() {
+    for press in [true, false] {
+        let (mut island, t) = kept_opened();
+        let t = t + ms(900);
+        lay_fake(&mut island, t);
+        let ev = if press {
+            InputEvent::PointerPress {
+                x: 30.0,
+                y: 300.0,
+                button: BTN_LEFT,
+                serial: 1,
+            }
+        } else {
+            InputEvent::Key {
+                keysym: super::super::sheets::XKB_KEY_ESCAPE,
+                code: 0,
+                utf8: None,
+                modifiers: Default::default(),
+                pressed: true,
+                serial: 0,
+            }
+        };
+        assert!(feed(&mut island, ev, t).is_empty());
+        assert!(!island.kept_open());
+    }
+}
+
+#[test]
+fn many_rows_of_minimized_windows_ask_for_their_height() {
+    let (mut island, t) = weathered();
+    let base = island.surface_height(t);
+    let windows: Vec<_> = (1..=30)
+        .map(|id| celestina_shell::melibea::Window {
+            id,
+            app_id: None,
+            title: None,
+            icon_name: None,
+        })
+        .collect();
+    let settings = IslandSettings::default();
+    island.open_kept_at(
+        |place| crate::shelf::test_body(&windows, place, &settings, t),
+        t,
+    );
+    let tall = island.surface_height(t);
+    assert!(tall > base && tall <= 1080, "{tall}");
+}

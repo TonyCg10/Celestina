@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use celestina_paint::MotionMs;
+use crate::MotionMs;
 
 /// CSS-style cubic bezier: control points (x1, y1, x2, y2) between (0, 0)
 /// and (1, 1). `eval` maps a time fraction (x) to progress (y).
@@ -262,7 +262,7 @@ mod tests {
 
     #[test]
     fn motion_durations_are_the_theme_ladder() {
-        let ladder = celestina_paint::Theme::dark().motion;
+        let ladder = crate::Theme::dark().motion;
         assert_eq!(Motion::Fast.duration(&ladder), Duration::from_millis(70));
         assert_eq!(Motion::Normal.duration(&ladder), Duration::from_millis(120));
         assert_eq!(Motion::Slow.duration(&ladder), Duration::from_millis(220));

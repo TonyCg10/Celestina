@@ -63,7 +63,7 @@ fn opaque_card(theme: &Theme) -> [u8; 3] {
 
 /// How the pictures are finished at output scale `scale`: backing
 /// [`opaque_card`], hairline [`Role::DividerStrong`] with its alpha as a byte,
-/// and the small radius. `scale` as [`within`] takes it.
+/// and the radius of a tile. `scale` as [`within`] takes it.
 #[must_use]
 pub fn bake_style(theme: &Theme, scale: f64) -> BakeStyle {
     let line = theme.color(Role::DividerStrong);
@@ -71,7 +71,7 @@ pub fn bake_style(theme: &Theme, scale: f64) -> BakeStyle {
     BakeStyle {
         backing: opaque_card(theme),
         hairline: [line.0, line.1, line.2, alpha],
-        radius: (f64::from(theme.radius_sm) * bake_scale(scale)).round() as u32,
+        radius: (f64::from(theme.radius_md) * bake_scale(scale)).round() as u32,
     }
 }
 
@@ -430,11 +430,11 @@ mod tests {
             BakeStyle {
                 backing: [32, 33, 37],
                 hairline: [255, 255, 255, 36],
-                radius: 12,
+                radius: 18,
             }
         );
-        assert_eq!(bake_style(&theme, 1.0).radius, 8);
-        assert_eq!(bake_style(&theme, 2.5).radius, 20);
+        assert_eq!(bake_style(&theme, 1.0).radius, 12);
+        assert_eq!(bake_style(&theme, 2.5).radius, 30);
         assert_eq!(bake_style(&theme, f64::NAN), bake_style(&theme, 1.0));
         assert_eq!(bake_style(&theme, 9.0), bake_style(&theme, 4.0));
     }

@@ -553,6 +553,8 @@ menuClose = 250
 menuTravel = 190
 # The blur of a tray card's rows.
 menuRows = 160
+# A menu tile's lift under the pointer or a press.
+tileLift = 170
 # An Island notice's face leaving.
 noticeFaceOut = 72
 # Its next face's wait, never under the face's way out.
@@ -990,6 +992,27 @@ brightness = 0.56
 radius = 20
 # The hard edge: white at 13 %.
 edge = { color = "#ffffff", alpha = 0.13 }
+
+# The soft oval behind the shell's menus drawn as loose glass pieces: a shadow and a blur
+# that fade out together. The compositor draws it.
+[material.halo]
+# The blur at the middle, as a Gaussian's sigma in px.
+blur = 10
+# The black shadow's opacity at the middle.
+shadow = 0.10
+# How far past the pieces it goes, in px; the oval itself always holds them all.
+reach = 210
+# Glass that starts above this many px from the screen's top edge (the bar) casts none.
+from = 9
+
+# What the shell writes straight on the background, with no glass under it.
+[material.bare]
+# How much heavier its text is than the person's text weight.
+weightStep = 200
+# The stroke of its icons, in the icon's own 24 px box (the icons ship 2.5).
+iconStroke = 3.2
+# Its ink over something light; over something dark it is the theme's own.
+inkOnLight = "#101218"
 
 # The rim the app paints on the liquid's edge.
 [material.rim]

@@ -115,6 +115,9 @@ fn a_clipped_row_takes_no_click_and_a_scrolled_one_does() {
         .expect("a clipped row");
     let at = centre(rect(&island, notifications::dismiss_key(hidden)));
     assert!(!click_at(&mut island, at, BTN, t).contains(&remove(hidden)));
+    // That place may be a tab's: a fresh page for the rest.
+    let (mut island, t) = open(&rows);
+    let body = rect(&island, Key::named("body"));
 
     wheel(&mut island, 100_000.0, t);
     // The nearest close button the body cut off at the top.
@@ -127,6 +130,9 @@ fn a_clipped_row_takes_no_click_and_a_scrolled_one_does() {
         .expect("a row above");
     let at = centre(rect(&island, notifications::dismiss_key(gone)));
     assert!(!click_at(&mut island, at, BTN, t).contains(&remove(gone)));
+    // A press between pieces closes the page: a fresh one, at its end.
+    let (mut island, t) = open(&rows);
+    wheel(&mut island, 100_000.0, t);
     settle(&mut island, t);
     let at = centre(rect(&island, notifications::action_key(50, 0)));
     assert_eq!(

@@ -10,6 +10,7 @@ use celestina_ui::{DrawShape, Ink, Interaction, SecretFieldState, ViewKind};
 
 use super::network_steps::click;
 use super::*;
+use crate::island::header::ROUND;
 use crate::{
     connectivity::state::{sample, ConnectivityState},
     island::pages::{
@@ -123,6 +124,7 @@ fn page_cx<'a>(
         month_offset: 0,
         places: None,
         utc_offset: 0,
+        clock: "",
         connectivity: state,
         phone: &celestina_shell::phone::PhoneState::Absent,
         media: &pages::media::NO_MEDIA,
@@ -305,7 +307,12 @@ fn a_dangerous_action_uses_the_destructive_kind() {
 
 /// The plate's alpha of the node `key` of what `build` draws: at rest, then
 /// with the pointer over it.
-fn plate_alphas(theme: &Theme, key: Key, build: impl Fn(&ViewCx<'_>) -> View) -> (f32, f32) {
+fn plate_alphas(
+    theme: &Theme,
+    key: Key,
+    size: f32,
+    build: impl Fn(&ViewCx<'_>) -> View,
+) -> (f32, f32) {
     let surface = ControlSurface::new();
     let look = SurfaceLook {
         theme,
@@ -321,11 +328,7 @@ fn plate_alphas(theme: &Theme, key: Key, build: impl Fn(&ViewCx<'_>) -> View) ->
     tree.layout_measured((760.0, 560.0), fake_measure);
     let at = rect_of(&tree, key);
     let side = (at.w, at.h);
-    assert_eq!(
-        side,
-        (control::ICON_BUTTON_SIZE, control::ICON_BUTTON_SIZE),
-        "{key:?}"
-    );
+    assert_eq!(side, (size, size), "{key:?}");
     let mut input = Interaction::new();
     input.pointer(
         &mut tree,
@@ -340,11 +343,16 @@ fn plate_alphas(theme: &Theme, key: Key, build: impl Fn(&ViewCx<'_>) -> View) ->
 }
 
 #[test]
-fn back_and_rescan_are_32_px_circles_with_a_plate_only_under_the_pointer() {
+fn back_and_rescan_are_round_buttons_with_a_plate_only_under_the_pointer() {
     let theme = Theme::dark();
-    let back = plate_alphas(&theme, steps::back_key(), view::back_icon);
+    let back = plate_alphas(
+        &theme,
+        steps::back_key(),
+        control::ICON_BUTTON_SIZE,
+        view::back_icon,
+    );
     assert_eq!(back, (0.0, 1.0), "the back control");
-    let rescan = plate_alphas(&theme, Key::named("scan"), |cx| {
+    let rescan = plate_alphas(&theme, Key::named("scan"), ROUND, |cx| {
         rows::items_list(&theme, Key::named("list"), cx, &scan_items(true))
     });
     assert_eq!(rescan, (0.0, 1.0), "the rescan control");

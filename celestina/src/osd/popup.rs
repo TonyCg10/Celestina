@@ -28,7 +28,6 @@
 //! close, or when its turn comes), so the worker sees a few writes and the
 //! final level is never lost to the throttle.
 
-use crate::sheet::divider;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -53,14 +52,17 @@ use super::monitor_rows::{
 };
 use super::readings::Target;
 use crate::popup_input::SharedPainter;
-use crate::sheet::subtitle::{subtitle, SUBTITLE_H};
+use crate::sheet::{
+    subtitle::{subtitle, SUBTITLE_H},
+    tile::{self, LevelSpec},
+};
 use crate::{
     copy,
     island::{
         text_scale_of,
         view::{centred, text_style},
     },
-    pieces::{brightness::Brightness, volume::Volume, Levels},
+    pieces::{brightness::Brightness, volume::Volume, Level, Levels},
     providers::{
         audio::{AudioCommand, Device},
         brightness::{BrightnessCommand, Change},
@@ -72,10 +74,8 @@ use crate::{
 /// the level the wheel set rather than from what is shown.
 const WHEEL_BURST: Duration = Duration::from_millis(1500);
 
-/// The card's width when it lists devices and applications: room for an
-/// application's name beside its slider.
-pub const AUDIO_W: f32 = crate::widths::SHEET_LEVEL;
-/// The width of a level body in a capsule sheet (CEL-D-002).
+/// The width of a level body in a capsule sheet (CEL-D-002): room for the
+/// names of the devices beside two standing levels.
 pub const SHEET_W: f32 = crate::widths::SHEET_LEVEL;
 /// The shortest gap between two sends of one slider while it is dragged.
 pub const SEND_INTERVAL: Duration = Duration::from_millis(80);
@@ -86,7 +86,7 @@ const LEVEL_MAX: u8 = 100;
 /// The room a level slider takes in its column: the capsule's height under
 /// the pointer, which the slider keeps from rest so the rows never move as it
 /// grows (`controls::slider`).
-pub(super) const SLIDER_H: f32 = control_tokens::SLIDER_HEIGHT_HOVER;
+pub(crate) const SLIDER_H: f32 = control_tokens::SLIDER_HEIGHT_HOVER;
 /// `XKB_KEY_Left`, `XKB_KEY_Up`, `XKB_KEY_Right` and `XKB_KEY_Down`: on a
 /// focused slider they step it by [`STEP`].
 const XKB_KEY_LEFT: u32 = 0xff51;
@@ -215,6 +215,13 @@ pub fn slider_key(control: Control) -> Key {
     }
 }
 
+/// The standing level of `control`.
+#[must_use]
+pub fn standing_key(control: Control) -> Key {
+    let place = u64::from(control == Control::Input);
+    Key::indexed("level-standing", place)
+}
+
 /// The glyph of `control`'s slider: its mute toggle.
 #[must_use]
 pub fn mute_key(control: Control) -> Key {
@@ -239,11 +246,6 @@ fn control_of_mute(key: Key, mirror: &GraphMirror) -> Option<Control> {
         .or_else(|| mirror.stream_mute(key))
 }
 
-/// A heading row's height.
-pub(super) fn heading_h(theme: &Theme) -> f32 {
-    theme.row_height
-}
-
 /// The subtitle row that starts a level body (CEL-D-008): the piece's icon
 /// and level, as the bar shows them. It replaces the output's (and the
 /// brightness') heading row.
@@ -256,29 +258,27 @@ pub(super) fn level_subtitle(theme: &Theme, kind: Kind, levels: Levels) -> View 
 }
 
 /// The heights of the card's children, top to bottom: the subtitle and the
-/// slider, then for audio the list of devices if any; the microphone's
-/// section the same way under its heading; then the applications' list.
+/// slider; for audio the standing levels with the lists of devices beside
+/// them, then the applications' list.
 fn children_h(theme: &Theme, kind: Kind, microphone: bool, shape: Shape) -> Vec<f32> {
     let lists = Lists::of(kind, microphone, shape);
-    let mut heights = vec![SUBTITLE_H, SLIDER_H];
-    if kind == Kind::Volume {
-        if lists.outputs > 0 {
-            heights.push(list_h(theme, lists.outputs));
-        }
-        if microphone {
-            heights.extend([divider::height(theme), heading_h(theme), SLIDER_H]);
-            if lists.inputs > 0 {
-                heights.push(list_h(theme, lists.inputs));
-            }
-        }
-        if lists.apps {
-            heights.extend([divider::height(theme), list_h(theme, lists.streams)]);
-        }
+    if kind != Kind::Volume {
+        return vec![SUBTITLE_H, SLIDER_H];
+    }
+    let sections = [lists.outputs, lists.inputs];
+    let sections = sections.into_iter().filter(|rows| *rows > 0);
+    let devices = sections
+        .map(|rows| list_h(theme, rows) + tile::GAP)
+        .sum::<f32>()
+        - tile::GAP;
+    let mut heights = vec![SUBTITLE_H, tile::LEVEL.1.max(devices)];
+    if lists.apps {
+        heights.push(list_h(theme, lists.streams));
     }
     heights
 }
 
-/// The size of a level body in a capsule sheet: 320 wide, the space above
+/// The size of a level body in a capsule sheet: its width, the space above
 /// its first row, the rows and the gaps between them, and the space below.
 /// `shape` is ignored for brightness.
 #[must_use]
@@ -292,34 +292,6 @@ pub fn body_size(theme: &Theme, kind: Kind, microphone: bool, shape: Shape) -> (
             + gaps as f32 * theme.spacing.sm
             + theme.spacing.md,
     )
-}
-
-pub(super) fn heading(
-    theme: &Theme,
-    key: &'static str,
-    icon: &'static str,
-    label: &str,
-    percent: u8,
-) -> View {
-    let role = Role::TextHi;
-    centred(view::row(Key::named(key)))
-        .height(heading_h(theme))
-        .padding_xy(theme.spacing.sm, 0.0)
-        .gap(theme.spacing.md)
-        .child(view::icon(Key::named("level-heading-icon"), icon, ICON).tint(role))
-        .child(
-            view::text(
-                Key::named("level-heading-label"),
-                label,
-                text_style(theme.type_scale.body, Weight::Regular, false, role),
-            )
-            .grow(),
-        )
-        .child(view::text(
-            Key::named("level-heading-percent"),
-            &copy::osd_percent(percent.min(100)),
-            text_style(theme.type_scale.body, Weight::Regular, true, role),
-        ))
 }
 
 /// The slider of `control` at `percent`, the suite's capsule (ADR 0016):
@@ -343,8 +315,7 @@ pub(super) fn level_slider(
     controls::slider(slider_key(control), &spec, percent.is_some(), cx)
 }
 
-/// The output's and the brightness' slider with its percent at the right: the
-/// subtitle names the sheet, so the body carries the value. With no reading
+/// The brightness' slider with its percent at the right: the subtitle names the sheet, so the body carries the value. With no reading
 /// there is no percent.
 fn valued_slider(theme: &Theme, percent: Option<u8>, slider: View) -> View {
     let mut row = centred(view::row(Key::named("level-valued")))
@@ -359,6 +330,76 @@ fn valued_slider(theme: &Theme, percent: Option<u8>, slider: View) -> View {
         ));
     }
     row
+}
+
+/// The standing level of the output or, `mic`, of the microphone.
+fn standing_level(theme: &Theme, mic: bool, level: Option<Level>, cx: &ViewCx<'_>) -> View {
+    let (control, name, glyph, icons) = if mic {
+        let icons = ("mic", "mic-off");
+        let glyph = SliderGlyph::Microphone;
+        (Control::Input, copy::MICROPHONE, glyph, icons)
+    } else {
+        let icons = ("media-volume", "media-volume-muted");
+        let glyph = SliderGlyph::Volume;
+        (Control::Output, copy::PIECE_VOLUME, glyph, icons)
+    };
+    let (percent, muted) = (level.map(|l| l.percent), level.map(|l| l.muted));
+    let off = muted == Some(true);
+    tile::level(
+        theme,
+        LevelSpec {
+            key: standing_key(control),
+            name,
+            percent,
+            muted: off,
+            glyph: if off { icons.1 } else { icons.0 },
+            slider: (
+                slider_key(control),
+                level_slider(control, percent, muted, Some(glyph), cx),
+            ),
+            mute: mute_key(control),
+            place: usize::from(mic),
+        },
+    )
+}
+
+/// The lists of devices with the standing levels at their right.
+fn standing_levels(
+    theme: &Theme,
+    levels: Levels,
+    audio: Audio<'_>,
+    microphone: bool,
+    lists: Lists,
+    cx: &ViewCx<'_>,
+) -> View {
+    let mut devices = view::col(Key::named("level-side")).grow().gap(tile::GAP);
+    if lists.outputs > 0 {
+        devices = devices.child(device_list(
+            theme,
+            audio,
+            Section::Output,
+            "level-devices-output",
+            copy::AUDIO_OUTPUT_DEVICE,
+            (&audio.opened.outputs, &audio.live.outputs),
+            lists.outputs,
+        ));
+    }
+    if lists.inputs > 0 {
+        devices = devices.child(device_list(
+            theme,
+            audio,
+            Section::Input,
+            "level-devices-input",
+            copy::AUDIO_INPUT_DEVICE,
+            (&audio.opened.inputs, &audio.live.inputs),
+            lists.inputs,
+        ));
+    }
+    let input = microphone.then(|| standing_level(theme, true, levels.audio.input, cx));
+    tile::line(Key::named("level-line"), true)
+        .child(devices)
+        .child(standing_level(theme, false, levels.audio.output, cx))
+        .children(input)
 }
 
 /// The card for `levels` and `audio`: the body of a capsule sheet, which is
@@ -385,69 +426,11 @@ pub fn card(
         .gap(theme.spacing.sm);
     match kind {
         Kind::Volume => {
-            let out = levels.audio.output;
             card = card
                 .child(level_subtitle(theme, kind, levels))
-                .child(valued_slider(
-                    theme,
-                    out.map(|l| l.percent),
-                    level_slider(
-                        Control::Output,
-                        out.map(|l| l.percent),
-                        out.map(|l| l.muted),
-                        Some(SliderGlyph::Volume),
-                        cx,
-                    ),
-                ));
-            if lists.outputs > 0 {
-                card = card.child(device_list(
-                    theme,
-                    audio,
-                    Section::Output,
-                    "level-devices-output",
-                    copy::AUDIO_OUTPUT_DEVICE,
-                    (&audio.opened.outputs, &audio.live.outputs),
-                    lists.outputs,
-                ));
-            }
-            if microphone {
-                let input = levels.audio.input;
-                card = card
-                    .child(divider::divider(theme, Key::named("level-divider-input")))
-                    .child(heading(
-                        theme,
-                        "level-heading-input",
-                        if input.is_some_and(|l| l.muted) {
-                            "mic-off"
-                        } else {
-                            "mic"
-                        },
-                        copy::MICROPHONE,
-                        input.map_or(0, |l| l.percent),
-                    ))
-                    .child(level_slider(
-                        Control::Input,
-                        input.map(|l| l.percent),
-                        input.map(|l| l.muted),
-                        Some(SliderGlyph::Microphone),
-                        cx,
-                    ));
-                if lists.inputs > 0 {
-                    card = card.child(device_list(
-                        theme,
-                        audio,
-                        Section::Input,
-                        "level-devices-input",
-                        copy::AUDIO_INPUT_DEVICE,
-                        (&audio.opened.inputs, &audio.live.inputs),
-                        lists.inputs,
-                    ));
-                }
-            }
+                .child(standing_levels(theme, levels, audio, microphone, lists, cx));
             if lists.apps {
-                card = card
-                    .child(divider::divider(theme, Key::named("level-divider-apps")))
-                    .child(apps_list(theme, audio, lists.streams, cx));
+                card = card.child(apps_list(theme, audio, lists.streams, cx));
             }
         }
         Kind::Brightness => {
@@ -852,6 +835,11 @@ impl LevelCore {
         self.tree.paint(painter, now);
     }
 
+    /// The tree, for the sheet to paint its tiles one by one.
+    pub fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+
     /// The card's tree (the sheet reads its subtitle's place from it).
     #[must_use]
     pub fn tree(&self) -> &Tree {
@@ -1164,7 +1152,7 @@ mod tests {
 
     use super::*;
     use crate::osd::audio_rows::{
-        self, compact_h, device_key, device_mark_key, header_h, section_key, Folds,
+        self, compact_h, device_key, device_mark_key, section_key, Folds,
     };
     use crate::osd::monitor_rows::MonitorRow;
     use crate::pieces::{AudioLevels, Level};
@@ -1533,7 +1521,12 @@ mod tests {
             assert_eq!((card.x, card.y, card.w, card.h), (0.0, 0.0, size.0, size.1));
             // Every control sits inside the card.
             for control in [Control::Output, Control::Input, Control::Brightness] {
-                if let Some(id) = rig.core.tree.node_by_key(slider_key(control)) {
+                // A standing level's slider only takes its input.
+                let shown = match kind {
+                    Kind::Volume => standing_key(control),
+                    Kind::Brightness => slider_key(control),
+                };
+                if let Some(id) = rig.core.tree.node_by_key(shown) {
                     let r = rig.core.tree.rect(id);
                     assert!(
                         r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= size.0 && r.y + r.h <= size.1,
@@ -1542,25 +1535,19 @@ mod tests {
                 }
             }
         }
-        // The microphone's section only adds height.
-        assert!(
-            body_size(&theme, Kind::Volume, true, shape).1
-                > body_size(&theme, Kind::Volume, false, shape).1
-        );
-        // With no microphone and no lists the volume body is the
-        // brightness one: no mute row is left under the slider.
+        // The microphone's level stands beside the output's: no more height.
         assert_eq!(
-            body_size(&theme, Kind::Volume, false, shape).1,
-            body_size(&theme, Kind::Brightness, false, shape).1
+            body_size(&theme, Kind::Volume, true, shape).1,
+            body_size(&theme, Kind::Volume, false, shape).1
         );
         // The brightness body is as wide as the volume's.
         assert_eq!(body_size(&theme, Kind::Brightness, false, shape).0, SHEET_W);
     }
 
     #[test]
-    fn the_brightness_body_is_320_wide_single_or_listed() {
+    fn the_brightness_body_is_348_wide_single_or_listed() {
         let theme = Theme::dark();
-        // The single slider: 320 wide, the level padding all round.
+        // The single slider: 348 wide, the level padding all round.
         let rig = rig(Kind::Brightness, brightness(Some(60)));
         let single = body_size(&theme, Kind::Brightness, false, Shape::default());
         assert_eq!(single.0, SHEET_W);
@@ -1569,7 +1556,7 @@ mod tests {
         assert_eq!((card.w, card.h), single);
         let first = rect_of(&rig.core, crate::sheet::subtitle::row_key());
         assert_eq!(first.y, theme.spacing.xs);
-        // Several monitors: the list is the same 320 wide, padded the same.
+        // Several monitors: the list is the same 348 wide, padded the same.
         let feed = MonitorFeed {
             rows: (0..3)
                 .map(|at| MonitorRow {
@@ -1598,7 +1585,7 @@ mod tests {
     }
 
     #[test]
-    fn the_volume_body_is_320_wide_and_as_tall_as_its_rows() {
+    fn the_volume_body_is_348_wide_and_as_tall_as_its_levels() {
         let theme = Theme::dark();
         let shape = Shape::default();
         for (levels, mic) in [
@@ -1618,7 +1605,7 @@ mod tests {
             assert_eq!(first.y, theme.spacing.xs);
             assert_eq!(first.x, theme.spacing.md);
             let last = [Control::Output, Control::Input]
-                .map(|control| slider_part(slider_key(control), "slider"))
+                .map(standing_key)
                 .into_iter()
                 .rev()
                 .filter_map(|k| {
@@ -1630,15 +1617,12 @@ mod tests {
                 .next();
             let last = last.map_or(0.0, |r| r.y + r.h);
             assert_eq!(last + theme.spacing.md, size.1);
+            assert_eq!(size.0, 348.0);
         }
-        // No Haze: the sheet is the glass. Wider with lists or not, always 320.
+        // With the microphone or not, always as wide.
         assert_eq!(
             body_size(&theme, Kind::Volume, true, shape).0,
             body_size(&theme, Kind::Volume, false, Shape::default()).0
-        );
-        assert!(
-            body_size(&theme, Kind::Volume, true, shape).1
-                > body_size(&theme, Kind::Volume, false, shape).1
         );
     }
 
@@ -1669,12 +1653,11 @@ mod tests {
                 assert!(rig.core.tree.node_by_key(Key::named(gone)).is_none());
             }
         }
-        // The microphone keeps its own heading, under the output's rows.
-        assert!(mic
-            .core
-            .tree
-            .node_by_key(Key::named("level-heading-input"))
-            .is_some());
+        // The microphone's level says what it is by its glyph and its name.
+        let name = mic.core.tree.label_of(standing_key(Control::Input));
+        assert_eq!(name.map(|l| l.as_str()), Some(copy::MICROPHONE));
+        let name = mic.core.tree.label_of(standing_key(Control::Output));
+        assert_eq!(name.map(|l| l.as_str()), Some(copy::PIECE_VOLUME));
         // The height is the subtitle, the rows and the gaps, as before.
         let heights = children_h(&theme, Kind::Brightness, false, Shape::default());
         assert_eq!(heights[0], SUBTITLE_H);
@@ -1719,6 +1702,32 @@ mod tests {
         assert!(!rig(Kind::Brightness, brightness(Some(5)))
             .core
             .has_microphone());
+    }
+
+    #[test]
+    fn tab_walks_the_device_lists_then_the_levels_and_the_arrows_move_one() {
+        let mut rig = rig_with(Kind::Volume, audio(Some((30, false)), None), full_graph());
+        let mut order = Vec::new();
+        for _ in 0..12 {
+            rig.core.input(&key(0xff09), Instant::now(), &mut cut);
+            let focused = rig.core.tree.highlight().focused.expect("a focus");
+            order.push(rig.core.tree.key_of(focused));
+        }
+        let at = |key| order.iter().position(|&k| k == key).expect("tabbed to");
+        let level = slider_key(Control::Output);
+        assert!(at(section_key(Section::Output)) < at(level), "{order:?}");
+        for _ in 0..12 {
+            let focused = rig.core.tree.highlight().focused.expect("a focus");
+            if rig.core.tree.key_of(focused) == level {
+                break;
+            }
+            rig.core.input(&key(0xff09), Instant::now(), &mut cut);
+        }
+        rig.core.input(&key(XKB_KEY_UP), Instant::now(), &mut cut);
+        assert_eq!(
+            *rig.sent.borrow(),
+            [Request::Set(Control::Output, 30 + STEP)]
+        );
     }
 
     #[test]
@@ -1994,15 +2003,12 @@ mod tests {
                 listed: true,
             }
         );
-        // Design section 3, top to bottom: the output's slider, its devices,
-        // the microphone's slider, its devices, then the applications; each
-        // list under its header.
+        // Top to bottom: the outputs, the sources, then the applications;
+        // each list under its header.
         let order = [
-            slider_key(Control::Output),
             section_key(Section::Output),
             device_key(5),
             device_key(6),
-            slider_key(Control::Input),
             section_key(Section::Input),
             device_key(9),
             device_key(10),
@@ -2012,12 +2018,22 @@ mod tests {
         ];
         let ys: Vec<f32> = order.iter().map(|k| y_of(&rig.core, *k)).collect();
         assert!(ys.windows(2).all(|w| w[0] < w[1]), "not in order: {ys:?}");
+        // The two levels stand side by side at the right of the devices.
+        let (side, output, input) = (
+            rect_of(&rig.core, device_key(5)),
+            rect_of(&rig.core, standing_key(Control::Output)),
+            rect_of(&rig.core, standing_key(Control::Input)),
+        );
+        assert_eq!((output.y, output.w, output.h), (input.y, input.w, input.h));
+        assert_eq!((output.w, output.h), tile::LEVEL);
+        assert_eq!(side.x + side.w + tile::GAP, output.x);
+        assert_eq!(output.x + output.w + tile::GAP, input.x);
         // The labels are the copy's, and the card holds all of it.
         let theme = Theme::dark();
         let size = body_size(&theme, Kind::Volume, true, rig.core.shape());
         let card = rect_of(&rig.core, card_key());
         assert_eq!((card.w, card.h), size);
-        assert_eq!(size.0, AUDIO_W);
+        assert_eq!(size.0, SHEET_W);
         for key in order {
             let r = rect_of(&rig.core, key);
             assert!(
@@ -2339,7 +2355,7 @@ mod tests {
         for section in [Section::Output, Section::Input, Section::Apps] {
             toggle(&mut rig, section);
             assert!(has_node(&rig, section_key(section)), "{section:?} open");
-            assert_eq!(rig.core.size().0, AUDIO_W);
+            assert_eq!(rig.core.size().0, SHEET_W);
         }
         // And each folds back.
         for section in [Section::Output, Section::Input, Section::Apps] {
@@ -2347,7 +2363,7 @@ mod tests {
             assert!(has_node(&rig, section_key(section)), "{section:?} folded");
             assert!(!rig.core.mirror.audio().folds.is_open(section));
         }
-        assert_eq!(rig.core.size().0, AUDIO_W);
+        assert_eq!(rig.core.size().0, SHEET_W);
     }
 
     #[test]
@@ -2356,15 +2372,13 @@ mod tests {
         let now = Instant::now();
         let folded = rig.core.size();
         assert!(!has_node(&rig, device_key(6)));
-        // Tab stops: the output's slider and its glyph, then its header.
-        for _ in 0..3 {
-            rig.core.input(&key(TAB), now, &mut cut);
-        }
+        // The first Tab stop: the lists stand left of the levels.
+        rig.core.input(&key(TAB), now, &mut cut);
         rig.core.input(&key(ENTER), now, &mut cut);
         relayout(&mut rig);
         assert!(rig.core.mirror.audio().folds.is_open(Section::Output));
         assert!(has_node(&rig, device_key(6)));
-        assert!(rig.core.size().1 > folded.1, "the unfold grew the body");
+        assert_eq!(rig.core.size(), folded, "it still fits beside the level");
         // The header keeps the focus: Space folds it again.
         rig.core.input(&key(0x20), now, &mut cut);
         relayout(&mut rig);
@@ -2462,17 +2476,24 @@ mod tests {
         let before = rig.sent.borrow().len();
         click(&mut rig, device_key(10));
         assert_eq!(rig.sent.borrow().len(), before);
-        // The keyboard: the output's slider, its glyph, its header, then
-        // the two device rows are the first five stops; Enter on the fifth
-        // asks for it.
+        // The keyboard: the output's header and its two device rows are the
+        // first three stops, the level's slider and its glyph the next two.
         let mut keyed = rig_with(Kind::Volume, audio(Some((30, false)), None), full_graph());
         toggle(&mut keyed, Section::Output);
         let now = Instant::now();
-        for _ in 0..5 {
+        for _ in 0..3 {
             keyed.core.input(&key(TAB), now, &mut cut);
         }
         keyed.core.input(&key(ENTER), now, &mut cut);
         assert_eq!(*keyed.sent.borrow(), [Request::SetDefault(6)]);
+        for _ in 0..2 {
+            keyed.core.input(&key(TAB), now, &mut cut);
+        }
+        keyed.core.input(&key(ENTER), now, &mut cut);
+        assert_eq!(
+            keyed.sent.borrow().last(),
+            Some(&Request::ToggleMute(Control::Output))
+        );
     }
 
     #[test]
@@ -2669,14 +2690,18 @@ mod tests {
         scroll.set_extent(plain, viewport);
         assert!(!scroll.can_scroll());
         assert!(folded_h < full_h);
-        // Each fold adds only its rows: seven devices, seven sources.
-        let (_, out_only) = open(&[Section::Output]);
-        let (_, out_h) = body_size(&theme, Kind::Volume, true, out_only);
-        assert_eq!(out_h - folded_h, 7.0 * compact_h(&theme));
-        // The compact rows keep the touch target of the slider's own height,
-        // and so does a header.
+        // Past the levels' height each fold adds only its rows: seven devices.
+        let (_, one) = open(&[Section::Input]);
+        let (_, both) = open(&[Section::Input, Section::Output]);
+        let h = |shape| body_size(&theme, Kind::Volume, true, shape).1;
+        assert_eq!(h(both) - h(one), 7.0 * compact_h(&theme));
+        // Folded, the lists fit beside the levels.
+        assert_eq!(
+            folded_h - body_size(&theme, Kind::Volume, true, Shape::default()).1,
+            list_h(&theme, 8) + theme.spacing.sm
+        );
+        // The compact rows keep the touch target of the slider's own height.
         assert!(compact_h(&theme) >= SLIDER_H);
-        assert!(header_h(&theme) >= SLIDER_H);
         // Brightness ignores the shape.
         assert_eq!(
             body_size(&theme, Kind::Brightness, false, full),
@@ -2806,7 +2831,7 @@ mod tests {
         let (a, b) = (label(6), label(7));
         assert_ne!(a, b, "{a} / {b}");
         assert!(
-            a.contains('\u{2026}') && b.ends_with("(HDMI 2)"),
+            a.contains('\u{2026}') && b.ends_with("HDMI 2)"),
             "{a} / {b}"
         );
         // Each cut fits its column as measured (7 px per character here).
@@ -2832,20 +2857,16 @@ mod tests {
         let (s20, s21) = (slider(20), slider(21));
         assert_eq!((s20.x, s20.w), (s21.x, s21.w));
         assert_eq!((mute(20).x, mute(20).w), (mute(21).x, mute(21).w));
-        // The name's column, then the slider to the row's end, where the
-        // output's row ends too; the glyph sits inside the slider's left.
+        // The name's column, then the slider to the row's end; the glyph sits
+        // inside the slider's left.
         let theme = Theme::dark();
         let name = rect_of(&rig.core, Key::indexed("level-stream-row", 20));
         assert_eq!(
             s20.x,
-            name.x + theme.spacing.sm + audio_rows::STREAM_NAME_W + theme.spacing.sm
+            name.x + theme.spacing.md + audio_rows::STREAM_NAME_W + theme.spacing.sm
         );
         let out = slider(20);
-        let output = rect_of(&rig.core, slider_key(Control::Output));
-        // The output's slider stops short of its percent.
-        assert!(output.x + output.w < out.x + out.w);
-        let valued = rect_of(&rig.core, Key::named("level-valued"));
-        assert_eq!(out.x + out.w, valued.x + valued.w - theme.spacing.sm);
+        assert_eq!(out.x + out.w, name.x + name.w - theme.spacing.md);
         assert!(mute(20).x >= s20.x && mute(20).x + mute(20).w <= s20.x + s20.w);
     }
 
@@ -2982,7 +3003,7 @@ mod tests {
         ];
         assert!(ys.windows(2).all(|w| w[0] < w[1]), "{ys:?}");
         let divider = rect_of(&rig.core, Key::named("level-monitors-divider"));
-        assert_eq!(divider.h, crate::osd::monitor_rows::DIVIDER_H);
+        assert_eq!(divider.h, crate::osd::monitor_rows::ROWS_GAP);
         for at in 0..3u8 {
             let row = rect_of(&rig.core, Key::indexed("level-monitor-row", u64::from(at)));
             assert!(
@@ -3606,21 +3627,14 @@ mod tests {
         ] {
             assert!(node_in(&view, gone).is_none(), "{gone:?}");
         }
-        // The heights hold no mute row: the subtitle, the slider, the
-        // outputs, a divider, the microphone's heading and slider, its
-        // sources, a divider, the applications.
+        // The heights hold no mute row: the subtitle, the outputs and the
+        // sources beside the levels, the applications.
         let shape = rig.core.shape();
         assert_eq!(
             children_h(&theme, Kind::Volume, true, shape),
             [
                 SUBTITLE_H,
-                SLIDER_H,
-                list_h(&theme, shape.outputs),
-                divider::height(&theme),
-                heading_h(&theme),
-                SLIDER_H,
-                list_h(&theme, shape.inputs),
-                divider::height(&theme),
+                list_h(&theme, shape.outputs) + tile::GAP + list_h(&theme, shape.inputs),
                 list_h(&theme, shape.streams),
             ]
         );
@@ -3669,7 +3683,7 @@ mod tests {
         let apps = rect_of(&rig.core, Key::named("level-apps"));
         assert_eq!(apps.y + apps.h + theme.spacing.md, size.1);
         let first = rect_of(&rig.core, crate::sheet::subtitle::row_key());
-        let output = rect_of(&rig.core, boxes[0]);
+        let output = rect_of(&rig.core, standing_key(Control::Output));
         assert_eq!(output.y, first.y + first.h + theme.spacing.sm);
         // Under the pointer the capsule grows and nothing below it moves.
         let below = [

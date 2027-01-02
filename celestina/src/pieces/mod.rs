@@ -327,6 +327,9 @@ pub enum SheetKind {
     /// The mini mission control, from the workspaces piece's right click
     /// (CEL-D-022).
     MissionControl,
+    /// The minimized windows, from the Island's stack (CEL-D-056). It is
+    /// opened by the app, never by [`PieceAction::Sheet`].
+    Kept,
     /// The tray's hidden apps, from its chevron (CEL-I-012).
     TrayOverflow,
     /// The phone capsule's `"Una app"` menu (PHONE-BAR-1).

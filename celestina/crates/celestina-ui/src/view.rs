@@ -436,10 +436,38 @@ pub struct View {
     /// A card or sidebar: the host reports its rect to the compositor as a
     /// plate ([`View::glass_plate`]).
     pub glass_plate: bool,
+    /// A glass piece of its own, exactly as laid out ([`View::tile`]).
+    pub tile: Option<Tile>,
     pub children: Vec<View>,
 }
 
+/// A glass piece drawn where its node is laid out ([`crate::PieceOut`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Tile {
+    /// Written straight on what lies behind, no glass.
+    Bare,
+    /// A tile with its content.
+    Plain { radius: f32 },
+    /// A round bubble; its [`crate::BUBBLE_WRAP`] child shows only under the pointer.
+    Bubble,
+    /// A standing level of `percent`, taking input through the node keyed `slider` and, over its
+    /// glyph, the one keyed `mute`.
+    Level {
+        percent: u8,
+        slider: Key,
+        mute: Key,
+        muted: bool,
+    },
+}
+
 impl View {
+    /// Makes the node a [`Tile`].
+    #[must_use]
+    pub fn tile(mut self, tile: Tile) -> View {
+        self.tile = Some(tile);
+        self
+    }
+
     /// A node of `kind` with the default (flex row) style, opaque, neither
     /// interactive nor focusable, with no children.
     pub fn new(key: Key, kind: ViewKind) -> View {
@@ -471,6 +499,7 @@ impl View {
             blur_now: None,
             plate: Plate::Control,
             glass_plate: false,
+            tile: None,
             children: Vec::new(),
         }
     }

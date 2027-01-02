@@ -15,13 +15,13 @@
 use std::time::Instant;
 
 use celestina_paint::{Painter, Rect, Theme};
-use celestina_ui::Tree;
+use celestina_ui::{view, Key, PieceOut, Tree};
 use celestina_wayland::InputEvent;
 
-use super::{body::BodyOutcome, Measure};
+use super::{body::BodyOutcome, subtitle::SUBTITLE_H, Measure};
 use crate::tray::{
     menu::{ShellEntry, MENU_W},
-    pane::{MenuOutcome, MenuPane, PaneFrame},
+    pane::{head_view, MenuOutcome, MenuPane, PaneFrame, TrayHead},
     ItemId, MenuTree,
 };
 
@@ -38,6 +38,10 @@ pub struct TrayMenuBody {
     /// capsule, kept so the window stays while the app is asked (0: none, the
     /// window holds as a drop).
     hold_h: f32,
+    /// The subtitle over the menu: the item's icon and name.
+    head: Option<TrayHead>,
+    /// While waiting: the subtitle alone, which shows at once.
+    waiting: Option<(Theme, Tree)>,
 }
 
 impl std::fmt::Debug for TrayMenuBody {
@@ -61,6 +65,54 @@ impl TrayMenuBody {
             max_h,
             pane: None,
             hold_h: 0.0,
+            head: None,
+            waiting: None,
+        }
+    }
+
+    /// The body with `head` over it, from the start.
+    #[must_use]
+    pub fn headed_by(mut self, theme: &Theme, head: TrayHead, reduced: bool) -> TrayMenuBody {
+        self.waiting = Some((theme.clone(), Tree::new(reduced, theme)));
+        self.set_head(head, Instant::now());
+        self
+    }
+
+    /// Shows `head` over the menu from now on.
+    pub fn set_head(&mut self, head: TrayHead, now: Instant) {
+        if self.head.as_ref() == Some(&head) {
+            return;
+        }
+        if let Some(pane) = self.pane.as_mut() {
+            pane.set_head(head.clone(), now);
+        }
+        self.head = Some(head);
+        self.show_waiting(now);
+    }
+
+    fn show_waiting(&mut self, now: Instant) {
+        let (Some(head), Some((theme, tree))) = (&self.head, self.waiting.as_mut()) else {
+            return;
+        };
+        let header = head_view(theme, head, MENU_W, None);
+        let root = view::col(Key::named("tray-waiting"))
+            .size(MENU_W, SUBTITLE_H)
+            .child(header);
+        tree.apply(root, now);
+    }
+
+    /// Whether the body writes a subtitle.
+    #[must_use]
+    pub fn headed(&self) -> bool {
+        self.head.is_some()
+    }
+
+    /// The least height of the body: its subtitle's.
+    fn head_h(&self) -> f32 {
+        if self.headed() {
+            SUBTITLE_H
+        } else {
+            0.0
         }
     }
 
@@ -119,9 +171,13 @@ impl TrayMenuBody {
             reduced,
             now,
         );
+        if let Some(head) = &self.head {
+            pane.set_head(head.clone(), now);
+        }
         if self.keyboard {
             pane.focus_first();
         }
+        self.waiting = None;
         self.pane = Some(pane);
         true
     }
@@ -149,7 +205,7 @@ impl TrayMenuBody {
     pub(super) fn size(&self) -> (f32, f32) {
         self.pane
             .as_ref()
-            .map_or((MENU_W, self.hold_h), MenuPane::size)
+            .map_or((MENU_W, self.hold_h.max(self.head_h())), MenuPane::size)
     }
 
     /// Whether the wheel is the pane's (it scrolls) rather than the sheet's.
@@ -179,6 +235,11 @@ impl TrayMenuBody {
     /// Takes in a new theme and cuts the labels to the room each has with
     /// `measure`; whether the look changed.
     pub(super) fn sync(&mut self, theme: &Theme, now: Instant, measure: &mut Measure<'_>) -> bool {
+        if let Some((own, tree)) = self.waiting.as_mut() {
+            own.clone_from(theme);
+            tree.set_theme(theme);
+        }
+        self.show_waiting(now);
         self.pane.as_mut().is_some_and(|pane| {
             let themed = pane.set_theme(theme, now);
             pane.fit_labels(measure, now) | themed
@@ -188,6 +249,8 @@ impl TrayMenuBody {
     pub(super) fn layout(&mut self, lay: &mut dyn FnMut(&mut Tree, (f32, f32))) {
         if let Some(pane) = self.pane.as_mut() {
             pane.layout(lay);
+        } else if let Some((_, tree)) = self.waiting.as_mut() {
+            lay(tree, (MENU_W, SUBTITLE_H));
         }
     }
 
@@ -204,13 +267,29 @@ impl TrayMenuBody {
     }
 
     pub(super) fn tree(&self) -> Option<&Tree> {
-        self.pane.as_ref().map(MenuPane::tree)
+        let pane = self.pane.as_ref().map(MenuPane::tree);
+        pane.or(self.waiting.as_ref().map(|(_, tree)| tree))
+    }
+
+    pub(super) fn tree_mut(&mut self) -> Option<&mut Tree> {
+        match self.pane.as_mut() {
+            Some(pane) => Some(pane.tree_mut()),
+            None => self.waiting.as_mut().map(|(_, tree)| tree),
+        }
+    }
+
+    /// The pane's rows as they show: moved by its scroll, each with what the
+    /// pane shows of it.
+    pub(super) fn pane_pieces(&self, now: Instant) -> Option<Vec<PieceOut>> {
+        self.pane.as_ref().map(|pane| pane.row_pieces(now))
     }
 
     pub(super) fn is_animating(&self, now: Instant) -> bool {
-        self.pane
-            .as_ref()
-            .is_some_and(|pane| pane.is_animating(now))
+        let waiting = self.waiting.as_ref().map(|(_, tree)| tree);
+        self.pane.as_ref().map_or_else(
+            || waiting.is_some_and(|tree| tree.is_animating(now)),
+            |pane| pane.is_animating(now),
+        )
     }
 }
 
@@ -353,6 +432,27 @@ mod tests {
         // A short menu leaves the wheel to the sheet.
         let short = arrived(menu(2), t0);
         assert!(!short.takes_wheel());
+    }
+
+    #[test]
+    fn a_scrolled_menus_rows_follow_the_scroll_and_know_what_shows() {
+        let t0 = Instant::now();
+        let mut body = arrived(menu(30), t0);
+        let first = |body: &TrayMenuBody| {
+            let rows = body.pane_pieces(t0).expect("rows");
+            (rows[0].rect.y, rows[0].view)
+        };
+        let (y, view) = first(&body);
+        assert_eq!(view, Some((0.0, 496.0)));
+        let wheel = InputEvent::Axis {
+            x: 150.0,
+            y: 100.0,
+            horizontal: 0.0,
+            vertical: 120.0,
+            notches: 0.0,
+        };
+        body.input(&wheel, t0);
+        assert!(first(&body).0 < y);
     }
 
     #[test]

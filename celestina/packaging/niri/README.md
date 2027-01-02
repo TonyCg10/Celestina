@@ -92,5 +92,19 @@ Switching, in this order, on the author's word:
    layer rule (`passes 4`, `offset 6`) and the `background-effect` of the
    `^org\.celestina\.` window rule. The global `blur` block may stay.
 
+### The menus' halo and the screen's corners (CEL-D-056)
+
+The file also holds the halo of the shell's menus (`falloff-from "shapes"`,
+`falloff-blur`, `falloff-shadow`) and, while the person has curved corners, a
+`screen-corners` block. Both need the fork's branch `halo` or later. Install that
+niri and log in before installing this Cuprita: an older one refuses its whole
+configuration.
+Restart the shell with it: an older shell drops the wallpaper brightness when it
+saves a wallpaper. To go back to an older niri, remove the `include` line first.
+The session's previous copy (`niri.prev`, CEL-I-076) becomes the new niri after
+ten minutes of use: install this Cuprita after them, or a failed start falls back
+to a niri that refuses the file. The same holds for an older copy pinned as the
+backup in Cuprita's `Arranque`. Opening Cuprita's `Material` writes the halo.
+
 `celestina-material.example.kdl` is the file Cuprita writes for the default
 values. Do not copy it by hand: Cuprita overwrites it.

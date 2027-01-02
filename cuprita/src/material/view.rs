@@ -233,6 +233,14 @@ fn rows(group: Group, material: &Material, target: Target, cx: &ViewCx<'_>) -> V
             true,
             cx,
         ),
+        Group::Halo => knobs(
+            group,
+            &[Knob::HaloShadow, Knob::HaloBlur, Knob::HaloReach],
+            material,
+            target,
+            true,
+            cx,
+        ),
         Group::Text => {
             let current = range::WEIGHTS
                 .iter()

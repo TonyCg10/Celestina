@@ -26,6 +26,9 @@
 //!   texture 1:1 and asks for no other: the duty at rest draws nothing. An
 //!   upload that fails posts a failure back to the loop, which clears the
 //!   output as any failure does (no destroy inside the surface's frame).
+//! - An output's brightness (`wallpaper.brightness`) is black painted over
+//!   its picture in the same frame, under the bar's veil; a change of it only
+//!   redraws. The decode, the tone and the lock's thumbnail do not see it.
 //! - The duty off, an output gone, a fallback or a holder: the surface is
 //!   destroyed, the texture released and the bytes dropped. A surface the
 //!   compositor closed (the runtime destroys it without telling the product)
@@ -60,7 +63,7 @@ use std::time::Duration;
 
 use celestina_paint::{Color, Painter, PixmapId, Rect};
 use celestina_settings::palette::Palette;
-use celestina_settings::shell_file::{Duty, Settings, WallpaperSettings};
+use celestina_settings::shell_file::{Duty, Settings, WallpaperSettings, BRIGHTNESS_MAX};
 use celestina_shell::wallpaper::{choose, next, Choice};
 use celestina_wayland::surface::buffer_size;
 use celestina_wayland::{
@@ -471,6 +474,9 @@ impl Wallpapers {
         if let Some(texture) = output.texture {
             let covered = placement(texture.px, wanted, cx.size, dpr);
             painter.draw_wallpaper(texture.id, covered);
+            if let Some(shade) = brightness_shade(&settings.wallpaper, &output.name) {
+                painter.fill_rounded(covered, 0.0, shade);
+            }
             draw_spot(&mut painter, (covered.w, covered.h));
         }
         painter.end();
@@ -686,6 +692,7 @@ impl Wallpapers {
                 if old == new {
                     return;
                 }
+                self.redraw_rebrightened(old, new, host);
                 if old.folder != new.folder {
                     self.folder = None;
                     self.rescan(after, host);
@@ -700,6 +707,25 @@ impl Wallpapers {
                         self.resolve(index, after, host);
                     }
                 }
+            }
+        }
+    }
+
+    /// Redraws the surfaces of the outputs whose brightness changed; the
+    /// picture they hold is the same one, so nothing is asked of the worker.
+    fn redraw_rebrightened(
+        &mut self,
+        old: &WallpaperSettings,
+        new: &WallpaperSettings,
+        host: &mut impl Host,
+    ) {
+        for index in 0..self.outputs.len() {
+            let name = &self.outputs[index].name;
+            if old.brightness_of(name) == new.brightness_of(name) {
+                continue;
+            }
+            if let Some(surface) = self.live_surface(index, host) {
+                host.redraw(surface);
             }
         }
     }
@@ -1149,6 +1175,16 @@ fn placement(
         w,
         h,
     }
+}
+
+/// The black painted over `output`'s picture for its brightness; `None` at
+/// full brightness.
+fn brightness_shade(wallpaper: &WallpaperSettings, output: &str) -> Option<Color> {
+    let percent = wallpaper.brightness_of(output);
+    (percent < BRIGHTNESS_MAX).then(|| {
+        let alpha = 1.0 - f32::from(percent) / f32::from(BRIGHTNESS_MAX);
+        Color(0, 0, 0, alpha)
+    })
 }
 
 /// Where the wallpaper's spotlight starts (logical px from the top): the
@@ -2187,6 +2223,41 @@ mod tests {
         fit.wallpaper.mode = Mode::Fit;
         w.apply(&chosen, &fit, &mut host);
         assert_eq!(host.resolves().len(), 2);
+    }
+
+    #[test]
+    fn the_shade_is_black_over_what_the_brightness_takes_away() {
+        let mut settings = on();
+        assert_eq!(brightness_shade(&settings.wallpaper, "DP-1"), None);
+        settings.wallpaper.set_brightness("DP-1", 70);
+        let Some(Color(0, 0, 0, alpha)) = brightness_shade(&settings.wallpaper, "DP-1") else {
+            panic!("a black shade");
+        };
+        assert!((alpha - 0.30).abs() < 1e-6, "{alpha}");
+        assert_eq!(brightness_shade(&settings.wallpaper, "HDMI-A-1"), None);
+    }
+
+    #[test]
+    fn a_brightness_change_redraws_that_output_and_asks_the_worker_nothing() {
+        let (mut w, mut host) = (Wallpapers::default(), Fake::default());
+        let settings = on();
+        two_shown(&mut w, &mut host, &settings);
+        host.requests.clear();
+        host.redrawn.clear();
+        let mut dimmed = settings.clone();
+        dimmed.wallpaper.set_brightness("HDMI-A-1", 40);
+        w.apply(&settings, &dimmed, &mut host);
+        assert_eq!(
+            host.redrawn,
+            [output(&w, "HDMI-A-1").surface.expect("shown")]
+        );
+        assert!(host.requests.is_empty(), "{:?}", host.requests);
+        host.redrawn.clear();
+        // Back to full brightness redraws too, to take the shade away.
+        w.apply(&dimmed, &settings, &mut host);
+        assert_eq!(host.redrawn.len(), 1);
+        assert!(host.requests.is_empty());
+        assert!(host.destroyed.is_empty());
     }
 
     /// A settings file in a fresh directory, removed on drop.

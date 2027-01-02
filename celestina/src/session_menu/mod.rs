@@ -724,6 +724,11 @@ impl SessionCore {
         self.tree.paint(painter, now);
     }
 
+    /// The tree, for the sheet to paint its tiles one by one.
+    pub fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+
     /// The menu's tree (the sheet reads its subtitle's place from it).
     #[must_use]
     pub fn tree(&self) -> &Tree {
@@ -763,6 +768,7 @@ mod tests {
     use super::{view::view_with, *};
     use crate::island::view::text_style;
     use crate::launcher::lookup::TURN;
+    use crate::sheet::tile;
 
     const DOWN: u32 = 0xff54;
     const UP: u32 = 0xff52;
@@ -896,25 +902,30 @@ mod tests {
             .iter()
             .map(|a| {
                 let r = rect_of(&core, a.key());
-                assert_eq!(r.h, theme.row_height);
+                assert_eq!((r.w, r.h), (tile::BUBBLE, tile::BUBBLE));
+                assert_eq!(r.x + r.w, size.0 - theme.spacing.sm, "at the right");
                 r.y
             })
             .collect();
         let divider = rect_of(&core, divider_key());
-        assert_eq!(divider.h, 1.0 + 2.0 * theme.spacing.xs);
+        assert_eq!(divider.h, theme.spacing.xs);
         let subtitle = rect_of(&core, crate::sheet::subtitle::row_key());
         assert_eq!(
             (subtitle.y, subtitle.h),
             (theme.spacing.xs, crate::sheet::subtitle::SUBTITLE_H)
         );
-        assert_eq!(ys[0], subtitle.y + subtitle.h, "the rows start under it");
+        assert_eq!(
+            ys[0],
+            subtitle.y + subtitle.h + theme.spacing.xs,
+            "the bubbles start under it"
+        );
         assert!(ys[0] < ys[1] && ys[1] < divider.y && divider.y < ys[2]);
         assert!(ys[2] < ys[3] && ys[3] < ys[4]);
-        assert_eq!(ys[2], divider.y + divider.h);
+        assert_eq!(ys[2], divider.y + divider.h + tile::GAP);
         assert_eq!(
-            ys[4] + theme.row_height + theme.spacing.sm,
+            ys[4] + tile::BUBBLE + theme.spacing.sm,
             size.1,
-            "the card ends under the last row"
+            "the card ends under the last bubble"
         );
     }
 
@@ -945,7 +956,7 @@ mod tests {
         let card = rect_of(&c, confirm_key());
         assert_eq!(
             card.y,
-            rect_of(&c, SessionAction::LogOut.key()).y + theme.row_height
+            rect_of(&c, SessionAction::LogOut.key()).y + tile::BUBBLE + tile::GAP
         );
         assert_eq!(card.h, view::card_height(&theme, 16.0));
         // The way back shrinks it again.
@@ -955,7 +966,6 @@ mod tests {
 
     #[test]
     fn a_double_click_on_a_dangerous_row_never_reaches_its_action() {
-        let theme = Theme::dark();
         for action in [
             SessionAction::LogOut,
             SessionAction::Reboot,
@@ -969,7 +979,7 @@ mod tests {
             for key in [do_key(), cancel_key()] {
                 let button = rect_of(&c, key);
                 assert!(
-                    button.y >= row.y + theme.row_height,
+                    button.y >= row.y + row.h,
                     "{action:?}: {button:?} starts inside the row {row:?}"
                 );
             }
@@ -1092,6 +1102,7 @@ mod tests {
         for roundness in Roundness::ALL {
             let mut theme = Theme::dark();
             theme.metrics = celestina_tokens::Metrics::of(Density::Normal, roundness);
+            theme.radius_lg = theme.metrics.radius.plate;
             let row = theme.metrics.radius.row;
             let list = view_with(
                 &theme,
@@ -1103,22 +1114,31 @@ mod tests {
                 },
             );
             for action in SessionAction::ROWS {
-                assert_eq!(radius_of(&list, action.key()), row, "{roundness:?}");
+                // A bubble is round whatever the setting.
+                assert_eq!(radius_of(&list, action.key()), tile::BUBBLE / 2.0);
             }
             assert_eq!(radius_of(&list, updates_row_key()), row);
             let card = view(&theme, Mode::Confirm(SessionAction::Reboot), 16.0);
-            assert_eq!(radius_of(&card, confirm_key()), row);
+            let question = Key::named("session-question");
+            assert_eq!(radius_of(&card, question), theme.radius_lg);
+            for button in [cancel_key(), do_key()] {
+                assert_eq!(radius_of(&card, button), theme.radius_lg.min(18.0));
+            }
             assert_eq!(
                 radius_of(&shell_row(&theme, 0, ShellEntry::Hide), entry_key(0)),
                 row
             );
             let capture = screenshot::view(&theme, false);
-            for action in CaptureAction::groups(false).into_iter().flatten() {
+            let [shots, records, tools] = CaptureAction::groups(false);
+            for action in shots.iter().chain(records) {
                 assert_eq!(
                     radius_of(&capture, action.key()),
-                    theme.radius_button,
+                    tile::tall_radius(&theme),
                     "{roundness:?}"
                 );
+            }
+            for action in tools {
+                assert_eq!(radius_of(&capture, action.key()), tile::BUBBLE / 2.0);
             }
         }
     }
@@ -1154,33 +1174,25 @@ mod tests {
     }
 
     #[test]
-    fn the_confirm_card_uses_the_danger_roles() {
+    fn the_confirmation_is_plain_glass_with_danger_only_on_its_button() {
         let theme = Theme::dark();
         let v = view(&theme, Mode::Confirm(SessionAction::Reboot), 16.0);
         let card = find(&v, confirm_key()).expect("the card");
-        assert_eq!(
-            card.kind,
-            ViewKind::Box {
-                fill: Some(Role::DangerFill),
-                stroke: Some(Role::DangerBorder),
-                stroke_width: 1.0,
-                haze: false,
-                radius: theme.metrics.radius.row
-            }
-        );
         let ask = find(card, ask_key()).expect("the question");
         let ViewKind::Text { text, style, .. } = &ask.kind else {
             panic!("a text");
         };
         assert_eq!(
             (text.as_str(), style.role),
-            (copy::SESSION_ASK_REBOOT, Role::DangerFillInk)
+            (copy::SESSION_ASK_REBOOT, Role::TextHi)
         );
         let fill = |k| match find(card, k).map(|n| &n.kind) {
             Some(ViewKind::Box { fill, .. }) => *fill,
             other => panic!("{other:?}"),
         };
-        assert_eq!(fill(cancel_key()), Some(Role::ControlFill));
+        assert_eq!(fill(confirm_key()), None);
+        assert_eq!(fill(Key::named("session-question")), None);
+        assert_eq!(fill(cancel_key()), Some(Role::RowHover));
         assert_eq!(fill(do_key()), Some(Role::Danger));
         let label = |k: Key| match &find(
             find(card, k).unwrap(),
@@ -1278,7 +1290,11 @@ mod tests {
         assert_eq!(row.y, subtitle.y + subtitle.h, "first, under the subtitle");
         assert_eq!(row.h, theme.row_height, "an ordinary 40 px row");
         assert_eq!(divider.y, row.y + row.h);
-        assert_eq!(lock.y, divider.y + divider.h, "then the divider, then Lock");
+        assert_eq!(
+            lock.y,
+            divider.y + divider.h + theme.spacing.xs,
+            "then the gap, then Lock"
+        );
         let (w, h) = c.size();
         assert_eq!(w, 240.0);
         assert_eq!(h, list_size(&theme).1 + row.h + divider.h);
@@ -1611,8 +1627,8 @@ mod tests {
         assert_eq!(
             said,
             [
-                (copy::UPDATES_OFFLINE.to_owned(), Role::DangerFillInk),
-                (copy::updates_last_try(2), Role::DangerFillInk),
+                (copy::UPDATES_OFFLINE.to_owned(), Role::TextHi),
+                (copy::updates_last_try(2), Role::TextHi),
                 (copy::UPDATES_RETRY.to_owned(), Role::TextHi),
             ]
         );

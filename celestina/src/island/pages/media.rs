@@ -683,6 +683,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
@@ -1044,9 +1045,11 @@ mod tests {
             node(&view, "media-veil").kind,
             ViewKind::Shade { radius, .. } if radius == md
         ));
-        let tree = laid(view.width(388.0));
-        assert_eq!(xywh(&tree, named("media-card")), (0.0, 0.0, 388.0, 272.0));
-        assert_eq!(rect(&tree, named("media-title")).w, 348.0);
+        // The Island page's content width.
+        let width = PAGE_SIZE.0 - 2.0 * theme.spacing.lg;
+        let tree = laid(view.width(width));
+        assert_eq!(xywh(&tree, named("media-card")), (0.0, 0.0, width, 272.0));
+        assert_eq!(rect(&tree, named("media-title")).w, width - 40.0);
         assert_eq!(rect(&tree, named("media-players")).y, 280.0);
     }
 

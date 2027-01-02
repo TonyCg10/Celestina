@@ -253,8 +253,10 @@ change in Cuprita.
   notifications, launcher, modal): the compositor blurs the backdrop lightly
   (`material.liquid.passes` 1, `offset` 1.0, about 2 px), saturation 1.5,
   brightness 0.78, no tint. A menu or submenu over a window is only liquid,
-  with no fill of its own. The modal and an in-window notice sit on the app's
-  own blur of the window under them, with the rim and no refraction.
+  with no fill of its own. The shell's own menus and the open island are the
+  exception: loose pieces of liquid with no window box (§5.2.1). The modal and
+  an in-window notice sit on the app's own blur of the window under them, with
+  the rim and no refraction.
 - **Refraction:** along the rounded outline a band `min(30, 0.3 × shorter
   side)` px wide bends the backdrop, sampling up to 70 px inward with a
   quadratic fall-off, times 0.4 on surfaces under 60 px tall.
@@ -391,6 +393,32 @@ session proves that the blur is active.
 Known inconsistency: `inputFillFocus` (`#b31a1e25`) did not change, so a
 focused field is darker than a resting one, which is white 10 %.
 
+#### 5.2.1 Menus without a box
+
+The menus of the bar and the open island have no panel. Their pieces lie loose
+over an oval halo of shadow and blur that fades out; the launcher keeps its
+panel.
+
+- **Pieces:** a tile where the words are needed, a round bubble where the icon
+  says it alone, a standing level for volume. Each has its own liquid. A bubble
+  shows its name to its left under the pointer and with keyboard focus.
+- **Bare text:** a menu's subtitle and section labels lie on the background
+  with no glass, in the ink, white or `material.bare.inkOnLight`, that contrasts
+  more with what is behind, the halo's shadow counted. They are heavier: weight
+  +`bare.weightStep` (200), icon stroke `bare.iconStroke` (3.2). Over a mid tone
+  neither ink passes about 4.3:1.
+- **Halo:** `material.halo` blur 10 px, shadow 10 %, reach 210 px. The oval
+  passes outside the corners of the pieces' box at any setting, so no piece is
+  ever out of it. The person sets the three in Cuprita.
+- **Without the blur** each piece is filled with `compositorGlassFallback`.
+- **Entrance:** the pieces are placed by the first one's progress and grow in
+  turn. With reduced motion they only fade.
+- **Scrolling:** a piece across the edge of a scrolled body is cut there, and
+  dropped under 6 px. The compositor draws 32 shapes at most; the last ones past
+  that lose their glass.
+- **Focus:** the ring follows the piece. On bare text it takes the ink, and over
+  a level's fill the colour of what reads there.
+
 ### 5.3 Glass
 
 The compositor owns the liquid's blur, brightness, refraction and knee (§5.2);
@@ -415,18 +443,15 @@ membrane geometry the Qt shell drew with them (the drop falling from the bar)
 is no longer part of the contract. `silhouettePath` remains in the public API
 as a vector fill for an edge-attached surface, with no stroke.
 
-**Named exception: the windows kept in the Island.** The shell's surface that
-shows the minimized windows under the Island (namespace
-`celestina-island-scrim`) is the one place where glass is blur only. Behind the
-thumbnails and their titles there is no tint, no outline, no lit edge and no
-frame: the compositor's blur alone, darkened, which fades out over 120 logical
-px from the sides and the bottom and over 48 from the top. The compositor owns
-the blur and that fade; where it cannot blur, nothing is painted behind the
-thumbnails. The exception covers this surface alone: every other glass surface
-keeps the recipe above. The author approved it on 2026-12-27 with the live
-Island preview (blur A); it replaces the exception of 2026-11-29 for the shelf
-of minimized windows. The plan is
-`docs/superpowers/plans/2026-12-27-island-live-v1.md`.
+**The windows kept in the Island** are a menu of loose pieces like the
+others, over the same halo, with one difference: a picture of a window is
+opaque, so its piece shows no glass. The picture has the corner of a tile (12),
+a hairline and a soft shadow; under it lie the application's icon (20) and the
+title in the bare letter, in the ink the background asks for. Pictures of
+different heights stand on their titles. A window with no picture yet is a tile
+of glass with its icon. The pointer and the keyboard answer as on a tile. The
+author approved it on 2027-01-01 (preview, option B); it replaces the exception
+of 2026-12-27, a surface of its own with a darker blur.
 
 The surface recaptures on its own size change. A movable host explicitly rearms
 on show or position change. Wheel/pointer ownership and lifecycle remain the

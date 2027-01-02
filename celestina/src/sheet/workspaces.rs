@@ -309,7 +309,7 @@ fn card_view(theme: &Theme, open: &Unfolded<'_>) -> View {
         .fill(Role::ControlFill)
         .clip()
         .at_once()
-        .child(content)
+        .child(content.opacity_now(open.content.0).blur_now(open.content.1))
 }
 
 /// A window's tile: its picture box and, under it, the title pill.

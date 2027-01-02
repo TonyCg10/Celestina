@@ -1,12 +1,12 @@
 //! The windows kept minimized in the Island (CEL-D-049): one still picture of
-//! each, and the thumbnails its stack opens ([`scrim`]).
+//! each, and the thumbnails its stack opens ([`body`]), a menu of the Island.
 //!
 //! [`Kept`] is pure of the compositor: the app hands it the news and carries
 //! out the [`Outcome`]. Nothing here logs or prints a title or a pixel.
 #![forbid(unsafe_code)]
 
+pub mod body;
 pub mod pictures;
-pub mod scrim;
 pub mod shadow;
 
 use std::{fmt, time::Instant};
@@ -14,11 +14,10 @@ use std::{fmt, time::Instant};
 use celestina_paint::{Painter, PixmapId, Theme};
 use celestina_settings::island::IslandSettings;
 use celestina_ui::Motion;
-use celestina_wayland::{FrameCx, InputEvent, OutputId, SurfaceId};
 
 use self::{
+    body::{KeptBody, Place, Tile},
     pictures::Pictures,
-    scrim::{Act, Place, Scrim, Tile},
     shadow::Shadows,
 };
 use crate::{
@@ -60,13 +59,13 @@ pub struct Outcome {
     /// The pictures went with their asks: the capture link drops their
     /// generation, before the wishes are asked.
     pub drop_generation: bool,
-    /// The surface to draw again.
-    pub redraw: Option<SurfaceId>,
-    /// The thumbnails have nothing to show any more.
+    /// What the thumbnails show changed: they are drawn again where open.
+    pub redraw: bool,
+    /// The thumbnails have nothing to show any more, or may not.
     pub close: bool,
 }
 
-/// The kept windows' pictures, and their thumbnails while they are open.
+/// The kept windows' pictures and their shadows.
 #[derive(Default)]
 pub struct Kept {
     /// Newest first; empty while the duty is off or the link is not live.
@@ -75,7 +74,6 @@ pub struct Kept {
     thumb: (u32, u32),
     pictures: Pictures,
     shadows: Shadows,
-    open: Option<Scrim>,
 }
 
 impl fmt::Debug for Kept {
@@ -83,7 +81,6 @@ impl fmt::Debug for Kept {
         f.debug_struct("Kept")
             .field("windows", &self.ids.len())
             .field("pictures", &self.pictures.len())
-            .field("open", &self.open.as_ref().map(|open| open.output))
             .finish_non_exhaustive()
     }
 }
@@ -105,11 +102,8 @@ impl Kept {
             self.forget(&mut out);
         }
         self.ask(cx, &mut out);
-        if let Some(open) = &mut self.open {
-            open.set_look(cx.theme, cx.reduced);
-            out.redraw = Some(open.surface);
-            out.close = self.ids.is_empty() || cx.locked;
-        }
+        out.redraw = true;
+        out.close = self.ids.is_empty() || cx.locked;
         self.finish(cx.now, out)
     }
 
@@ -153,10 +147,10 @@ impl Kept {
 
     /// A picture came.
     pub fn shot(&mut self, reply: ShelfReply, now: Instant) -> Outcome {
-        let mut out = Outcome::default();
-        if self.pictures.take(reply) {
-            out.redraw = self.open.as_ref().map(|open| open.surface);
-        }
+        let out = Outcome {
+            redraw: self.pictures.take(reply),
+            ..Outcome::default()
+        };
         self.finish(now, out)
     }
 
@@ -164,7 +158,7 @@ impl Kept {
     pub fn locked(&mut self) -> Outcome {
         let mut out = Outcome {
             drop_generation: true,
-            close: self.open.is_some(),
+            close: true,
             ..Outcome::default()
         };
         self.forget(&mut out);
@@ -176,58 +170,22 @@ impl Kept {
         self.ids.len()
     }
 
-    /// The thumbnails open on `surface`, over `catcher`.
-    pub fn open(
-        &mut self,
-        output: (OutputId, String),
-        surface: SurfaceId,
-        catcher: SurfaceId,
-        place: Place,
-        cx: &Cx<'_>,
-    ) {
-        self.open = Some(Scrim::new(
-            output, surface, catcher, place, cx.theme, cx.reduced,
-        ));
-    }
-
-    /// The thumbnails close: the surfaces to destroy.
-    pub fn close(&mut self) -> Option<Scrim> {
-        self.open.take()
-    }
-
+    /// The thumbnails at `place`, for the Island to open.
     #[must_use]
-    pub fn scrim(&self) -> Option<&Scrim> {
-        self.open.as_ref()
+    pub fn body(&self, place: &Place, cx: &Cx<'_>) -> KeptBody {
+        let tiles = self.tiles(cx);
+        KeptBody::new(tiles, place, cx.settings, cx.theme, cx.reduced, cx.now)
     }
 
-    /// Whether the thumbnails are open on `output`: only there does the stack
-    /// close them, on another it brings them over.
-    #[must_use]
-    pub fn open_on(&self, output: OutputId) -> bool {
-        self.open.as_ref().is_some_and(|open| open.output == output)
-    }
-
-    /// Where the thumbnails go now; the surface to draw when that changed.
-    pub fn follow(&mut self, output: OutputId, place: Place) -> Option<SurfaceId> {
-        let open = self.open.as_mut().filter(|open| open.output == output)?;
-        (open.place != place).then(|| {
-            open.place = place;
-            open.surface
-        })
-    }
-
-    /// Draws the thumbnails.
-    pub fn frame(&mut self, frame: &mut FrameCx<'_>, painter: &mut Painter, cx: &Cx<'_>) {
+    /// Hands the open thumbnails what the windows are now, before the frame
+    /// that draws them.
+    pub fn fill(&mut self, body: &mut KeptBody, place: &Place, painter: &mut Painter, cx: &Cx<'_>) {
         self.pictures.upload(painter);
         let tiles = self.tiles(cx);
-        let Some(open) = &mut self.open else {
-            return;
-        };
-        let (shadows, radius) = (&mut self.shadows, cx.theme.radius_sm.round() as u32);
-        open.show(&tiles, cx.settings, cx.theme, cx.now, |size| {
+        let (shadows, radius) = (&mut self.shadows, cx.theme.radius_md.round() as u32);
+        body.show(tiles, place, cx.settings, cx.reduced, cx.now, |size| {
             shadows.get(size, radius, painter)
         });
-        open.paint(frame, painter);
     }
 
     fn tiles(&self, cx: &Cx<'_>) -> Vec<Tile> {
@@ -241,15 +199,23 @@ impl Kept {
             .collect()
     }
 
-    /// An input on the thumbnails: what it asks, a restored window's picture
-    /// released.
-    pub fn input(&mut self, ev: &InputEvent, now: Instant) -> Option<Act> {
-        let act = self.open.as_mut()?.input(ev, now)?;
-        if let Act::Restore { window, .. } = act {
-            self.pictures.release(window, now);
-        }
-        Some(act)
+    /// A click brought `window` back: its picture goes.
+    pub fn restored(&mut self, window: u64, now: Instant) {
+        self.pictures.release(window, now);
     }
+}
+
+/// The thumbnails of `windows`, none with its picture yet.
+#[cfg(test)]
+pub(crate) fn test_body(
+    windows: &[celestina_shell::melibea::Window],
+    place: &Place,
+    settings: &IslandSettings,
+    now: Instant,
+) -> KeptBody {
+    let screen = (1920.0, 1080.0);
+    let tiles = windows.iter().map(|w| Tile::new(w, screen, None)).collect();
+    KeptBody::new(tiles, place, settings, &Theme::dark(), false, now)
 }
 
 #[cfg(test)]

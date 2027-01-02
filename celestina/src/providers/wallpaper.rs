@@ -752,6 +752,7 @@ mod tests {
             folder: folder.map(PathBuf::from),
             mode: Mode::Fill,
             outputs: BTreeMap::new(),
+            brightness: BTreeMap::new(),
         }
     }
 

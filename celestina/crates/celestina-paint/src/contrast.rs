@@ -21,7 +21,7 @@ fn luminance(c: [u8; 3]) -> f32 {
 }
 
 /// The WCAG ratio of two opaque colours, at least 1.
-pub(crate) fn ratio(a: [u8; 3], b: [u8; 3]) -> f32 {
+pub fn ratio(a: [u8; 3], b: [u8; 3]) -> f32 {
     let (a, b) = (luminance(a), luminance(b));
     (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }

@@ -253,11 +253,13 @@ fn overflow_window_centres_under_the_chevron() {
     );
     assert!(window.x >= 16.0 && window.x + window.w <= 1920.0 - 16.0);
     // It is the window of CEL-D-009: its glass is in the blur region.
-    let centre = (window.x + window.w / 2.0, window.y + window.h / 2.0);
-    assert!(island
-        .blur_bands(t)
-        .iter()
-        .any(|b| b.contains(centre.0, centre.1)));
+    let bands = island.blur_bands(t);
+    let pieces = island.piece_shapes(t);
+    assert!(!pieces.is_empty(), "premise");
+    for (piece, _) in pieces {
+        let (x, y) = centre(piece);
+        assert!(bands.iter().any(|b| b.contains(x, y)), "{piece:?}");
+    }
 }
 
 #[test]

@@ -4006,20 +4006,16 @@ None has been run and none is closed by an agent.
 
 - **Status:** pending
 - **Related implementation:** CEL-D-049
-- **Requires:** the deployed shell after the landing and a restart of the
-  shell; the niri fork with `falloff-from "edges"`, a new session, the change
-  of the [README](README.md#the-kept-windows-in-niris-configuration) in
-  `config.kdl` and a restart of the shell; both outputs
+- **Requires:** as `VAL-CEL-D-056-4`; both outputs
 - **Procedure:** (1) Minimize three windows with the bind, from each output.
-  (2) Click the stack; look at the blur over a busy window. (3) Restore one
+  (2) Click the stack; look at them over a busy window. (3) Restore one
   with a click, close one with a middle click. (4) Open them again and use only
   `Tab`, the arrows, `Enter`, `Delete` and `Escape`; then press beside the
   thumbnails, and on the Island. (5) Minimize more than one row of windows and
   open them. (6) Leave the thumbnails open and lock; then open them on one
   output and unplug it. (7) Drag a window to the old corner.
 - **Pass condition:** (1) Each window flies to the Island of its output and the
-  stack counts it. (2) The thumbnails and titles show under the Island with no
-  frame, and the blur has no visible edge. (3) The window grows out of its
+  stack counts it. (2) As `VAL-CEL-D-056-4`. (3) The window grows out of its
   thumbnail; the closed one leaves the list. (4) The focused thumbnail is
   ringed and every way of closing works. (5) Every row is inside the output.
   (6) Nothing shows on the locked screen, and no surface is left behind. (7)
@@ -4239,7 +4235,7 @@ None has been run and none is closed by an agent.
 - **Related implementation:** CEL-I-074
 - **Requires:** the deployed shell after the landing and a restart of it
 - **Procedure:** Minimize two windows, press the stack in the Island, click one thumbnail; open it again and press outside
-- **Pass condition:** they fade in over a blurred backdrop; a click brings the window back from its thumbnail; a press outside only closes them
+- **Pass condition:** they come out of the stack; a click brings the window back from its thumbnail; a press outside only closes them
 - **Result:** pending
 - **Evidence:** [CEL-I-074](docs/evidence/2026-12-28-cel-i-074-kept-thumbnails.md); never seen on screen
 
@@ -4321,6 +4317,66 @@ None has been run and none is closed by an agent.
   place search.
 - **Pass condition:** no box shrinks or flashes on a press; the pointer fades
   in a light wash and typing fades in a blue edge, with no growing line.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-CEL-D-056-1 — Menus and island without a box
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-056`
+- **Requires:** the fork's niri from branch `halo` running, then the deployed
+  shell and Cuprita, restarted
+- **Procedure:** over a light window, a dark window and the bare wallpaper, open
+  every menu of the bar, a long tray menu with a submenu, and each page of the
+  island. Scroll the long ones.
+- **Pass condition:** the pieces lie over an oval with no visible box or edge,
+  every piece inside it; subtitles and section labels read on all three; a row
+  at a scroll edge is cut, not dropped at once; nothing flickers.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-CEL-D-056-2 — The menus from the keyboard
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-056`
+- **Requires:** as `VAL-CEL-D-056-1`
+- **Procedure:** in the volume menu press Tab through every stop and the arrows
+  on a level; in the capture menu press Tab, then a letter shown on a tile.
+- **Pass condition:** the ring is seen on every stop, headings and levels
+  included; a focused bubble shows its name; the letter runs its action.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-CEL-D-056-3 — Halo, wallpaper brightness and screen corners
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-056`
+- **Requires:** as `VAL-CEL-D-056-1`
+- **Procedure:** in Cuprita, `Material`, move the three sliders of the
+  menus' background. In `Apariencia`, lower the wallpaper's brightness on one
+  output and raise the curve of the corners. Take a screenshot, open a
+  fullscreen video, lock the session, and set both back.
+- **Pass condition:** each change shows at once; only that output's picture
+  darkens; the corners curve on every output and on the lock, not in the
+  screenshot nor over the video; 0 px leaves them straight.
+- **Result:** not run by hand
+- **Evidence:** what the author saw, and what differed
+
+## VAL-CEL-D-056-4 — The minimized windows as a menu
+
+- **Status:** pending
+- **Related implementation:** `CEL-D-056`
+- **Requires:** as `VAL-CEL-D-056-1`; `bubbles` on
+- **Procedure:** minimize one window, then four, then more than a row, one of
+  them tall and narrow. Over a light window, a dark window and the bare
+  wallpaper, click the stack. Hover, press and use the keyboard. Restore one
+  with a click, close one with a middle click, press beside them. Open them
+  with an application's menu open, and from the other output. In Cuprita set
+  the reach of the menus' background to its least and look again.
+- **Pass condition:** they come out of the stack and go back to it; no glass
+  shows around a picture; icons and titles read on all three; the oval holds
+  every title, at the least reach too; the restored window grows out of its
+  picture, which is not left behind; the others close up after one is closed.
 - **Result:** not run by hand
 - **Evidence:** what the author saw, and what differed
 

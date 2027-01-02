@@ -16,8 +16,9 @@ suite's own toolkit (`celestina-app`), with no Qt.
 - Audio: default output and input, volume and mute per device and per
   application, the card profile.
 - Apariencia: the suite's shared appearance, reduced motion, the text size and
-  the wallpaper tint, and the wallpaper itself: its folder, an image per
-  output and the fit. Edited here for every first-party window and the shell.
+  the wallpaper tint, and the wallpaper itself: its folder, an image and
+  a brightness per output, and the fit. Also the curve of the screen's corners,
+  which niri draws. Edited here for every first-party window and the shell.
 - Arranque: the fallback of the forked niri. Its state, the current and
   previous copies and the old `niri.pre-*` ones; choosing a backup, which
   stays pinned until released, and deleting old copies. What needs root (the

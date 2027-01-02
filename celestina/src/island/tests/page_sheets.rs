@@ -99,7 +99,7 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
         let natural = island.page_content_size(page, t0, &mut fake_measure);
         let (w, _) = page_sheet_size(&island.theme, natural);
         assert!(
-            (PAGE_SHEET_MIN_W..=PAGE_SHEET_W).contains(&w),
+            (PAGE_SHEET_MIN_W..=crate::widths::SHEET_ACTIVITY).contains(&w),
             "{page:?}: {w}"
         );
         assert_eq!(island.sheets.body_size().map(|s| s.0), Some(w), "{page:?}");
@@ -129,7 +129,7 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
         let natural = island.page_content_size(page, t0, &mut fake_measure);
         let (body, _) =
             island.at_rest(|controls| island.page_sheet_view(bell(), page, natural, controls));
-        let ViewKind::Text { text, .. } = &body.children[0].children[1].kind else {
+        let ViewKind::Text { text, .. } = &body.children[0].children[0].children[1].kind else {
             panic!("{page:?}: the subtitle's second node is not its text");
         };
         // The bell shows no text, so the subtitle names the page.
@@ -139,12 +139,7 @@ fn a_bar_piece_with_a_page_opens_its_page_as_a_sheet() {
 
 #[test]
 fn the_page_sheets_body_is_the_pages_content_at_its_natural_size() {
-    for page in [
-        PageId::NETWORK,
-        PageId::BLUETOOTH,
-        PageId::POWER,
-        PageId::CLIPBOARD,
-    ] {
+    for page in [PageId::BLUETOOTH, PageId::POWER, PageId::CLIPBOARD] {
         let (mut island, t0) = new_island();
         island.set_reduced_motion(true);
         let t = open_page_sheet(&mut island, page, t0);
@@ -882,12 +877,6 @@ fn the_energy_window_has_no_empty_area_under_its_rows() {
             + rows.h
             + theme.spacing.lg
     );
-    // The Island's page asks for a taller content box than that.
-    let island_h = island
-        .page_cx_at_rest(|cx| page_view(PageId::POWER).wants(cx))
-        .1;
-    let old_content_h = island_h - view::chrome_height(theme);
-    assert!(content.h < old_content_h, "{} < {old_content_h}", content.h);
     assert_eq!(shown_rect(&island, t).h, h);
 }
 
@@ -1017,14 +1006,22 @@ fn the_level_session_and_workspaces_windows_keep_their_widths() {
     assert!(island.open_level_sheet_at(volume(), core, t0));
     let t = t0 + ms(500);
     step(&mut island, t);
-    assert_eq!(shown_rect(&island, t).w, 320.0, "volume");
+    assert_eq!(
+        shown_rect(&island, t).w,
+        crate::osd::popup::SHEET_W,
+        "volume"
+    );
     let (mut island, t0) = level_island();
     island.set_reduced_motion(true);
     let core = brightness_core(&island.theme);
     assert!(island.open_level_sheet_at(brightness_key(), core, t0));
     let t = t0 + ms(500);
     step(&mut island, t);
-    assert_eq!(shown_rect(&island, t).w, 320.0, "brightness");
+    assert_eq!(
+        shown_rect(&island, t).w,
+        crate::osd::popup::SHEET_W,
+        "brightness"
+    );
     for (piece, kind) in [
         ("session", SheetKind::Session),
         ("workspaces", SheetKind::Workspaces),
@@ -1042,7 +1039,7 @@ fn the_level_session_and_workspaces_windows_keep_their_widths() {
 }
 
 #[test]
-fn the_system_load_and_clock_windows_are_360_wide_and_their_parts_fit() {
+fn the_system_load_and_clock_windows_keep_their_widths_and_their_parts_fit() {
     // The System page with a reading: 360, and its sparkline inside.
     let (mut island, t0) = new_island();
     island.set_reduced_motion(true);
@@ -1063,17 +1060,16 @@ fn the_system_load_and_clock_windows_are_360_wide_and_their_parts_fit() {
         None => panic!("no sparkline"),
     };
     assert!(spark.x >= content.x && spark.x + spark.w <= content.x + content.w + 0.01);
-    // The Clock page with a date: 360, its grid of seven cells inside.
+    // The Clock page with a date: as wide as the widest page sheet.
     let (mut island, t0) = new_island();
     island.set_reduced_motion(true);
     island.set_today(1_792_281_480, 0);
     island.apply_views(t0);
     lay_fake(&mut island, t0);
     let t = open_page_sheet(&mut island, PageId::CLOCK, t0);
-    assert_eq!(shown_rect(&island, t).w, 360.0);
+    assert_eq!(shown_rect(&island, t).w, crate::widths::SHEET_ACTIVITY);
     // Every other page is measured, none declares a width.
     for page in [
-        PageId::NETWORK,
         PageId::BLUETOOTH,
         PageId::NOTIFICATIONS,
         PageId::CLIPBOARD,
@@ -1083,8 +1079,12 @@ fn the_system_load_and_clock_windows_are_360_wide_and_their_parts_fit() {
     ] {
         assert_eq!(page_view(page).sheet_width(), None, "{page:?}");
     }
+    assert_eq!(page_view(PageId::NETWORK).sheet_width(), Some(360.0));
     assert_eq!(page_view(PageId::SYSMON).sheet_width(), Some(360.0));
-    assert_eq!(page_view(PageId::CLOCK).sheet_width(), Some(360.0));
+    assert_eq!(
+        page_view(PageId::CLOCK).sheet_width(),
+        Some(crate::island::state::PAGE_SIZE.0)
+    );
 }
 
 #[test]
@@ -1099,7 +1099,7 @@ fn only_the_new_body_takes_input_during_a_travel() {
     assert!(click_at(&mut island, at, BTN_LEFT, t).is_empty());
     assert_eq!(island.sheets.piece(), Some(bluetooth));
     assert_ne!(island.sheets.piece(), Some(network));
-    let soon = t + ms(30);
+    let soon = t + ms(50);
     step(&mut island, soon);
     assert!(island.sheets.is_swapping());
     // The network body is gone from the input: its row's place acts as the
@@ -1107,8 +1107,8 @@ fn only_the_new_body_takes_input_during_a_travel() {
     assert!(island.sheets.body_node_rect(cafe).is_none());
     let rect = shown_rect(&island, soon);
     assert!(rect.contains(old_row.0, old_row.1), "inside the window");
-    // A button of the new body acts at once, at its target's coordinates, when
-    // the travelling rect already covers it.
+    // A button of the new body acts at once, where its piece is painted on
+    // its way out of the pill.
     let anchor = island.sheet_anchor(soon);
     let row = anchor
         .as_ref()
@@ -1117,7 +1117,18 @@ fn only_the_new_body_takes_input_during_a_travel() {
         panic!("no bluetooth button");
     };
     let (x, y) = (row.x + row.w / 2.0, row.y + row.h / 2.0);
-    assert!(shown_rect(&island, soon).contains(x, y), "inside the rect");
+    let shapes = |at| {
+        let anchor = island.sheet_anchor(at);
+        let all = island.sheets.piece_shapes(anchor.as_ref(), island.size, at);
+        all.into_iter().map(|(r, _)| r).collect::<Vec<_>>()
+    };
+    let rest = shapes(t + ms(600));
+    let i = rest.iter().position(|r| r.contains(x, y)).expect("a piece");
+    let (from, now) = (rest[i], shapes(soon)[i]);
+    let (x, y) = (
+        now.x + (x - from.x) / from.w * now.w,
+        now.y + (y - from.y) / from.h * now.h,
+    );
     let off = IslandAction::Connectivity(Action::SetBluetoothPowered(false));
     assert_eq!(click_at(&mut island, (x, y), BTN_LEFT, soon), [off]);
     // Where the network body had its row the new body answers, never the old.
@@ -1128,7 +1139,6 @@ fn only_the_new_body_takes_input_during_a_travel() {
         ))),
         "the old body takes no input: {actions:?}"
     );
-    assert!(island.sheets.is_open(), "the window stays");
     // A press outside the window closes it.
     assert!(click_at(&mut island, (30.0, 400.0), BTN_LEFT, soon).is_empty());
     assert!(!island.sheets.is_open());

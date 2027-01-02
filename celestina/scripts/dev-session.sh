@@ -289,18 +289,15 @@ fi
 # (CEL-D-049) are the things a profile may carry that an older or a stock niri
 # rejects, and a rejected profile is a nest that does not start. The generated
 # profile is offered to the very binary that will run it and, while it is
-# refused, the strip drops one group and offers it again, in this order: the
-# falloff lines inside the kept windows' layer rule (`falloff`), its strength
-# lines (`scrim-strength`), the strength lines inside the shell's rule
-# (`strength`). Each stage prints its own name when it dropped something, for
-# the notices below.
+# refused, the strip drops the strength lines inside the shell's rule
+# (`strength`) and offers it again. The stage prints its name when it dropped
+# something, for the notice below.
 strip_stage() {
     python3 - "$generated_config" "$1" <<'STRIP'
 import re, sys
 
 path, stage = sys.argv[1], sys.argv[2]
 text = open(path).read()
-scrim = 'match namespace="^celestina-island-scrim$"'
 shell = 'match namespace="^celestina-(panel|overlay|toasts)$"'
 
 # Only inside a rule: the global `blur` block names the very same words and
@@ -318,11 +315,7 @@ def strip_rule(text, marker, words):
     rule, count = re.subn(pattern, "", rule, flags=re.M)
     return head + rule + tail, count
 
-if stage == "falloff":
-    text, count = strip_rule(text, scrim, ["falloff-from", "falloff-inner", "falloff-outer"])
-elif stage == "scrim-strength":
-    text, count = strip_rule(text, scrim, ["passes", "offset", "brightness", "noise"])
-elif stage == "strength":
+if stage == "strength":
     text, count = strip_rule(text, shell, ["passes", "offset", "noise", "saturation"])
 else:
     sys.exit("dev-session: no strip stage " + stage)
@@ -335,7 +328,7 @@ STRIP
 if ! "$niri_binary" validate -c "$generated_config" >/dev/null 2>&1; then
     dropped=
     if command -v python3 >/dev/null 2>&1; then
-        for stage in falloff scrim-strength strength; do
+        for stage in strength; do
             done_stage=$(strip_stage "$stage")
             dropped="$dropped $done_stage"
             if "$niri_binary" validate -c "$generated_config" >/dev/null 2>&1; then
@@ -348,17 +341,6 @@ if ! "$niri_binary" validate -c "$generated_config" >/dev/null 2>&1; then
         "$niri_binary" validate -c "$generated_config" >&2 || true
         exit 1
     fi
-    case " $dropped " in
-        *" falloff "*)
-            echo ">> this niri has no blur that fades from its edges; the blur under the kept windows has a hard edge" >&2
-            ;;
-    esac
-    case " $dropped " in
-        *" scrim-strength "*)
-            echo ">> this niri still refused the profile: the kept windows' strength lines" >&2
-            echo "   were dropped, its glass keeps the global one" >&2
-            ;;
-    esac
     case " $dropped " in
         *" strength "*)
             echo ">> this niri has no per-layer blur strength; the shell's glass" >&2

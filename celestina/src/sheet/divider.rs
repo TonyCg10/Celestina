@@ -1,23 +1,20 @@
-//! The hairline between two groups of a sheet, with its margins.
+//! The gap that parts two groups of a sheet: its pieces hang loose, so no
+//! line is drawn between them.
 
-use celestina_paint::{Role, Theme};
+use celestina_paint::Theme;
 use celestina_ui::{view, Key, View};
 
-/// The line's thickness, logical px.
-pub const LINE: f32 = 1.0;
+/// What the gap has over its two margins, logical px.
+const MIDDLE: f32 = 1.0;
 
-/// The room a divider takes: the line and `spacing.xs` over and under it.
+/// The room a divider takes: `spacing.xs` over and under its middle.
 #[must_use]
 pub fn height(theme: &Theme) -> f32 {
-    LINE + 2.0 * theme.spacing.xs
+    MIDDLE + 2.0 * theme.spacing.xs
 }
 
 /// The divider keyed `key`.
 #[must_use]
 pub fn divider(theme: &Theme, key: Key) -> View {
-    view::col(key).padding_xy(0.0, theme.spacing.xs).child(
-        view::row(Key::named("sheet-divider-line"))
-            .height(LINE)
-            .fill(Role::Divider),
-    )
+    view::row(key).height(height(theme))
 }

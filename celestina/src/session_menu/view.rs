@@ -2,7 +2,6 @@
 //! dangerous row replaced by its confirmation card, the step that lists the
 //! pending updates (CEL-I-043), and the sizes all three take.
 
-use crate::sheet::divider;
 use std::{collections::HashMap, ops::Range, time::Instant};
 
 use celestina_app::{
@@ -11,7 +10,7 @@ use celestina_app::{
 };
 use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::updates::{self, Origin, Package, Snapshot, Split};
-use celestina_ui::{view, Key, Plate, Tree, View};
+use celestina_ui::{view, Key, Plate, Tile, Tree, View};
 use taffy::{AlignItems, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{Mode, SessionAction, MENU_W, UPDATES_W};
@@ -24,15 +23,17 @@ use crate::{
     },
     pieces::session,
     sheet::{
-        geometry,
-        subtitle::{self, subtitle, SUBTITLE_H},
+        divider, geometry,
+        subtitle::{self, subtitle_at_end, SUBTITLE_H},
+        tile,
     },
 };
 
 /// A row's icon, logical px.
 const ICON: f32 = 18.0;
-/// The divider's thickness, logical px.
-const DIVIDER_H: f32 = 1.0;
+/// The confirmation's buttons' height, logical px: pieces of glass beside the
+/// bubbles.
+const CONFIRM_BUTTON_H: f32 = 36.0;
 /// A package row's icon box, logical px (a page row's).
 const GLYPH_BOX: f32 = 24.0;
 /// The terminal button's glyph, logical px.
@@ -53,7 +54,7 @@ pub fn menu_key() -> Key {
     Key::named("session-menu")
 }
 
-/// The divider after Suspender (with its margins).
+/// The gap after Suspender.
 #[must_use]
 pub fn divider_key() -> Key {
     Key::named("session-divider")
@@ -416,7 +417,7 @@ impl UpdatesCx<'static> {
 #[must_use]
 pub fn updates_row_extra(theme: &Theme, snapshot: &Snapshot) -> f32 {
     if row_kind(snapshot).is_some() {
-        theme.row_height + DIVIDER_H + 2.0 * theme.spacing.xs
+        theme.row_height + divider::height(theme)
     } else {
         0.0
     }
@@ -478,17 +479,17 @@ pub fn question_width(theme: &Theme) -> f32 {
     MENU_W - 2.0 * theme.spacing.sm - 2.0 * theme.spacing.md
 }
 
-/// The list's size: the subtitle, five rows, the divider (with its margins)
-/// and the body's padding (`xs` on top, `sm` below and at the sides).
+/// The list's size: the subtitle, five bubbles, the gap after Suspender (`xs`
+/// and one more space) and the body's padding (`xs` on top and under the
+/// subtitle, `sm` below and at the sides).
 #[must_use]
 pub fn list_size(theme: &Theme) -> (f32, f32) {
     (
         MENU_W,
         SUBTITLE_H
-            + 5.0 * theme.row_height
-            + DIVIDER_H
-            + 2.0 * theme.spacing.xs
-            + theme.spacing.xs
+            + 5.0 * tile::BUBBLE
+            + 5.0 * tile::GAP
+            + 3.0 * theme.spacing.xs
             + theme.spacing.sm,
     )
 }
@@ -496,15 +497,16 @@ pub fn list_size(theme: &Theme) -> (f32, f32) {
 /// The confirmation card's height for a question `question_h` tall.
 #[must_use]
 pub fn card_height(theme: &Theme, question_h: f32) -> f32 {
-    2.0 * theme.spacing.md + question_h.max(question_min_h(theme)) + theme.spacing.sm + BUTTON_H
+    2.0 * theme.spacing.md + question_h.max(question_min_h(theme)) + tile::GAP + CONFIRM_BUTTON_H
 }
 
 /// The least height the question takes: enough that the card's buttons start
-/// below the row the card replaced, so a second click of a double-click on
-/// that row lands on the question, never on the action.
+/// below the bubble the card replaced, so a second click of a double-click on
+/// it lands on the question, never on the action.
 #[must_use]
 pub fn question_min_h(theme: &Theme) -> f32 {
-    theme.row_height - theme.spacing.md - theme.spacing.sm
+    let clear = tile::BUBBLE - 2.0 * theme.spacing.md - tile::GAP;
+    (theme.row_height - theme.spacing.md - theme.spacing.sm).max(clear)
 }
 
 /// The menu's size with a confirmation card for a question `question_h`
@@ -512,7 +514,7 @@ pub fn question_min_h(theme: &Theme) -> f32 {
 #[must_use]
 pub fn confirm_size(theme: &Theme, question_h: f32) -> (f32, f32) {
     let (w, h) = list_size(theme);
-    (w, h - theme.row_height + card_height(theme, question_h))
+    (w, h - tile::BUBBLE + card_height(theme, question_h))
 }
 
 /// The menu in `mode`, with no update pending; `question_h` is the wrapped
@@ -553,102 +555,105 @@ pub(crate) fn view_over(cx: &ViewCx<'_>, mode: Mode, question_h: f32, up: &Updat
         theme.spacing.sm,
         theme.spacing.sm,
     );
-    card = card.child(subtitle(theme, &session::face(), copy::PIECE_SESSION, None));
+    card = card.child(subtitle_at_end(
+        theme,
+        &session::face(),
+        copy::PIECE_SESSION,
+    ));
     if let Some(kind) = row_kind(up.snapshot) {
         card = card
             .child(updates_row(theme, kind, mode == Mode::List))
             .child(divider::divider(theme, updates_divider_key()));
     }
+    let mut list = view::col(Key::named("session-list"))
+        .gap(tile::GAP)
+        .padding_sides(theme.spacing.xs, 0.0, 0.0);
+    list.style.align_items = AlignItems::FLEX_END;
     for action in SessionAction::ROWS {
         if mode == Mode::Confirm(action) {
-            card = card.child(confirm(theme, action));
+            list = list.child(confirm(theme, action));
         } else {
-            card = card.child(row(theme, action));
+            list = list.child(action_bubble(theme, action));
         }
         if action == SessionAction::Suspend {
-            card = card.child(divider(theme));
+            list = list.child(view::row(divider_key()).height(theme.spacing.xs));
         }
     }
-    card
+    card.child(list)
 }
 
-fn row(theme: &Theme, action: SessionAction) -> View {
-    // A dangerous row is red on its glyph; the label too only with
-    // `danger_glyph_only` off.
+/// The bubble of `action`: a dangerous one is red on its glyph, on its name
+/// too only with `danger_glyph_only` off.
+fn action_bubble(theme: &Theme, action: SessionAction) -> View {
     let glyph = if action.needs_confirm() {
         Role::Danger
     } else {
         Role::TextHi
     };
-    let label = if theme.material.danger_glyph_only {
+    let name = if theme.material.danger_glyph_only {
         Role::TextHi
     } else {
         glyph
     };
-    centred(view::row(action.key()))
-        .height(theme.row_height)
-        .padding_xy(theme.spacing.md, 0.0)
-        .gap(theme.spacing.md)
-        .radius(theme.metrics.radius.row)
-        .interactive()
-        .plate(Plate::Row)
-        .focusable()
-        .child(view::icon(Key::named("session-icon"), action.icon(), ICON).tint(glyph))
-        .child(
-            view::text(
-                Key::named("session-label"),
-                action.label(),
-                text_style(theme.type_scale.body, Weight::Regular, false, label),
-            )
-            .grow(),
-        )
+    tile::bubble(
+        theme,
+        action.key(),
+        action.icon(),
+        (glyph, name),
+        action.label(),
+    )
 }
 
-fn divider(theme: &Theme) -> View {
-    divider::divider(theme, divider_key())
-}
-
+/// The question of a dangerous `action` in its bubble's place, over Cancelar
+/// and the action's own button: three pieces.
 fn confirm(theme: &Theme, action: SessionAction) -> View {
+    let radius = theme.radius_lg.min(CONFIRM_BUTTON_H / 2.0);
+    let piece = |button: View| {
+        button
+            .height(CONFIRM_BUTTON_H)
+            .radius(radius)
+            .tile(Tile::Plain { radius })
+    };
     let ask = action.ask().unwrap_or_default();
-    let mut actions = view::row(Key::named("session-actions")).gap(theme.spacing.xs);
+    let mut actions = view::row(Key::named("session-actions")).gap(tile::GAP);
     actions.style.justify_content = JustifyContent::FLEX_END;
     let actions = actions
-        .child(button_filled(
+        .child(piece(button_filled(
             theme,
             cancel_key(),
             "session-cancel-label",
             copy::SESSION_CANCEL,
-            Role::ControlFill,
+            Role::RowHover,
             Role::TextHi,
-        ))
-        .child(button_filled(
+        )))
+        .child(piece(button_filled(
             theme,
             do_key(),
             "session-do-label",
             action.label(),
             Role::Danger,
             Role::DangerInk,
-        ));
+        )));
     let mut question = view::text(
         ask_key(),
         ask,
-        text_style(
-            theme.type_scale.body,
-            Weight::Regular,
-            false,
-            Role::DangerFillInk,
-        ),
+        text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
     )
     .max_width(question_width(theme));
     question.style.min_size.height = LengthPercentageAuto::length(question_min_h(theme));
-    view::col(confirm_key())
-        .fill(Role::DangerFill)
-        .stroke(Role::DangerBorder)
-        .radius(theme.metrics.radius.row)
+    let ask = view::row(Key::named("session-question"))
+        .radius(theme.radius_lg)
         .padding(theme.spacing.md)
-        .gap(theme.spacing.sm)
         .child(question)
-        .child(actions)
+        .tile(Tile::Plain {
+            radius: theme.radius_lg,
+        });
+    let mut card = view::col(confirm_key())
+        .gap(tile::GAP)
+        .child(ask)
+        .child(actions);
+    card.style.align_items = AlignItems::FLEX_END;
+    card
 }
 
 /// The first row of the list: the updates, or the failed check, with a
@@ -969,12 +974,7 @@ fn panel(theme: &Theme, snapshot: &Snapshot, now_unix: u64, checking: bool) -> V
         .child(view::text(
             Key::named("session-updates-panel-title"),
             copy::UPDATES_OFFLINE,
-            text_style(
-                theme.type_scale.body,
-                Weight::Regular,
-                false,
-                Role::DangerFillInk,
-            ),
+            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextHi),
         ))
         .child(view::text(
             Key::named("session-updates-panel-detail"),
@@ -983,7 +983,7 @@ fn panel(theme: &Theme, snapshot: &Snapshot, now_unix: u64, checking: bool) -> V
                 theme.type_scale.caption,
                 Weight::Regular,
                 false,
-                Role::DangerFillInk,
+                Role::TextHi,
             ),
         ));
     let card = centred(view::row(panel_key()))

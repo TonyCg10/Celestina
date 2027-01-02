@@ -31,6 +31,16 @@ const MONO_FILE: &str = "GeistMono-Variable.ttf";
 /// whole lines sizes its clip with it.
 pub const LINE_HEIGHT: f32 = 1.25;
 
+/// The ends of the variable face's weight axis.
+pub(crate) const MIN_WEIGHT: u16 = 100;
+pub(crate) const MAX_WEIGHT: u16 = 900;
+
+/// The weight of [`Weight::Bare`] beside text set at `weight`.
+pub(crate) fn bare_weight(weight: u16) -> u16 {
+    let step = celestina_tokens::material::bare::WEIGHT_STEP as u16;
+    weight.saturating_add(step).min(MAX_WEIGHT)
+}
+
 /// The faces of the style: the theme's body, title and label weights for the
 /// proportional roles, and the monospaced face at 400 for code, line numbers
 /// and paths.
@@ -41,6 +51,9 @@ pub enum Weight {
     /// A tracked section label, set at the theme's label weight.
     Label,
     Mono,
+    /// Written straight on what lies behind, with no glass under it: heavier
+    /// than the body by the theme's step.
+    Bare,
 }
 
 impl Weight {
@@ -51,6 +64,7 @@ impl Weight {
             Weight::Regular => cosmic_text::Weight(weights.body),
             Weight::Semibold => cosmic_text::Weight(weights.title),
             Weight::Label => cosmic_text::Weight(weights.label),
+            Weight::Bare => cosmic_text::Weight(weights.bare),
         }
     }
 }
@@ -233,7 +247,7 @@ pub(crate) fn attrs_for<'a>(
     }
     let family = match style.weight {
         Weight::Mono => Family::Monospace,
-        Weight::Regular | Weight::Semibold | Weight::Label => Family::Name(family),
+        Weight::Regular | Weight::Semibold | Weight::Label | Weight::Bare => Family::Name(family),
     };
     let attrs = Attrs::new()
         .family(family)
@@ -296,6 +310,7 @@ impl TextSystem {
                 body: celestina_tokens::type_scale::WEIGHT_BODY,
                 title: celestina_tokens::type_scale::WEIGHT_BODY,
                 label: celestina_tokens::type_scale::WEIGHT_BODY,
+                bare: bare_weight(celestina_tokens::type_scale::WEIGHT_BODY),
                 label_tracking_em: 0.0,
             },
         })
@@ -304,11 +319,12 @@ impl TextSystem {
     /// Sets the weights proportional text is laid out in from now on; text
     /// laid out before keeps the old ones until it is laid out again.
     pub fn set_weights(&mut self, weights: TextWeights) {
-        let clamp = |w: u16| w.clamp(100, 900);
+        let clamp = |w: u16| w.clamp(MIN_WEIGHT, MAX_WEIGHT);
         self.weights = TextWeights {
             body: clamp(weights.body),
             title: clamp(weights.title),
             label: clamp(weights.label),
+            bare: clamp(weights.bare),
             label_tracking_em: weights.label_tracking_em,
         };
     }
@@ -461,6 +477,7 @@ mod tests {
             body: 500,
             title: 500,
             label: 500,
+            bare: 700,
             label_tracking_em: 0.0,
         };
         let attrs = attrs_for(&style(Weight::Semibold, true), "Geist", &flat);
@@ -485,11 +502,29 @@ mod tests {
     }
 
     #[test]
+    fn bare_text_is_a_step_heavier_up_to_the_faces_heaviest() {
+        assert_eq!(bare_weight(500), 700);
+        assert_eq!(bare_weight(800), MAX_WEIGHT);
+        assert_eq!(bare_weight(u16::MAX), MAX_WEIGHT);
+        let weights = TextWeights {
+            body: 400,
+            title: 400,
+            label: 400,
+            bare: bare_weight(400),
+            label_tracking_em: 0.0,
+        };
+        let bare = attrs_for(&style(Weight::Bare, false), "Geist", &weights);
+        assert_eq!(bare.weight, cosmic_text::Weight(600));
+        assert_eq!(bare.family, Family::Name("Geist"));
+    }
+
+    #[test]
     fn label_weight_sets_tracking() {
         let window = TextWeights {
             body: 500,
             title: 600,
             label: 650,
+            bare: 700,
             label_tracking_em: 0.05,
         };
         let label = attrs_for(&style(Weight::Label, false), "Geist", &window);

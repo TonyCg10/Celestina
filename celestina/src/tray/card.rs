@@ -3,10 +3,8 @@
 //! item, the [`MenuPane`] once the app has answered and the card's own
 //! [`Unfold`] (unfold on a spring with its content blurring in, fold,
 //! retarget when a drill-in changes the height); [`RowBlurs`] holds how
-//! blurred the other rows are while a card is open, and
-//! [`paint_rows_and_card`] paints them so, with the card apart. The
-//! workspaces list's unfolded row (CEL-D-027) shares the unfold and the
-//! painting. The holder (the window, the page) owns the list and the rows'
+//! blurred the other rows are while a card is open. The
+//! workspaces list's unfolded row (CEL-D-027) shares the unfold. The holder (the window, the page) owns the list and the rows'
 //! looks; nothing here knows a window.
 
 use std::time::{Duration, Instant};
@@ -697,91 +695,10 @@ pub(crate) fn paint_card_content(
     painter.pop_clip();
 }
 
-/// An unfolded card painted apart from its holder's tree: its node `key`
-/// alone, clipped to `clip` with corners `radius`, at `opacity`, blurred by
-/// `blur` logical px.
-pub(crate) struct CardPaint {
-    pub key: Key,
-    pub clip: Rect,
-    pub radius: f32,
-    pub opacity: f32,
-    pub blur: f32,
-}
-
 /// Whether a row `(key, sigma, opacity)` has a blur or a fade, so it is
 /// painted apart from the tree.
 fn painted_apart((_, sigma, opacity): (Key, f32, f32)) -> bool {
     sigma > 0.0 || opacity < 1.0
-}
-
-/// The keys the tree pass leaves out: the rows with a blur or a fade, then
-/// the card's.
-fn hidden_keys(rows: &[(Key, f32, f32)], card: Option<&CardPaint>) -> Vec<Key> {
-    rows.iter()
-        .filter(|&&row| painted_apart(row))
-        .map(|r| r.0)
-        .chain(card.map(|c| c.key))
-        .collect()
-}
-
-/// Paints `tree` with the rows `rows` blurred and the `card` apart: each row
-/// is `(row key, sigma, opacity)`. The tree is painted without the blurred
-/// rows and the card; each such row is painted alone through
-/// [`Painter::blurred`] over its rect grown by 3 sigma, at its opacity (a
-/// row with no blur and full opacity is painted with the rest); then the
-/// card's node alone, clipped to its corners, at its opacity, blurred over
-/// its clip grown by 3 blur when the blur is worth a layer. Nothing of a
-/// card with no opacity or a clip 1 px tall or less.
-pub(crate) fn paint_rows_and_card(
-    tree: &mut Tree,
-    painter: &mut Painter,
-    now: Instant,
-    rows: &[(Key, f32, f32)],
-    card: Option<CardPaint>,
-) {
-    let hidden = hidden_keys(rows, card.as_ref());
-    tree.paint_hiding(painter, now, &hidden);
-    for &(key, sigma, opacity) in rows.iter().filter(|&&row| painted_apart(row)) {
-        let Some(id) = tree.node_by_key(key) else {
-            continue;
-        };
-        let rect = tree.painted_rect(id, now);
-        painter.push_state();
-        painter.opacity(opacity.clamp(0.0, 1.0));
-        painter.blurred(grown(rect, 3.0 * sigma), sigma, &mut |p| {
-            tree.paint_node(p, now, key);
-        });
-        painter.pop_state();
-    }
-    let Some(card) = card else {
-        return;
-    };
-    if card.opacity <= 0.0 || card.clip.h <= 1.0 {
-        return;
-    }
-    painter.push_clip(card.clip, card.radius);
-    painter.push_state();
-    painter.opacity(card.opacity.clamp(0.0, 1.0));
-    if card.blur > MIN_CARD_BLUR_PX {
-        painter.blurred(grown(card.clip, 3.0 * card.blur), card.blur, &mut |p| {
-            tree.paint_node(p, now, card.key);
-        });
-    } else {
-        tree.paint_node(painter, now, card.key);
-    }
-    painter.pop_state();
-    painter.pop_clip();
-}
-
-/// Paints `tree` with the rows `rows` blurred: [`paint_rows_and_card`]
-/// with no card.
-pub(crate) fn paint_with_row_blur(
-    tree: &mut Tree,
-    painter: &mut Painter,
-    now: Instant,
-    rows: &[(Key, f32, f32)],
-) {
-    paint_rows_and_card(tree, painter, now, rows, None);
 }
 
 /// `rect` grown by `by` on every side.
@@ -1037,32 +954,57 @@ impl CardSlot {
         outcome
     }
 
-    /// Paints `tree` with its rows `rows` (each `(key, place)`) blurred by
-    /// their distance from the card, then the card's content in the box
-    /// keyed `card_key`, with corners of `radius`.
-    pub(crate) fn paint(
+    /// Paints the card's content in the box `tree` keys `card_key`, with
+    /// corners of `radius`.
+    pub(crate) fn paint_card(
         &mut self,
-        tree: &mut Tree,
+        tree: &Tree,
         painter: &mut Painter,
         now: Instant,
-        rows: impl Iterator<Item = Key>,
         card_key: Key,
         radius: f32,
     ) {
-        let looks: Vec<(Key, f32, f32)> = rows
-            .enumerate()
-            .map(|(pos, key)| {
-                let (sigma, opacity) = self.blurs.look(pos, now);
-                (key, sigma, opacity)
-            })
-            .collect();
-        paint_with_row_blur(tree, painter, now, &looks);
         let (Some(id), Some(card)) = (tree.node_by_key(card_key), self.card.as_mut()) else {
             return;
         };
         let rect = tree.painted_rect(id, now);
         paint_card_content(painter, card, rect, radius, now);
     }
+
+    /// The row keyed `key`, at `place`, alone, blurred as the card has it.
+    pub(crate) fn paint_row(
+        &self,
+        tree: &mut Tree,
+        painter: &mut Painter,
+        now: Instant,
+        (key, place): (Key, usize),
+    ) {
+        let (sigma, opacity) = self.blurs.look(place, now);
+        if painted_apart((key, sigma, opacity)) {
+            paint_apart(tree, painter, now, (key, sigma, opacity));
+        } else {
+            tree.paint_node(painter, now, key);
+        }
+    }
+}
+
+/// One blurred or faded row alone, over its rect grown by 3 sigma.
+fn paint_apart(
+    tree: &mut Tree,
+    painter: &mut Painter,
+    now: Instant,
+    (key, sigma, opacity): (Key, f32, f32),
+) {
+    let Some(id) = tree.node_by_key(key) else {
+        return;
+    };
+    let rect = tree.painted_rect(id, now);
+    painter.push_state();
+    painter.opacity(opacity.clamp(0.0, 1.0));
+    painter.blurred(grown(rect, 3.0 * sigma), sigma, &mut |p| {
+        tree.paint_node(p, now, key);
+    });
+    painter.pop_state();
 }
 
 #[cfg(test)]
@@ -1472,28 +1414,5 @@ mod tests {
             .map(|n| unfold.height(t0 + ms(n)))
             .fold(0.0f32, f32::max);
         assert!(top > 330.0 && top <= 380.0, "{top}");
-    }
-
-    #[test]
-    fn a_card_painted_alone_is_hidden_from_the_tree_pass() {
-        let (a, b, c) = (Key::named("a"), Key::named("b"), Key::named("c"));
-        let rows = [(a, 0.0, 1.0), (b, 1.3, 0.855)];
-        let card = CardPaint {
-            key: c,
-            clip: Rect {
-                x: 0.0,
-                y: 40.0,
-                w: 764.0,
-                h: 330.0,
-            },
-            radius: 12.0,
-            opacity: 1.0,
-            blur: 0.0,
-        };
-        assert_eq!(hidden_keys(&rows, Some(&card)), [b, c]);
-        assert_eq!(hidden_keys(&rows, None), [b]);
-        // A faded but sharp row is hidden too; a sharp opaque one never.
-        let faded = [(a, 0.0, 0.98), (b, 0.0, 1.0)];
-        assert_eq!(hidden_keys(&faded, None), [a]);
     }
 }

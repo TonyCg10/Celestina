@@ -17,7 +17,7 @@ use celestina_tokens::generated::control;
 use celestina_ui::{view, Key, View, ViewKind};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{note_list, HistoryRow, NameOwner, PageCx, PageView};
+use super::{note_list, HistoryRow, NameOwner, PageCx, PageView, CARD_RADIUS};
 use crate::{
     copy,
     island::{
@@ -228,7 +228,7 @@ fn has_clear(rows: &[HistoryRow]) -> bool {
 /// The height of the list of `rows`: the rows and the gaps between them.
 fn list_height(theme: &Theme, rows: &[HistoryRow]) -> f32 {
     let heights: f32 = rows.iter().map(|r| entry_height(theme, r)).sum();
-    heights + rows.len().saturating_sub(1) as f32 * theme.spacing.xs
+    heights + rows.len().saturating_sub(1) as f32 * theme.spacing.sm
 }
 
 /// The height of the page's list: what it scrolls when its body is shorter.
@@ -241,7 +241,7 @@ pub fn content_height(theme: &Theme, rows: &[HistoryRow]) -> f32 {
 /// The rows.
 fn entries(theme: &Theme, cx: &ViewCx<'_>, rows: &[HistoryRow]) -> View {
     view::col(Key::named("notifications-rows"))
-        .gap(theme.spacing.xs)
+        .gap(theme.spacing.sm)
         .children(rows.iter().map(|r| entry(theme, cx, r)))
 }
 
@@ -368,7 +368,10 @@ fn entry(theme: &Theme, cx: &ViewCx<'_>, n: &HistoryRow) -> View {
         .height(entry_height(theme, n))
         .padding_xy(theme.spacing.md, theme.spacing.sm)
         .gap(theme.spacing.md)
-        .radius(theme.radius_md)
+        .radius(CARD_RADIUS)
+        .tile(celestina_ui::Tile::Plain {
+            radius: CARD_RADIUS,
+        })
         .child(icon)
         .child(content)
 }
@@ -414,6 +417,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -445,6 +449,7 @@ mod tests {
                     month_offset: 0,
                     places: None,
                     utc_offset: 0,
+                    clock: "",
                     connectivity: &crate::connectivity::state::ConnectivityState::default(),
                     phone: &celestina_shell::phone::PhoneState::Absent,
                     media: &crate::island::pages::media::NO_MEDIA,
@@ -843,6 +848,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -863,9 +869,11 @@ mod tests {
         assert_eq!(w, PAGE_SIZE.0);
         assert_eq!(h, chrome_height(&theme) + list_height(&theme, &rows));
         assert!(h > PAGE_SIZE.1);
-        // A page with one ended row stays at the default.
+        // A page with one ended row asks for no more than the default or that
+        // row, whichever is taller.
         let few = wants_in(&NameOwner::default(), &[ended(1)], big);
-        assert_eq!(few, PAGE_SIZE);
+        let one = chrome_height(&theme) + list_height(&theme, &[ended(1)]);
+        assert_eq!(few, (PAGE_SIZE.0, PAGE_SIZE.1.max(one)));
     }
 
     #[test]

@@ -35,6 +35,35 @@ const REDUCED_MS: u64 = motion::EXIT_MS as u64;
 /// ([`SheetMotion::merged`]). Under reduced motion the close's first frame.
 pub const PIECE_RESTORE_AT: f32 = MERGE_AT;
 
+/// The most a piece starts after the one before it, in seconds: further apart
+/// they would cross.
+const PIECE_STEP: f32 = 0.014;
+/// The shares of an entrance the last piece may wait and each one takes.
+const PIECE_WAIT: f32 = 0.25;
+const PIECE_TIME: f32 = 0.75;
+
+/// The way out of a menu's pieces: when it began and how long all take.
+#[derive(Clone, Copy, Debug)]
+struct Entrance {
+    start: Instant,
+    duration: Duration,
+}
+
+impl Entrance {
+    /// How far piece `i` of `n` is at `now`, 0 to 1.
+    fn arrived(&self, i: usize, n: usize, now: Instant) -> f32 {
+        let past = now.saturating_duration_since(self.start).as_secs_f32();
+        let all = self.duration.as_secs_f32().max(0.001);
+        let step = PIECE_STEP.min(all * PIECE_WAIT / n.max(1) as f32);
+        let t = ((past - step * i as f32) / (all * PIECE_TIME)).clamp(0.0, 1.0);
+        1.0 - (1.0 - t).powi(3)
+    }
+
+    fn runs(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.start) < self.duration
+    }
+}
+
 /// A content as it was shown: its opacity and its blur in logical px.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shown {
@@ -71,6 +100,11 @@ pub struct SheetMotion {
     /// An open waiting for its menu: it stops at [`drop::OPEN_HOLD`] (at the
     /// start under reduced motion, which has no drop) until released.
     holding: bool,
+    /// The pieces' way out. A close keeps the one it cuts, read at its start.
+    entrance: Entrance,
+    /// The way out of a header that was already there when the rest was
+    /// awaited ([`SheetMotion::restart_pieces`]).
+    kept: Option<Entrance>,
 }
 
 /// `v` when finite, else 0.
@@ -168,6 +202,11 @@ impl SheetMotion {
                 blur: 0.0,
             },
             holding: false,
+            entrance: Entrance {
+                start: now,
+                duration,
+            },
+            kept: None,
         }
     }
 
@@ -210,6 +249,7 @@ impl SheetMotion {
         let glass = self
             .clock_frame(now, WHERE_NOT, Source { cx: 0.0, w: 0.0 })
             .glass;
+        let (entrance, kept) = (self.entrance, self.kept);
         *self = SheetMotion::flight(
             Kind::Close,
             shown,
@@ -222,6 +262,7 @@ impl SheetMotion {
         self.from_radius = finite(shown_radius);
         self.from_glass = glass;
         self.old = content;
+        (self.entrance, self.kept) = (entrance, kept);
     }
 
     /// Takes in the reduced-motion setting at the moment of a switch (the
@@ -256,6 +297,21 @@ impl SheetMotion {
         );
         self.from_radius = finite(shown_radius);
         self.old = old;
+    }
+
+    /// [`SheetMotion::travel`] of the same menu to another shape: its pieces
+    /// keep the way out they are on.
+    pub fn reshape(
+        &mut self,
+        shown: Rect,
+        shown_radius: f32,
+        old: Shown,
+        theme: &Theme,
+        now: Instant,
+    ) {
+        let (entrance, kept) = (self.entrance, self.kept);
+        self.travel(shown, shown_radius, old, theme, now);
+        (self.entrance, self.kept) = (entrance, kept);
     }
 
     /// The open body as painted at `now`: its opacity and its blur.
@@ -507,6 +563,76 @@ impl SheetMotion {
         (self.kind == Kind::Close).then(|| self.fraction(now))
     }
 
+    /// How far piece `i` of a menu's `n` is on its way out of the pill at
+    /// `now`, 0 to 1: one after another, and back together from where they
+    /// were on a close. Under reduced motion always there
+    /// ([`SheetMotion::pieces_fade`]).
+    pub fn piece_at(&self, i: usize, n: usize, now: Instant) -> f32 {
+        self.on(self.entrance, i, n, now)
+    }
+
+    /// [`SheetMotion::piece_at`] for a piece of the header, which does not
+    /// come out again when the rest of its menu does.
+    #[must_use]
+    pub fn head_at(&self, i: usize, n: usize, now: Instant) -> f32 {
+        self.on(self.kept.unwrap_or(self.entrance), i, n, now)
+    }
+
+    fn on(&self, entrance: Entrance, i: usize, n: usize, now: Instant) -> f32 {
+        if self.reduced {
+            return 1.0;
+        }
+        if self.kind != Kind::Close {
+            return entrance.arrived(i, n, now);
+        }
+        let left = 1.0 - self.fraction(now);
+        entrance.arrived(i, n, self.start) * left * left
+    }
+
+    /// The opacity of every piece under reduced motion, which moves none; 1
+    /// otherwise.
+    pub fn pieces_fade(&self, now: Instant) -> f32 {
+        if self.reduced {
+            self.content_shown(now).alpha
+        } else {
+            1.0
+        }
+    }
+
+    /// The same for the header, which fades in on its own clock: it shows
+    /// while the window still waits.
+    #[must_use]
+    pub fn head_fade(&self, now: Instant) -> f32 {
+        if !self.reduced || self.kind == Kind::Close {
+            return self.pieces_fade(now);
+        }
+        let start = self.kept.unwrap_or(self.entrance).start;
+        let past = now.saturating_duration_since(start).as_secs_f32();
+        (past / Duration::from_millis(REDUCED_MS).as_secs_f32()).min(1.0)
+    }
+
+    /// Whether the header is still on its way while the window may be held.
+    #[must_use]
+    pub fn head_moving(&self, now: Instant) -> bool {
+        let entrance = self.kept.unwrap_or(self.entrance);
+        let fading = self.reduced && self.head_fade(now) < 1.0;
+        self.kind != Kind::Close && (fading || !self.reduced && entrance.runs(now))
+    }
+
+    /// Whether the pieces came out again, after their header.
+    #[must_use]
+    pub fn restarted(&self) -> bool {
+        self.kept.is_some()
+    }
+
+    /// The pieces come out from `now`: what they show was awaited while the
+    /// window already ran.
+    pub fn restart_pieces(&mut self, now: Instant) {
+        self.kept.get_or_insert(self.entrance);
+        self.entrance.start = now;
+    }
+
+    #[must_use]
     pub fn is_closing(&self) -> bool {
         self.kind == Kind::Close
     }
@@ -531,8 +657,11 @@ impl SheetMotion {
         if self.flying(now) {
             return true;
         }
-        self.kind != Kind::Close
-            && self
+        if self.kind == Kind::Close {
+            return false;
+        }
+        (!self.reduced && self.entrance.runs(now))
+            || self
                 .resize
                 .is_some_and(|(_, start)| self.resize_fraction(start, now).is_some())
     }
@@ -606,6 +735,38 @@ mod tests {
         let done = ms(t0, 500.0);
         m.close(target(), 20.0, pill(), done);
         (m, done)
+    }
+
+    #[test]
+    fn the_header_does_not_come_out_again_when_the_awaited_rows_do() {
+        let t0 = Instant::now();
+        let mut m = SheetMotion::open(
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: 60.0,
+                h: 28.0,
+            },
+            &Theme::dark(),
+            t0,
+            false,
+        );
+        let later = t0 + Duration::from_secs(2);
+        assert!(!m.restarted());
+        m.restart_pieces(later);
+        assert!(m.restarted());
+        assert_eq!(m.head_at(0, 3, later), 1.0);
+        assert_eq!(m.piece_at(0, 3, later), 0.0);
+        assert!(!m.head_moving(later));
+        // A new shape for the same menu does not bring the header out again.
+        let sharp = Shown {
+            alpha: 0.0,
+            blur: 0.0,
+        };
+        m.reshape(target(), 20.0, sharp, &Theme::dark(), later);
+        assert!(m.restarted() && !m.head_moving(later));
+        assert_eq!(m.head_at(0, 3, later), 1.0);
+        assert_eq!(m.piece_at(0, 3, later), 0.0);
     }
 
     #[test]

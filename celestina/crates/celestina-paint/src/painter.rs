@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::PathBuf;
 
+use celestina_tokens::material::bare as bare_material;
 use celestina_wayland::egl::{max_texture_side, EglError};
 use celestina_wayland::Rect;
 
@@ -323,6 +324,11 @@ pub struct Painter {
     blanks: HashSet<GlyphKey>,
     atlas_full_warned: bool,
     icons: IconCache<ImageHandle>,
+    /// The semantic icons in their heavier stroke ([`Painter::set_bare`]).
+    bare_icons: IconCache<ImageHandle>,
+    bare: bool,
+    /// The colour of every text and tinted icon ([`Painter::recolor`]).
+    over: Option<Color>,
     icon_dirs: Vec<PathBuf>,
     icon_theme: Option<String>,
     icon_themes: IconThemes,
@@ -401,6 +407,9 @@ impl Painter {
             blanks: HashSet::new(),
             atlas_full_warned: false,
             icons: IconCache::new(),
+            bare_icons: IconCache::new(),
+            bare: false,
+            over: None,
             icon_dirs: default_icon_dirs(),
             icon_theme: icon_themes.resolve(crate::icon::default_theme),
             icon_themes,
@@ -591,18 +600,11 @@ impl Painter {
         }
     }
 
-    /// The Haze material over `path` (CEL-D-013): over the compositor's blur
-    /// the rim along the outline ([`Painter::rim_path`]); without it the
-    /// fallback fill, filled non-zero. `path` is one outline with what hangs
-    /// from it spliced in, not contours that overlap.
-    pub fn haze_path(&mut self, path: &ShapePath) {
-        let plan = HazePlan::for_(&self.theme, self.blur_available);
-        if plan.rim {
-            self.rim_path(path);
-        }
-        if let Some(fill) = plan.fill {
-            self.backend.fill_path(path, fill);
-        }
+    /// The opaque fill that stands for the glass; `None` over the
+    /// compositor's blur.
+    #[must_use]
+    pub fn glass_fallback(&self) -> Option<Color> {
+        HazePlan::for_(&self.theme, self.blur_available).fill
     }
 
     /// Fills `path` non-zero with `color`, with no haze.
@@ -704,10 +706,28 @@ impl Painter {
         )
     }
 
+    /// Draws every text and tinted icon in `over` from now on, each at its own
+    /// alpha; `None` gives them their own colour back.
+    pub fn recolor(&mut self, over: Option<Color>) {
+        self.over = over;
+    }
+
+    /// While `on`, semantic icons are drawn with the heavier stroke of what
+    /// lies straight on the background.
+    pub fn set_bare(&mut self, on: bool) {
+        self.bare = on;
+    }
+
+    /// `own` as [`Painter::recolor`] has it.
+    fn recoloured(&self, own: Color) -> Color {
+        self.over.map_or(own, |over| over.with_alpha(own.3))
+    }
+
     /// Draws the glyph quads: the ink pass under the coverage glyphs when
     /// inking (the soft shadow lowered, then the tight one in place), then
     /// the glyphs. Colour glyphs get no ink.
     fn draw_glyph_run(&mut self, coverage: Vec<GlyphQuad>, colored: Vec<GlyphQuad>, color: Color) {
+        let color = self.recoloured(color);
         if self.inking() && !coverage.is_empty() {
             let ink = self.theme.material.ink;
             for shadow in [ink.soft, ink.tight] {
@@ -879,17 +899,19 @@ impl Painter {
     /// are white and take `tint`; theme icons and pixmaps keep their own
     /// colours unless tinted.
     pub fn icon(&mut self, key: &IconKey, rect: Rect, tint: Option<Color>) {
-        let tint = tint.unwrap_or(WHITE);
+        let tint = tint.map_or(WHITE, |own| self.recoloured(own));
         if let IconKey::Pixmap(id) = key {
             self.draw_pixmap(*id, rect, tint);
             return;
         }
         let size = device_size(rect, self.dpr);
-        let cached = match self.icons.get(key, size) {
+        let bare = self.bare && matches!(key, IconKey::Semantic(_));
+        let cached = match self.icons_of(bare).get(key, size) {
             Some(cached) => cached.texture,
             None => {
-                let texture = self.load_icon(key, size);
-                if let Some(evicted) = self.icons.insert(key.clone(), size, texture) {
+                let texture = self.load_icon(key, size, bare);
+                let evicted = self.icons_of(bare).insert(key.clone(), size, texture);
+                if let Some(evicted) = evicted {
                     self.backend.delete_image(evicted);
                 }
                 texture
@@ -923,9 +945,24 @@ impl Painter {
         self.backend.fill_image(placed, 0.0, image, placed, tint);
     }
 
-    /// Resolves, rasterises and uploads a file icon; `None` is cached so a
-    /// missing icon is warned about once.
-    fn load_icon(&mut self, key: &IconKey, size: u32) -> Option<(ImageHandle, u32, u32)> {
+    /// The cache of the semantic icons in their `bare` stroke, or of every
+    /// icon as it ships.
+    fn icons_of(&mut self, bare: bool) -> &mut IconCache<ImageHandle> {
+        if bare {
+            &mut self.bare_icons
+        } else {
+            &mut self.icons
+        }
+    }
+
+    /// Resolves, rasterises and uploads a file icon, with the `bare` stroke or
+    /// its own; `None` is cached so a missing icon is warned about once.
+    fn load_icon(
+        &mut self,
+        key: &IconKey,
+        size: u32,
+        bare: bool,
+    ) -> Option<(ImageHandle, u32, u32)> {
         let path = match key {
             IconKey::Semantic(name) => semantic_path(&self.icon_dirs, name),
             IconKey::Theme(name) => self
@@ -938,7 +975,7 @@ impl Painter {
             tracing::warn!(icon = ?key, "no such icon");
             return None;
         };
-        let image = match rasterise_file(&path, size) {
+        let image = match rasterise_file(&path, size, bare.then_some(bare_material::ICON_STROKE)) {
             Ok(image) => image,
             Err(err) => {
                 tracing::warn!(icon = ?key, error = %err, "cannot rasterise the icon");

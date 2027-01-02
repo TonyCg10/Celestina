@@ -195,9 +195,11 @@ pub struct IslandSettings {
     pub grow_ms: u32,
     pub windows_thumb_w: u32,
     pub windows_thumb_h: u32,
+    /// Between two kept windows, each with its title.
     pub windows_gap: u32,
+    /// From the Island down to them.
     pub windows_offset_y: u32,
-    /// How far the blurred scrim reaches past the thumbnails.
+    /// Read and ignored since the thumbnails are a menu (CEL-D-056).
     pub scrim_margin: u32,
     /// How long a live notification runs before the Island shows it.
     pub progress_after_ms: u32,
@@ -245,7 +247,7 @@ impl Default for IslandSettings {
             grow_ms: 300,
             windows_thumb_w: 220,
             windows_thumb_h: 140,
-            windows_gap: 16,
+            windows_gap: 8,
             windows_offset_y: 8,
             scrim_margin: 120,
             progress_after_ms: 3000,

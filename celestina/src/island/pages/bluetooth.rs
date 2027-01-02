@@ -23,7 +23,7 @@ use celestina_shell::connectivity::{validate, Action, BtIcon, BtRow, BtSection, 
 use celestina_ui::{view, Key, View};
 
 use super::{
-    network as network_page, note_list,
+    fixed_page, network as network_page, note_list,
     rows::{self, apply_status, Aside, Glyph, Item, Line, Switch, Trailing},
     steps::{self, StepModel},
     PageCx, PageView,
@@ -360,6 +360,7 @@ impl PageView for Bluetooth {
                     PAGE_SIZE.1.max(rows::needed(cx.theme, &items) + room),
                 )
             }
+            _ if step_of(cx).is_some() => fixed_page(cx.theme),
             _ => PAGE_SIZE,
         }
     }
@@ -457,6 +458,7 @@ mod tests {
             month_offset: 0,
             places: None,
             utc_offset: 0,
+            clock: "",
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
 
             connectivity: state,
@@ -618,11 +620,11 @@ mod tests {
         let state = preview();
         let v = page(&state, BIG);
         for expected in [
-            &copy::BT_SECTION_PAIRED.to_uppercase(),
+            copy::BT_SECTION_PAIRED,
             "WH-1000XM5",
             "MX Master 3",
             "Keyboard K380",
-            &copy::BT_SECTION_NEARBY.to_uppercase(),
+            copy::BT_SECTION_NEARBY,
             "Pixel 8",
             "Keychron K3",
             "JBL Flip 6",
@@ -667,7 +669,7 @@ mod tests {
         };
         assert_eq!(
             (style.size, style.role),
-            (theme.type_scale.mini, Role::TextFaint)
+            (theme.type_scale.body, Role::TextHi)
         );
     }
 
@@ -688,7 +690,7 @@ mod tests {
         // Searching with nothing found yet still shows the label.
         let empty = with(true, true, Vec::new());
         let v = page(&empty, BIG);
-        assert!(shows(&v, &copy::BT_SECTION_NEARBY.to_uppercase()));
+        assert!(shows(&v, copy::BT_SECTION_NEARBY));
         assert!(shows(&v, copy::BT_NEARBY_SEARCHING));
         assert!(!shows(&v, copy::BT_EMPTY));
     }
@@ -846,7 +848,10 @@ mod tests {
         // one.
         assert_eq!(plate_role(&v, steps::primary_key()), Some(Role::Accent));
         assert_eq!(plate_role(&v, steps::secondary_key()), Some(Role::Danger));
-        assert_eq!(wants_with(&state, BIG, Some(&step)), PAGE_SIZE);
+        assert_eq!(
+            wants_with(&state, BIG, Some(&step)),
+            fixed_page(&Theme::dark())
+        );
     }
 
     #[test]
@@ -942,7 +947,7 @@ mod tests {
             let said = texts(v);
             let label = said
                 .iter()
-                .position(|t| *t == copy::BT_SECTION_NEARBY.to_uppercase())
+                .position(|t| *t == copy::BT_SECTION_NEARBY)
                 .expect("the nearby label");
             said.get(label + 1).cloned()
         };
@@ -975,8 +980,7 @@ mod tests {
         let keys: HashSet<Key> = nodes(&v).iter().map(|n| n.key).collect();
         assert_eq!(keys.len(), nodes(&v).len(), "keys are unique");
         // The page asks for the room of one more row.
-        let row = Theme::dark().row_height;
-        assert_eq!(wants(&state, BIG).1, wants(&preview(), BIG).1 + row);
+        assert_eq!(wants(&state, BIG).1, wants(&preview(), BIG).1 + rows::ROW_H);
 
         // It sits under the label while the adapter searches, too.
         let mut searching = with(true, true, Vec::new());
@@ -1135,7 +1139,10 @@ mod tests {
             steps::title(&state, &step),
             Some(copy::bt_pair_title("Pixel 8"))
         );
-        assert_eq!(wants_with(&state, BIG, Some(&step)), PAGE_SIZE);
+        assert_eq!(
+            wants_with(&state, BIG, Some(&step)),
+            fixed_page(&Theme::dark())
+        );
     }
 
     #[test]

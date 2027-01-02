@@ -1,21 +1,18 @@
 //! The Clock page (CEL-2-K): the month calendar, Monday first, with buttons
-//! to the previous month, back to today and to the next one, and below it the
-//! weather: the reading and, when the service gave one, the next three days;
-//! or a line that says no place is set, or that the place has no fresh
-//! reading. The seconds clock is the title row's, as for every page.
+//! to the previous month, back to today and to the next one; beside it the
+//! hour and the weather, each a tile of its own, and under both the next days
+//! when the reading carries them. The weather tile opens the place picker.
 //!
 //! The page only describes. Which month it shows is the Island's state (an
 //! offset from the current month, reset when the page closes); a click or
 //! Enter on a button is turned into a [`Step`] by [`month_step`].
 
-use celestina_app::controls::{button, ButtonKind};
 use celestina_paint::{Role, Weight};
 use celestina_shell::{calendar::Month, glance::Today, weather::Day};
-use celestina_tokens::generated::control;
-use celestina_ui::{view, Key, View};
-use taffy::JustifyContent;
+use celestina_ui::{view, Key, Tile, View};
+use taffy::{Dimension, JustifyContent};
 
-use super::{note_list, place, PageCx, PageView};
+use super::{note_list, place, PageCx, PageView, TILE_RADIUS};
 use crate::{
     copy,
     island::{
@@ -35,16 +32,25 @@ pub const MAX_OFFSET: i32 = 1200;
 const CELL_H: f32 = 24.0;
 /// The weekday header's height.
 const HEADER_H: f32 = 18.0;
-/// The longest place label the weather block's caption shows.
+/// The longest place label the weather tile's caption shows.
 const PLACE_LABEL_CHARS: usize = 20;
-/// The weather block's height: a line and a caption.
-const WEATHER_H: f32 = 36.0;
 /// A weather icon's size, the capsule's.
 const WEATHER_ICON: f32 = crate::island::view::WEATHER_ICON;
-/// The hairline over the forecast.
-const FORECAST_RULE_H: f32 = 1.0;
 /// The forecast's row of days.
 const FORECAST_ROW_H: f32 = 20.0;
+/// The padding inside the calendar tile and the forecast tile.
+const TILE_PAD: f32 = 12.0;
+/// The forecast tile: the row of days and its padding.
+const FORECAST_TILE_H: f32 = FORECAST_ROW_H + 2.0 * TILE_PAD;
+/// The calendar tile's width.
+const CALENDAR_W: f32 = 316.0;
+/// The room the calendar tile leaves under its grid and between its parts.
+const CALENDAR_SLACK: f32 = 16.0;
+/// The calendar tile's height, and so the height of the tiles beside it.
+const CALENDAR_H: f32 =
+    2.0 * TILE_PAD + BUTTON_ROW + HEADER_H + CELL_H * WEEKS as f32 + CALENDAR_SLACK;
+/// The type size of a fact's figure.
+const FACT_BIG_PX: f32 = 30.0;
 /// The weeks the grid always has, so the page keeps its size across months.
 const WEEKS: usize = 6;
 
@@ -113,13 +119,12 @@ pub fn shown_month(today: Today, offset: i32) -> Option<Month> {
     Month::new(year, month)
 }
 
-/// The Clock page's width as a capsule sheet, logical px (the approved
-/// preview's).
-const SHEET_W: f32 = crate::widths::SHEET_PAGE;
+/// The Clock page's width as a capsule sheet, logical px: the Island page's.
+const SHEET_W: f32 = PAGE_SIZE.0;
 
-/// The width of one day cell on a page of the default width.
-fn cell_width(cx: &PageCx<'_>) -> f32 {
-    cx.content_width() / 7.0
+/// The width of one day cell: the calendar tile's inside, in seven.
+fn cell_width() -> f32 {
+    (CALENDAR_W - 2.0 * TILE_PAD) / 7.0
 }
 
 /// The Clock page.
@@ -139,9 +144,9 @@ impl PageView for Clock {
         if let Some(picker) = cx.places {
             return place::view(cx, picker);
         }
-        let Some(month) = cx
+        let Some((today, month)) = cx
             .today
-            .and_then(|today| shown_month(today, cx.month_offset))
+            .and_then(|today| Some((today, shown_month(today, cx.month_offset)?)))
         else {
             return view::col(Key::named("clock")).child(note_list(
                 cx.theme,
@@ -149,23 +154,29 @@ impl PageView for Clock {
                 copy::CLOCK_NO_DATE,
             ));
         };
-        let mut page = view::col(Key::named("clock"))
-            .gap(cx.theme.spacing.sm)
-            .child(nav(cx, &month))
-            .child(weekday_header(cx))
-            .child(grid(cx, &month, today_in(cx, &month)));
-        page = page.child(weather(cx));
-        if let Some(days) = forecast_of(cx) {
-            page = page.child(forecast(cx, &days));
-        }
-        page
+        let gap = cx.theme.spacing.sm;
+        let top = view::row(Key::named("clock-top"))
+            .gap(gap)
+            .child(calendar(cx, &month))
+            .child(
+                view::col(Key::named("clock-facts"))
+                    .grow()
+                    .gap(gap)
+                    .child(hour(cx, today))
+                    .child(weather(cx)),
+            );
+        let days = forecast_of(cx).map(|days| forecast(cx, &days));
+        view::col(Key::named("clock"))
+            .gap(gap)
+            .child(top)
+            .children(days)
     }
 
     fn sheet_width(&self) -> Option<f32> {
         Some(SHEET_W)
     }
 
-    /// The default size, taller when the grid and the weather need it.
+    /// The default size, taller when the tiles need it.
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
         if cx.places.is_some() {
             return (
@@ -178,21 +189,150 @@ impl PageView for Clock {
         if cx.today.is_none() {
             return PAGE_SIZE;
         }
-        let gap = cx.theme.spacing.sm;
-        let mut content =
-            BUTTON_ROW + HEADER_H + WEEKS as f32 * CELL_H + 2.0 * gap + gap + WEATHER_H;
-        if forecast_of(cx).is_some() {
-            content += gap + forecast_height(cx);
-        }
+        let days = forecast_of(cx).map_or(0.0, |_| cx.theme.spacing.sm + FORECAST_TILE_H);
         (
             PAGE_SIZE.0,
-            PAGE_SIZE.1.max(chrome_height(cx.theme) + content),
+            PAGE_SIZE.1.max(chrome_height(cx.theme) + CALENDAR_H + days),
         )
     }
 }
 
+/// The calendar tile: the month, its buttons, the weekdays and the weeks.
+fn calendar(cx: &PageCx<'_>, month: &Month) -> View {
+    view::col(Key::named("clock-calendar"))
+        .size(CALENDAR_W, CALENDAR_H)
+        .padding(TILE_PAD)
+        .gap(cx.theme.spacing.xs)
+        .radius(TILE_RADIUS)
+        .tile(Tile::Plain {
+            radius: TILE_RADIUS,
+        })
+        .child(nav(cx, month))
+        .child(weekday_header(cx))
+        .child(grid(cx, month, today_in(cx, month)))
+}
+
+/// A tile beside the calendar, its lines centred; both share the height.
+fn fact(cx: &PageCx<'_>, key: Key) -> View {
+    let mut tile = view::col(key)
+        .grow()
+        .padding_xy(cx.theme.spacing.lg, cx.theme.spacing.sm)
+        .radius(TILE_RADIUS)
+        .tile(Tile::Plain {
+            radius: TILE_RADIUS,
+        });
+    tile.style.justify_content = JustifyContent::CENTER;
+    tile.style.flex_basis = Dimension::length(0.0);
+    tile
+}
+
+/// A fact's figure.
+fn figure(text: &str) -> View {
+    view::text(
+        Key::named("fact-big"),
+        text,
+        text_style(FACT_BIG_PX, Weight::Semibold, true, Role::TextHi),
+    )
+}
+
+/// A line under a fact's figure, wrapped to the tile.
+fn fact_line(cx: &PageCx<'_>, key: &'static str, text: &str, size: f32, ink: Role) -> View {
+    let width = cx.content_width() - CALENDAR_W - cx.theme.spacing.sm - 2.0 * cx.theme.spacing.lg;
+    view::text(
+        Key::named(key),
+        text,
+        text_style(size, Weight::Regular, false, ink),
+    )
+    .max_width(width)
+}
+
+/// The hour, as the capsule reads it, over today's date.
+fn hour(cx: &PageCx<'_>, today: Today) -> View {
+    let date = format!(
+        "{} · {}",
+        today.day,
+        copy::month_title(today.year, today.month)
+    );
+    fact(cx, Key::named("clock-fact-hour"))
+        .child(figure(cx.clock))
+        .child(fact_line(
+            cx,
+            "fact-small",
+            &date,
+            cx.theme.type_scale.body,
+            Role::TextHi,
+        ))
+}
+
+/// The weather's tile: the reading with its condition's icon, or what is
+/// missing; under it the place. The whole tile opens the place picker.
+fn weather(cx: &PageCx<'_>) -> View {
+    let (icon, big, small, caption) = match cx.weather {
+        None => (
+            None,
+            copy::WEATHER_TITLE.to_owned(),
+            copy::WEATHER_PICK,
+            None,
+        ),
+        Some(WeatherReading {
+            label,
+            current: None,
+        }) => (
+            None,
+            copy::WEATHER_TITLE.to_owned(),
+            copy::WEATHER_NO_DATA,
+            Some(copy::weather_unread(label)),
+        ),
+        Some(WeatherReading {
+            label,
+            current: Some(now),
+        }) => (
+            condition_icon(now.code, now.daylight),
+            copy::celsius(now.celsius),
+            copy::weather_condition(now.code),
+            Some(place_line(cx, label, now)),
+        ),
+    };
+    let name = if cx.weather.is_some() {
+        copy::WEATHER_CHANGE_PLACE
+    } else {
+        copy::WEATHER_PICK
+    };
+    let icon = icon.map(|name| {
+        view::icon(Key::named("clock-weather-icon"), name, WEATHER_ICON).tint(Role::TextHi)
+    });
+    let head = centred(view::row(Key::named("clock-weather-head")))
+        .gap(cx.theme.spacing.sm)
+        .child(figure(&big))
+        .children(icon);
+    let caption = caption.map(|text| {
+        fact_line(
+            cx,
+            "clock-weather-place",
+            &text,
+            cx.theme.type_scale.caption,
+            Role::TextLo,
+        )
+    });
+    let mut tile = fact(cx, place::open_key())
+        .label(name)
+        .interactive()
+        .focusable()
+        .child(head)
+        .child(fact_line(
+            cx,
+            "clock-weather-now",
+            small,
+            cx.theme.type_scale.body,
+            Role::TextHi,
+        ))
+        .children(caption);
+    tile.key = place::open_key();
+    tile
+}
+
 /// The navigation row's height, a little taller than its round buttons.
-const BUTTON_ROW: f32 = control::CAPSULE_BUTTON_HEIGHT;
+const BUTTON_ROW: f32 = 40.0;
 
 /// The day to highlight: today's, when the shown month is the current one.
 fn today_in(cx: &PageCx<'_>, month: &Month) -> Option<u8> {
@@ -231,20 +371,15 @@ fn nav(cx: &PageCx<'_>, month: &Month) -> View {
 }
 
 /// One cell of the grid: `content` centred in a day's box.
-fn cell(cx: &PageCx<'_>, key: Key, height: f32) -> View {
-    let mut cell = centred(view::row(key)).size(cell_width(cx), height);
+fn cell(key: Key, height: f32) -> View {
+    let mut cell = centred(view::row(key)).size(cell_width(), height);
     cell.style.justify_content = JustifyContent::CENTER;
     cell
 }
 
 fn weekday_header(cx: &PageCx<'_>) -> View {
     view::row(Key::named("clock-weekdays")).children((0..7u8).map(|weekday| {
-        cell(
-            cx,
-            Key::indexed("clock-weekday", u64::from(weekday)),
-            HEADER_H,
-        )
-        .child(view::text(
+        cell(Key::indexed("clock-weekday", u64::from(weekday)), HEADER_H).child(view::text(
             Key::indexed("clock-weekday-label", u64::from(weekday)),
             copy::weekday_initial(weekday),
             text_style(
@@ -269,7 +404,7 @@ fn grid(cx: &PageCx<'_>, month: &Month, highlight: Option<u8>) -> View {
                 .and_then(|d| u8::try_from(d).ok())
                 .filter(|d| *d <= month.days);
             let Some(day) = day else {
-                return cell(cx, Key::indexed("clock-blank", slot as u64), CELL_H);
+                return cell(Key::indexed("clock-blank", slot as u64), CELL_H);
             };
             let is_today = highlight == Some(day);
             let (role, weight) = if is_today {
@@ -277,7 +412,7 @@ fn grid(cx: &PageCx<'_>, month: &Month, highlight: Option<u8>) -> View {
             } else {
                 (Role::TextHi, Weight::Regular)
             };
-            let mut day_cell = cell(cx, Key::indexed("clock-day", u64::from(day)), CELL_H);
+            let mut day_cell = cell(Key::indexed("clock-day", u64::from(day)), CELL_H);
             if is_today {
                 day_cell = day_cell.fill(Role::Accent).radius(theme.radius_md);
             }
@@ -295,111 +430,6 @@ fn forecast_of(cx: &PageCx<'_>) -> Option<[Day; celestina_shell::weather::FORECA
     cx.weather?.current?.forecast
 }
 
-/// The forecast block's height: the hairline, its space and the row of days.
-fn forecast_height(cx: &PageCx<'_>) -> f32 {
-    FORECAST_RULE_H + cx.theme.spacing.sm + FORECAST_ROW_H
-}
-
-/// The weather block's two lines: what it says and, under it, the place.
-/// With a reading the first line is the reading and leads with its icon;
-/// without one it says what is missing, in the quiet ink.
-fn weather(cx: &PageCx<'_>) -> View {
-    let theme = cx.theme;
-    let (icon, line, ink, weight, caption) = match cx.weather {
-        None => (
-            None,
-            copy::WEATHER_NO_PLACE.to_owned(),
-            Role::TextLo,
-            Weight::Regular,
-            copy::WEATHER_NO_PLACE_HINT.to_owned(),
-        ),
-        Some(WeatherReading {
-            label,
-            current: None,
-        }) => (
-            None,
-            copy::WEATHER_NO_DATA.to_owned(),
-            Role::TextLo,
-            Weight::Regular,
-            copy::weather_unread(label),
-        ),
-        Some(WeatherReading {
-            label,
-            current: Some(now),
-        }) => (
-            condition_icon(now.code, now.daylight),
-            format!(
-                "{} · {}",
-                copy::celsius(now.celsius),
-                copy::weather_condition(now.code)
-            ),
-            Role::TextHi,
-            Weight::Semibold,
-            place_line(cx, label, now),
-        ),
-    };
-    let icon = icon.map(|name| {
-        view::icon(Key::named("clock-weather-icon"), name, WEATHER_ICON).tint(Role::TextHi)
-    });
-    let texts = view::col(Key::named("clock-weather-text"))
-        .clip()
-        .grow()
-        .child(
-            centred(view::row(Key::named("clock-weather-line")))
-                .gap(theme.spacing.xs)
-                .children(icon)
-                .child(view::text(
-                    Key::named("clock-weather-now"),
-                    &line,
-                    text_style(theme.type_scale.body, weight, false, ink),
-                )),
-        )
-        .child(view::text(
-            Key::named("clock-weather-place"),
-            &caption,
-            text_style(
-                theme.type_scale.caption,
-                Weight::Regular,
-                false,
-                Role::TextLo,
-            ),
-        ));
-    // The button opens the picker; with a place it is the quiet one.
-    let pick = if cx.weather.is_some() {
-        ghost_button(cx, copy::WEATHER_CHANGE)
-    } else {
-        button(
-            place::open_key(),
-            copy::WEATHER_PICK,
-            ButtonKind::Normal,
-            true,
-            cx.controls,
-        )
-    };
-    centred(view::row(Key::named("clock-weather")))
-        .height(WEATHER_H)
-        .gap(theme.spacing.sm)
-        .child(texts)
-        .child(pick)
-}
-
-/// The weather block's button once a place is set: a hover and a focus ring,
-/// no fill, in the quiet ink.
-fn ghost_button(cx: &PageCx<'_>, label: &str) -> View {
-    let theme = cx.theme;
-    centred(view::row(place::open_key()))
-        .height(control::CAPSULE_BUTTON_HEIGHT)
-        .padding_xy(theme.spacing.md, 0.0)
-        .radius(theme.radius_button)
-        .interactive()
-        .focusable()
-        .child(view::text(
-            Key::named("clock-weather-pick-label"),
-            label,
-            text_style(theme.type_scale.body, Weight::Regular, false, Role::TextLo),
-        ))
-}
-
 /// The place and when its reading arrived; an empty label leaves the time.
 fn place_line(cx: &PageCx<'_>, label: &str, now: &Conditions) -> String {
     let updated = copy::weather_updated(&wall_clock::format_local(now.taken_unix, cx.utc_offset));
@@ -411,11 +441,11 @@ fn place_line(cx: &PageCx<'_>, label: &str, now: &Conditions) -> String {
     }
 }
 
-/// The next days under a hairline, one equal cell each: the weekday, the
+/// The next days in their own tile, one equal cell each: the weekday, the
 /// day's icon, its highest temperature and, quieter, its lowest.
 fn forecast(cx: &PageCx<'_>, days: &[Day]) -> View {
     let theme = cx.theme;
-    let width = cx.content_width() / days.len().max(1) as f32;
+    let width = (cx.content_width() - 2.0 * TILE_PAD) / days.len().max(1) as f32;
     let degrees = |key: Key, value: i16, ink: Role| {
         view::text(
             key,
@@ -453,15 +483,14 @@ fn forecast(cx: &PageCx<'_>, days: &[Day]) -> View {
                 Role::TextLo,
             ))
     });
-    view::col(Key::named("clock-forecast"))
-        .height(forecast_height(cx))
-        .gap(theme.spacing.sm)
-        .child(
-            view::row(Key::named("clock-forecast-rule"))
-                .height(FORECAST_RULE_H)
-                .fill(Role::Divider),
-        )
-        .child(view::row(Key::named("clock-forecast-days")).children(cells))
+    view::row(Key::named("clock-forecast"))
+        .height(FORECAST_TILE_H)
+        .padding(TILE_PAD)
+        .radius(TILE_RADIUS)
+        .tile(Tile::Plain {
+            radius: TILE_RADIUS,
+        })
+        .children(cells)
 }
 
 #[cfg(test)]
@@ -544,6 +573,7 @@ mod tests {
                 month_offset: offset,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,
@@ -631,7 +661,7 @@ mod tests {
             assert_eq!(day_keys(&v), 29);
             assert!(find(&v, Key::indexed("clock-day", 30)).is_none());
             let tree = laid_out(v);
-            let cell = cell_width(cx);
+            let cell = cell_width();
             let rect = |d| {
                 let id = tree
                     .node_by_key(Key::indexed("clock-day", d))
@@ -663,7 +693,7 @@ mod tests {
             let first = tree.rect(tree.node_by_key(Key::indexed("clock-day", 1)).expect("1"));
             let last = tree.rect(tree.node_by_key(Key::indexed("clock-day", 30)).expect("30"));
             assert!(
-                (first.x - grid.x - 6.0 * cell_width(cx)).abs() < 1.0,
+                (first.x - grid.x - 6.0 * cell_width()).abs() < 1.0,
                 "Sunday"
             );
             assert!((last.y - grid.y - 5.0 * CELL_H).abs() < 1.0, "sixth week");
@@ -748,7 +778,12 @@ mod tests {
                         .map(celestina_ui::view::LabelText::as_str),
                     Some(name)
                 );
-                assert_eq!(button.children.len(), 1, "no text");
+                // The icon, and the name the bubble shows under the pointer.
+                assert_eq!(button.children.len(), 2);
+                assert_eq!(
+                    button.children[1].key,
+                    Key::named(celestina_ui::BUBBLE_WRAP)
+                );
                 assert!(matches!(
                     &button.children[0].kind,
                     ViewKind::Icon { key, .. }
@@ -759,56 +794,169 @@ mod tests {
         });
     }
 
-    #[test]
-    fn without_a_place_or_a_reading_the_weather_block_says_what_is_missing() {
-        let t = today(2026, 10, 17);
-        let lines = |weather: Option<&WeatherReading>| {
-            with(Some(t), weather, 0, |cx| {
-                let v = Clock.view(cx);
-                assert!(find(&v, Key::named("clock-weather-icon")).is_none());
-                assert!(find(&v, Key::named("clock-forecast")).is_none());
-                (
-                    text_of(&v, Key::named("clock-weather-now")).expect("a line"),
-                    text_of(&v, Key::named("clock-weather-place")).expect("a caption"),
-                )
-            })
-        };
-        assert_eq!(
-            lines(None),
+    /// The words of the weather tile: figure, line and caption.
+    fn tile_words(weather: Option<&WeatherReading>) -> (String, String, Option<String>) {
+        with(Some(today(2026, 10, 17)), weather, 0, |cx| {
+            let v = Clock.view(cx);
+            let tile = find(&v, place::open_key()).expect("the weather tile");
             (
-                copy::WEATHER_NO_PLACE.to_owned(),
-                copy::WEATHER_NO_PLACE_HINT.to_owned()
+                text_of(tile, Key::named("fact-big")).expect("a figure"),
+                text_of(tile, Key::named("clock-weather-now")).expect("a line"),
+                text_of(tile, Key::named("clock-weather-place")),
             )
-        );
+        })
+    }
+
+    #[test]
+    fn the_weather_tile_says_each_state() {
+        let owned =
+            |a: &str, b: &str, c: Option<&str>| (a.to_owned(), b.to_owned(), c.map(str::to_owned));
+        assert_eq!(tile_words(None), owned("Tiempo", "Elegir lugar", None));
         let unread = WeatherReading {
             current: None,
             ..reading()
         };
         assert_eq!(
-            lines(Some(&unread)),
-            (
-                copy::WEATHER_NO_DATA.to_owned(),
-                copy::weather_unread("Madrid")
+            tile_words(Some(&unread)),
+            owned(
+                "Tiempo",
+                copy::WEATHER_NO_DATA,
+                Some("Madrid · sin lectura reciente")
             )
         );
-        // Every state keeps the block where it is and as tall.
-        let block = |weather: Option<&WeatherReading>| {
-            with(Some(t), weather, 0, |cx| {
-                let tree = laid_out(Clock.view(cx));
-                tree.rect(
-                    tree.node_by_key(Key::named("clock-weather"))
-                        .expect("block"),
-                )
-            })
-        };
-        let r = reading();
-        assert_eq!(block(None), block(Some(&unread)));
-        assert_eq!(block(None), block(Some(&r)));
-        assert_eq!(block(None).h, WEATHER_H);
+        assert_eq!(
+            tile_words(Some(&reading())),
+            owned("12 °C", "Nublado", Some("Madrid · actualizado 14:05"))
+        );
     }
 
     #[test]
-    fn the_forecast_shows_three_equal_days_under_the_reading() {
+    fn only_a_reading_has_the_condition_icon_and_no_forecast_no_tile() {
+        let unread = WeatherReading {
+            current: None,
+            ..reading()
+        };
+        for (weather, icon) in [
+            (None, false),
+            (Some(&unread), false),
+            (Some(&reading()), true),
+        ] {
+            with(Some(today(2026, 10, 17)), weather, 0, |cx| {
+                let v = Clock.view(cx);
+                assert_eq!(find(&v, Key::named("clock-weather-icon")).is_some(), icon);
+                assert!(find(&v, Key::named("clock-forecast")).is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn the_whole_weather_tile_is_one_named_press() {
+        let unread = WeatherReading {
+            current: None,
+            ..reading()
+        };
+        for (weather, name) in [
+            (None, copy::WEATHER_PICK),
+            (Some(&unread), copy::WEATHER_CHANGE_PLACE),
+            (Some(&reading()), copy::WEATHER_CHANGE_PLACE),
+        ] {
+            with(Some(today(2026, 10, 17)), weather, 0, |cx| {
+                let v = Clock.view(cx);
+                let tile = find(&v, place::open_key()).expect("the tile");
+                assert!(tile.interactive && tile.focusable);
+                assert_eq!(
+                    tile.label
+                        .as_ref()
+                        .map(celestina_ui::view::LabelText::as_str),
+                    Some(name)
+                );
+                assert!(tile.children.iter().all(|c| !c.interactive));
+            });
+        }
+    }
+
+    #[test]
+    fn calendar_hour_and_weather_are_separate_tiles() {
+        let r = reading_with_forecast();
+        with(Some(today(2026, 10, 17)), Some(&r), 0, |cx| {
+            let v = Clock.view(cx);
+            let keys = [
+                Key::named("clock-calendar"),
+                Key::named("clock-fact-hour"),
+                place::open_key(),
+                Key::named("clock-forecast"),
+            ];
+            for key in keys {
+                let tile = find(&v, key).expect("a tile").tile;
+                assert!(matches!(tile, Some(Tile::Plain { .. })), "{key:?}");
+            }
+            let tree = laid_out_wide(v);
+            let rect = |key| tree.rect(tree.node_by_key(key).expect("laid out"));
+            let [calendar, hour, weather, days] = keys.map(rect);
+            assert_eq!((calendar.w, calendar.h), (CALENDAR_W, CALENDAR_H));
+            assert!(hour.x >= calendar.x + calendar.w, "{hour:?}");
+            assert!((hour.h - weather.h).abs() <= 1.0, "{hour:?} {weather:?}");
+            assert!(weather.y >= hour.y + hour.h);
+            assert_eq!(days.y, calendar.y + calendar.h + cx.theme.spacing.sm);
+            assert_eq!(days.w, cx.content_width());
+        });
+    }
+
+    #[test]
+    fn the_hour_tile_reads_the_islands_clock_and_todays_date() {
+        with(Some(today(2026, 10, 17)), None, 2, |cx| {
+            let v = Clock.view(&PageCx {
+                clock: "14:05",
+                ..*cx
+            });
+            let tile = find(&v, Key::named("clock-fact-hour")).expect("the hour");
+            assert_eq!(
+                text_of(tile, Key::named("fact-big")).as_deref(),
+                Some("14:05")
+            );
+            assert_eq!(
+                text_of(tile, Key::named("fact-small")).as_deref(),
+                Some("17 · Octubre de 2026")
+            );
+        });
+    }
+
+    /// Every line of the weather tile stays inside it, measured with the
+    /// real font, for every code and a long place.
+    #[test]
+    fn the_longest_weather_fits_its_tile() {
+        for code in [0, 1, 2, 3, 45, 51, 61, 71, 80, 85, 95, 200] {
+            let mut place = reading();
+            place.label = "Santiago de Compostela".to_owned();
+            if let Some(now) = &mut place.current {
+                now.code = code;
+                now.celsius = -18;
+            }
+            with(Some(today(2026, 10, 17)), Some(&place), 0, |cx| {
+                let mut tree = Tree::new(false, &Theme::dark());
+                tree.apply(Clock.view(cx), Instant::now());
+                tree.layout_measured((cx.content_width(), 600.0), |text, style, width| {
+                    crate::island::pages::measure_real(text, style, width)
+                });
+                let rect = |key| tree.rect(tree.node_by_key(key).expect("laid out"));
+                let tile = rect(place::open_key());
+                for key in [
+                    "clock-weather-head",
+                    "clock-weather-now",
+                    "clock-weather-place",
+                ] {
+                    let line = rect(Key::named(key));
+                    assert!(
+                        line.y >= tile.y - 0.5 && line.y + line.h <= tile.y + tile.h + 0.5,
+                        "{code} {key} {line:?} {tile:?}"
+                    );
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn the_forecast_shows_three_equal_days_in_their_own_tile() {
         let t = today(2026, 10, 17);
         let r = reading_with_forecast();
         with(Some(t), Some(&r), 0, |cx| {
@@ -841,12 +989,10 @@ mod tests {
                     if *key == celestina_paint::IconKey::Semantic("sun")
             ));
 
-            let tree = laid_out(v);
+            let tree = laid_out_wide(v);
             let rect = |key| tree.rect(tree.node_by_key(key).expect("laid out"));
-            let block = rect(Key::named("clock-weather"));
             let days = rect(Key::named("clock-forecast"));
-            assert_eq!(days.y, block.y + block.h + cx.theme.spacing.sm);
-            assert_eq!(days.h, forecast_height(cx));
+            assert_eq!(days.h, FORECAST_TILE_H);
             let cells: Vec<_> = (0..3)
                 .map(|i| rect(Key::indexed("clock-forecast-day", i)))
                 .collect();
@@ -857,84 +1003,27 @@ mod tests {
                     .all(|c| (c.w - cells[0].w).abs() <= 1.0 && c.y == cells[0].y),
                 "{cells:?}"
             );
-            assert!((cells[2].x + cells[2].w - (days.x + days.w)).abs() <= 1.0);
-        });
-        // The page asks for the forecast's room, and the content fits it.
-        let plain = reading();
-        let without = with(Some(t), Some(&plain), 0, |cx| Clock.wants(cx));
-        with(Some(t), Some(&r), 0, |cx| {
-            let wants = Clock.wants(cx);
-            assert_eq!(
-                wants.1 - without.1,
-                cx.theme.spacing.sm + forecast_height(cx)
-            );
-            let tree = laid_out(Clock.view(cx));
-            let root = tree.rect(tree.node_by_key(Key::named("clock")).expect("root"));
-            assert!(root.h <= wants.1 - chrome_height(cx.theme) + 0.5);
+            let inner = days.x + days.w - TILE_PAD;
+            assert!((cells[2].x + cells[2].w - inner).abs() <= 1.0);
         });
     }
 
     #[test]
-    fn the_weather_reading_shows_below_the_grid_with_its_icon() {
-        let t = today(2026, 10, 17);
-        let r = reading();
-        with(Some(t), Some(&r), 0, |cx| {
-            let v = Clock.view(cx);
-            assert!(find(&v, Key::named("clock-weather-icon")).is_some());
-            assert_eq!(
-                text_of(&v, Key::named("clock-weather-now")),
-                Some("12 °C · Nublado".to_owned())
-            );
-            assert_eq!(
-                text_of(&v, Key::named("clock-weather-place")),
-                Some("Madrid · actualizado 14:05".to_owned())
-            );
-            let tree = laid_out(v);
-            let grid = tree.rect(tree.node_by_key(Key::named("clock-grid")).expect("grid"));
-            let block = tree.rect(
-                tree.node_by_key(Key::named("clock-weather"))
-                    .expect("block"),
-            );
-            assert!(block.y >= grid.y + grid.h);
-        });
-        // The local offset moves the time; an empty label leaves only it.
+    fn the_readings_time_follows_the_offset_and_an_empty_label_leaves_it() {
         let unnamed = WeatherReading {
             label: String::new(),
             ..reading()
         };
-        let theme = Theme::dark();
-        let owners = NameOwner::default();
-        let v = crate::island::pages::at_rest(&theme, |controls| {
-            Clock.view(&PageCx {
-                controls,
-                content_w: None,
-                theme: &theme,
-                max_size: (760.0, 560.0),
-                model: None,
-                output: "DP-1",
-                owners: &owners,
-                do_not_disturb: false,
-                history: &[],
-                items: &[],
-                tray_card: None,
-                sysmon: None,
-                weather: Some(&unnamed),
-                today: Some(t),
-                month_offset: 0,
-                places: None,
+        with(Some(today(2026, 10, 17)), Some(&unnamed), 0, |cx| {
+            let v = Clock.view(&PageCx {
                 utc_offset: 7_200,
-                clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
-                connectivity: &crate::connectivity::state::ConnectivityState::default(),
-                phone: &celestina_shell::phone::PhoneState::Absent,
-                media: &crate::island::pages::media::NO_MEDIA,
-                step: None,
-                live: crate::island::pages::live::nothing(),
-            })
+                ..*cx
+            });
+            assert_eq!(
+                text_of(&v, Key::named("clock-weather-place")),
+                Some("actualizado 16:05".to_owned())
+            );
         });
-        assert_eq!(
-            text_of(&v, Key::named("clock-weather-place")),
-            Some("actualizado 16:05".to_owned())
-        );
     }
 
     /// [`with`] showing the place picker.
@@ -964,6 +1053,7 @@ mod tests {
                 month_offset: 0,
                 places: Some(picker),
                 utc_offset: 0,
+                clock: "",
                 clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 step: None,
@@ -982,41 +1072,16 @@ mod tests {
         tree
     }
 
-    #[test]
-    fn the_weather_block_holds_the_button_that_opens_the_picker() {
-        let t = today(2026, 10, 17);
-        let r = reading();
-        let unread = WeatherReading {
-            current: None,
-            ..reading()
-        };
-        for (weather, label) in [
-            (None, "Elegir lugar"),
-            (Some(&unread), "Cambiar"),
-            (Some(&r), "Cambiar"),
-        ] {
-            with(Some(t), weather, 0, |cx| {
-                let v = Clock.view(cx);
-                // The quiet button keeps its own label node; the ordinary
-                // button's label is the control's.
-                let pick = find(&v, place::open_key()).expect("the button");
-                assert_eq!(
-                    text_of(pick, Key::named("clock-weather-pick-label"))
-                        .or_else(|| text_of(pick, Key::named("label"))),
-                    Some(label.to_owned())
-                );
-                let tree = laid_out_in_sheet(v);
-                let rect = |key| tree.rect(tree.node_by_key(key).expect("laid out"));
-                let block = rect(Key::named("clock-weather"));
-                let button = rect(place::open_key());
-                let words = rect(Key::named("clock-weather-text"));
-                assert_eq!(block.h, WEATHER_H);
-                assert!(button.x + button.w <= block.x + block.w + 0.5, "{button:?}");
-                assert!(words.x + words.w <= button.x + 0.5, "{words:?} {button:?}");
-                assert!(find(&Clock.view(cx), place::open_key())
-                    .is_some_and(|b| b.interactive && b.focusable));
-            });
-        }
+    /// The tree of `v` in the Clock page's content width.
+    fn laid_out_wide(v: View) -> Tree {
+        let width = PAGE_SIZE.0 - 2.0 * Theme::dark().spacing.lg;
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(v, Instant::now());
+        // The real font, which wraps at a line's own width.
+        tree.layout_measured((width, 600.0), |text, style, width| {
+            crate::island::pages::measure_real(text, style, width)
+        });
+        tree
     }
 
     #[test]
@@ -1125,24 +1190,24 @@ mod tests {
     }
 
     #[test]
-    fn the_page_asks_for_room_for_the_grid_and_the_weather() {
+    fn the_page_is_taller_only_with_a_forecast() {
         let t = today(2026, 10, 17);
-        let r = reading();
-        let bare = with(Some(t), None, 0, |cx| Clock.wants(cx));
-        let full = with(Some(t), Some(&r), 0, |cx| Clock.wants(cx));
+        let wants = |weather: Option<&WeatherReading>| {
+            with(Some(t), weather, 0, |cx| {
+                let wants = Clock.wants(cx);
+                let tree = laid_out_wide(Clock.view(cx));
+                let root = tree.rect(tree.node_by_key(Key::named("clock")).expect("root"));
+                assert_eq!(root.h, wants.1 - chrome_height(cx.theme), "{wants:?}");
+                wants
+            })
+        };
+        let bare = wants(None);
         assert_eq!(bare.0, PAGE_SIZE.0);
-        assert!(bare.1 >= PAGE_SIZE.1);
-        // The block is there with or without a reading: the same room.
-        assert_eq!(full.1, bare.1);
-        // The grid fits the room it asked for.
-        with(Some(t), Some(&r), 0, |cx| {
-            let tree = laid_out(Clock.view(cx));
-            let root = tree.rect(tree.node_by_key(Key::named("clock")).expect("root"));
-            assert!(
-                root.h <= full.1 - chrome_height(cx.theme) + 0.5,
-                "{root:?} {full:?}"
-            );
-        });
+        assert_eq!(wants(Some(&reading())), bare);
+        assert_eq!(
+            wants(Some(&reading_with_forecast())).1 - bare.1,
+            Theme::dark().spacing.sm + FORECAST_TILE_H
+        );
     }
 
     #[test]
@@ -1162,7 +1227,7 @@ mod tests {
                     )
             })
         };
-        let mut faults = check_fit(&build, (440.0, 560.0));
+        let mut faults = check_fit(&build, (PAGE_SIZE.0 + 40.0, 560.0));
         // The page is the Island's: the room beside it is the wallpaper.
         faults.retain(|fault| !matches!(fault, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
         assert_eq!(faults, vec![]);

@@ -1,5 +1,6 @@
-//! The person's animation speed, content change and scroll edge choices, kept
-//! in `appearance.toml`. Defaults, ranges and steps are the generated tokens'.
+//! The person's animation speed, content change, scroll edge and screen corner
+//! choices, kept in `appearance.toml`. Defaults, ranges and steps are the
+//! generated tokens', except the corners', which are the compositor's.
 #![forbid(unsafe_code)]
 
 use celestina_tokens::generated::{motion, scroll_edge};
@@ -133,6 +134,29 @@ ranged!(
     scroll_edge::SHADE_STEP
 );
 
+/// The curve of the screen's corners runs from straight to this, logical px.
+const CORNER_RADIUS_MIN: u16 = 0;
+const CORNER_RADIUS_MAX: u16 = 48;
+const CORNER_RADIUS_STEP: u16 = 2;
+
+ranged!(
+    /// The radius the compositor rounds the screen's corners by, logical px;
+    /// 0 leaves them straight.
+    CornerRadius,
+    CORNER_RADIUS_MIN,
+    CORNER_RADIUS_MIN,
+    CORNER_RADIUS_MAX,
+    CORNER_RADIUS_STEP
+);
+
+/// The screen's corners, one choice for every output.
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
+pub struct ScreenCorners {
+    pub radius: CornerRadius,
+    /// Whether they stay curved over a fullscreen window.
+    pub over_fullscreen: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +182,31 @@ mod tests {
             ..Appearance::default()
         };
         assert_eq!(parse(&rewrite("", &value)), Ok(value));
+    }
+
+    #[test]
+    fn the_corners_survive_a_save_and_are_read_leniently() {
+        let value = Appearance {
+            corners: ScreenCorners {
+                radius: CornerRadius::new(24),
+                over_fullscreen: true,
+            },
+            ..Appearance::default()
+        };
+        let text = rewrite("", &value);
+        assert!(text.contains("screen_corner_radius = 24\n"), "{text}");
+        assert!(text.contains("screen_corners_over_fullscreen = true\n"));
+        assert_eq!(parse(&text), Ok(value));
+        assert!(!rewrite("", &Appearance::default()).contains("screen_corner"));
+        let read = |text| parse(text).expect("lenient").corners;
+        assert_eq!(read("screen_corner_radius = 900\n").radius.get(), 48);
+        for wrong in [
+            "screen_corner_radius = -4\n",
+            "screen_corner_radius = \"24\"\n",
+            "screen_corners_over_fullscreen = \"yes\"\n",
+        ] {
+            assert_eq!(read(wrong), ScreenCorners::default(), "{wrong}");
+        }
     }
 
     #[test]

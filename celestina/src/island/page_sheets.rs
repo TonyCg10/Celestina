@@ -70,6 +70,7 @@ impl Island {
             month_offset: self.month_offset,
             places: self.places.as_ref(),
             utc_offset: clock::utc_offset(),
+            clock: &self.clock,
             connectivity: &self.connectivity,
             phone: &self.phone,
             media: &self.media,

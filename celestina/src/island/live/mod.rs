@@ -82,7 +82,7 @@ enum Over {
 pub struct Live {
     activities: Vec<Activity>,
     files: Vec<TrayFile>,
-    settings: IslandSettings,
+    pub(super) settings: IslandSettings,
     privacy: Privacy,
     locked: bool,
     /// The card under the line is the dots'.
@@ -424,6 +424,16 @@ impl Live {
             carried: self.carried(),
         }
     }
+}
+
+/// The room the surface keeps under an open page or menu for the halo of its
+/// glass pieces, logical px.
+pub(super) const HALO_ROOM: u32 = 220;
+
+/// `height` with the halo's room under it, never past the output; an output
+/// of unknown height gives none.
+fn halo_under(height: u32, output_h: u32) -> u32 {
+    (height + HALO_ROOM).min(output_h.max(height))
 }
 
 impl Island {
@@ -796,10 +806,12 @@ impl Island {
     /// The height the Island's surface wants at `now`, logical px: what the
     /// resting Island grows to, and while a window is on screen the largest
     /// one asked for since the first came (a workspaces list its target's,
-    /// [`sheet_geometry::surface_for`]; a tray window the output's,
-    /// [`sheet_geometry::tray_surface`]), kept through a fold, a close and a
-    /// switch, so nothing on it is cut. Never past the output, and
-    /// [`BASE_SURFACE_H`] at least; the kept height is forgotten once no
+    /// [`sheet_geometry::surface_for`]; the minimized windows all their rows; a
+    /// tray window the output's, [`sheet_geometry::tray_surface`]), kept through
+    /// a fold, a close and a switch, so nothing on it is cut. Never past the
+    /// output, and
+    /// [`BASE_SURFACE_H`] at least, plus [`HALO_ROOM`] under a page or a window;
+    /// the kept height is forgotten once no
     /// window is on screen.
     pub fn surface_height(&mut self, now: Instant) -> u32 {
         let base = BASE_SURFACE_H as u32;
@@ -811,7 +823,12 @@ impl Island {
         let rest = (TOP_GAP + rest_h + PAGE_MARGIN).ceil() as u32;
         if !self.sheets.any_on_screen(now) {
             self.kept_h = None;
-            return rest.clamp(base, ceiling);
+            let open = self.state.is_open() || self.state.progress(now) > 0.0;
+            return if open {
+                halo_under(rest.clamp(base, ceiling), self.output_h)
+            } else {
+                rest.clamp(base, ceiling)
+            };
         }
         let list = self
             .sheets
@@ -822,13 +839,18 @@ impl Island {
             Some(SheetKind::TrayMenu | SheetKind::TrayOverflow)
         )
         .then_some(ceiling);
+        let windows = self.sheets.kept_target_h().map(|h| {
+            let h = sheet_geometry::WINDOW_TOP + h + PAGE_MARGIN;
+            h.ceil() as u32
+        });
         let kept = self
             .kept_h
             .max(list)
+            .max(windows)
             .max(tray)
             .unwrap_or(base)
             .clamp(base, ceiling);
         self.kept_h = Some(kept);
-        kept.max(rest.min(ceiling))
+        halo_under(kept.max(rest.min(ceiling)), self.output_h)
     }
 }

@@ -245,6 +245,7 @@ mod tests {
             month_offset: 0,
             places: None,
             utc_offset: 0,
+            clock: "",
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
 
             connectivity: state,

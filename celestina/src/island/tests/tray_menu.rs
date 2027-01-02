@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::{
-    sheet::geometry,
+    sheet::{geometry, silhouette, subtitle::SUBTITLE_H},
     tray::{
         menu::{entry_key, ShellEntry},
         MenuEntry, MenuTree,
@@ -124,7 +124,8 @@ fn a_press_on_a_tray_icon_opens_a_held_drop_and_asks_for_the_menu() {
     // the bulb, asking for no frame, while the app has not answered.
     step(&mut island, t0 + ms(100));
     assert!(island.sheets.wants_frame(t0 + ms(100)));
-    for n in [240, 900, 5000] {
+    // The subtitle is out by then too.
+    for n in [600, 900, 5000] {
         let now = t0 + ms(n);
         step(&mut island, now);
         let anchor = island.sheet_anchor(now).expect("an anchor");
@@ -147,12 +148,13 @@ fn the_layout_opens_the_drop_to_the_menus_size() {
     assert!(island.tray_menu_arrived(&item, tree, None, t));
     assert!(island.sheets.wants_frame(t));
     assert!(island.sheets.tray_menu_shown(&item));
-    // The open phase runs on from the hold: 221 ms later it is the window.
-    let done = t + ms(260);
+    // The open phase runs on from the hold, the pieces come out from the
+    // answer: 290 ms later it is at rest.
+    let done = t + ms(300);
     step(&mut island, done);
     assert!(!island.sheets.wants_frame(done));
     let anchor = island.sheet_anchor(done).expect("an anchor");
-    let size = (300.0, 16.0 + 3.0 * island.theme.row_height);
+    let size = (300.0, SUBTITLE_H + 16.0 + 3.0 * island.theme.row_height);
     assert_eq!(island.sheets.body_size(), Some(size));
     let want = geometry::window(
         anchor.capsule,
@@ -169,7 +171,7 @@ fn the_layout_opens_the_drop_to_the_menus_size() {
     step(&mut island, later);
     assert_eq!(
         shown_rect(&island, later).h,
-        16.0 + 4.0 * island.theme.row_height
+        SUBTITLE_H + 16.0 + 4.0 * island.theme.row_height
     );
     // The answer for an item nothing holds opens nothing.
     let other = ItemId {
@@ -187,7 +189,8 @@ fn a_layout_before_the_drop_has_fallen_does_not_stop_it() {
         step(&mut island, t0 + ms(n));
         assert!(island.sheets.wants_frame(t0 + ms(n)), "{n} ms");
     }
-    let done = t0 + ms(300);
+    // The pieces came out from the answer.
+    let done = t0 + ms(63 + 300);
     step(&mut island, done);
     assert!(!island.sheets.wants_frame(done));
     assert!(shown_rect(&island, done).h > 0.0);
@@ -292,7 +295,7 @@ fn a_submenu_asks_about_to_show_and_the_window_follows_its_height() {
     let (mut island, t, item) = shown(with_submenu(), None);
     assert_eq!(
         shown_rect(&island, t).h,
-        16.0 + 2.0 * island.theme.row_height
+        SUBTITLE_H + 16.0 + 2.0 * island.theme.row_height
     );
     let at = centre(row(&island, entry_key(0), t));
     let out = click_at(&mut island, at, BTN_LEFT, t);
@@ -304,11 +307,11 @@ fn a_submenu_asks_about_to_show_and_the_window_follows_its_height() {
         ))]
     );
     assert!(island.sheets.is_open(), "the window stays");
-    // The back row and three entries: the window morphs to them, on the
+    // Three entries under the back control of the subtitle: the window morphs to them, on the
     // 120 ms ONE_UI curve, not in a step.
     let (root, sub) = (
-        16.0 + 2.0 * island.theme.row_height,
-        16.0 + 4.0 * island.theme.row_height,
+        SUBTITLE_H + 16.0 + 2.0 * island.theme.row_height,
+        SUBTITLE_H + 16.0 + 3.0 * island.theme.row_height,
     );
     step(&mut island, t + ms(30));
     let mid = shown_rect(&island, t + ms(30)).h;
@@ -319,7 +322,7 @@ fn a_submenu_asks_about_to_show_and_the_window_follows_its_height() {
     step(&mut island, later);
     assert_eq!(
         shown_rect(&island, later).h,
-        16.0 + 4.0 * island.theme.row_height
+        SUBTITLE_H + 16.0 + 3.0 * island.theme.row_height
     );
     assert_eq!(island.tray_menus_held(), [item]);
 }
@@ -339,7 +342,7 @@ fn escape_goes_back_then_closes() {
     step(&mut island, t);
     assert_eq!(
         shown_rect(&island, t).h,
-        16.0 + 2.0 * island.theme.row_height,
+        SUBTITLE_H + 16.0 + 2.0 * island.theme.row_height,
         "the root again"
     );
     feed(&mut island, escape(), t);
@@ -446,7 +449,7 @@ fn without_a_shell_entry_a_failed_menu_closes_the_drop() {
     assert!(island.sheets.is_open());
     assert_eq!(
         shown_rect(&island, t + ms(500)).h,
-        16.0 + island.theme.row_height
+        SUBTITLE_H + 16.0 + island.theme.row_height
     );
 }
 
@@ -581,7 +584,7 @@ fn a_second_icons_waiting_menu_keeps_the_window_and_morphs_to_the_menu_on_arriva
     }
     // The answer after the travel has finished: the window morphs to the
     // menu's height and the new content fades in on the travel's clock.
-    let short = 2.0 * 40.0 + 16.0;
+    let short = SUBTITLE_H + 2.0 * 40.0 + 16.0;
     assert!(island.tray_menu_arrived(&second, menu(2), None, t + ms(400)));
     step(&mut island, t + ms(400));
     step(&mut island, t + ms(450));
@@ -607,7 +610,7 @@ fn an_answer_while_the_switch_still_flies_bends_the_travel() {
     assert!(island.tray_menu_arrived(&second, menu(2), None, t + ms(120)));
     step(&mut island, t + ms(120));
     run_frames(&mut island, t + ms(120), t + ms(700));
-    let short = 2.0 * 40.0 + 16.0;
+    let short = SUBTITLE_H + 2.0 * 40.0 + 16.0;
     assert!((shown_rect(&island, t + ms(700)).h - short).abs() < 0.01);
     assert!(tall > short);
 }
@@ -653,7 +656,7 @@ fn a_menu_asks_for_the_outputs_height_while_it_is_on_screen() {
 fn a_menu_that_fits_the_output_does_not_scroll() {
     // 20 entries and the padding: 816.
     let (island, t) = tall(1080, 20);
-    assert_eq!(shown_rect(&island, t).h, 816.0);
+    assert_eq!(shown_rect(&island, t).h, SUBTITLE_H + 816.0);
     assert!(!overflows(&island, t));
 }
 
@@ -675,7 +678,7 @@ fn a_menu_before_the_configure_is_clipped_then_grows() {
     let t = t + ms(600);
     assert_eq!(shown_rect(&island, t).h, 496.0);
     let t = grow(&mut island, t);
-    assert_eq!(shown_rect(&island, t).h, 816.0);
+    assert_eq!(shown_rect(&island, t).h, SUBTITLE_H + 816.0);
     assert_eq!(island.sheets.scroll().offset(), 0.0);
 }
 
@@ -756,4 +759,54 @@ fn a_label_the_window_cuts_widens_it_within_its_limit() {
         MENU_W + MENU_GROW,
         "the long label takes all the room it may"
     );
+}
+
+/// Whether the open menu writes a subtitle.
+fn subtitled(island: &Island) -> bool {
+    island
+        .sheets
+        .body_node_rect(crate::sheet::subtitle::text_key())
+        .is_some()
+}
+
+#[test]
+fn a_waiting_menu_shows_the_items_subtitle_at_once() {
+    let (mut island, t0, _) = asked();
+    step(&mut island, t0 + ms(100));
+    assert!(subtitled(&island));
+    let anchor = island.sheet_anchor(t0 + ms(100)).expect("an anchor");
+    let size = island.sheets.body_size().expect("a body");
+    assert_eq!(size, (300.0, SUBTITLE_H), "the height counts it");
+    assert!(island.sheets.tray_menu_waiting(&item_of(&island)));
+    assert!(anchor.room > SUBTITLE_H);
+}
+
+#[test]
+fn a_submenu_writes_its_label_beside_the_back_control_and_it_goes_back() {
+    let (mut island, t, _) = shown(with_submenu(), None);
+    let at = centre(row(&island, entry_key(0), t));
+    click_at(&mut island, at, BTN_LEFT, t);
+    let t = t + ms(400);
+    step(&mut island, t);
+    assert!(subtitled(&island));
+    let back = centre(row(&island, crate::tray::pane::back_key(), t));
+    let out = click_at(&mut island, back, BTN_LEFT, t);
+    assert!(out.is_empty(), "{out:?}");
+    step(&mut island, t + ms(400));
+    assert_eq!(
+        island.sheets.body_size(),
+        Some((300.0, SUBTITLE_H + 16.0 + 2.0 * island.theme.row_height))
+    );
+}
+
+#[test]
+fn a_long_menu_keeps_the_bar_and_no_more_shapes_than_the_compositor_draws() {
+    let (island, t) = tall(1440, 60);
+    let (bar, rows) = (island.shapes(t), island.piece_shapes(t));
+    let all = bar.len() + rows.len();
+    assert!(all > silhouette::SHAPE_MAX, "{all} shapes at worst");
+    let kept = island.glass_shapes(t);
+    assert_eq!(kept.len(), silhouette::SHAPE_MAX);
+    assert_eq!(kept[..bar.len()], bar[..], "the bar never loses its glass");
+    assert_eq!(kept[bar.len()..], rows[..kept.len() - bar.len()]);
 }

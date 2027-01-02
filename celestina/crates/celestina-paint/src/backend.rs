@@ -745,24 +745,6 @@ impl Backend {
         self.canvas.restore();
     }
 
-    /// Multiplies what is under `area` and outside the closed outline `path`
-    /// by what the fill does not cover (destination out). `path` must not
-    /// cross itself: the area is taken away even-odd.
-    pub(crate) fn erase_outside_path(&mut self, path: &ShapePath, area: Rect) {
-        let mut both = ShapePath::new();
-        both.move_to(area.x, area.y);
-        both.line_to(area.x + area.w, area.y);
-        both.line_to(area.x + area.w, area.y + area.h);
-        both.line_to(area.x, area.y + area.h);
-        both.close();
-        both.append(path);
-        self.canvas.save();
-        self.canvas
-            .global_composite_operation(CompositeOperation::DestinationOut);
-        self.fill_path_by(&both, Color(0, 0, 0, 1.0), true);
-        self.canvas.restore();
-    }
-
     /// Fills `path` non-zero. Every sub-path is solid whichever way it runs
     /// (see [`fv_path`]): overlapping ones are their union and none cuts a
     /// hole.

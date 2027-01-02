@@ -19,7 +19,6 @@
 
 mod ambient;
 mod anim;
-mod curve;
 mod editor;
 mod editor_input;
 mod editor_paint;
@@ -32,6 +31,7 @@ mod layout;
 mod outside;
 mod own_surface;
 mod paint;
+mod pieces;
 mod pointer;
 mod reconcile;
 mod scroll;
@@ -45,6 +45,7 @@ pub mod view;
 
 pub use ambient::{Clock, AMBIENT_FRAME};
 pub use anim::{Animated, Reduced};
+use celestina_paint::curve;
 pub use celestina_paint::MotionMs;
 /// The cursor a [`PointerSpec`] asks for, re-exported so a product needs no
 /// Wayland dependency to build one.
@@ -63,6 +64,7 @@ pub use key::Key;
 pub use outside::OutsideClick;
 pub use own_surface::OwnSurface;
 pub use paint::blur_reach;
+pub use pieces::{PieceOut, BUBBLE_NAME, BUBBLE_WRAP};
 pub use pointer::{
     ButtonMask, ClickPair, PointerButton, PointerEvent, PointerPhase, PointerSpec, DOUBLE_CLICK,
     DOUBLE_CLICK_SLOP,
@@ -76,6 +78,6 @@ pub use secret::{
 pub use slider::Slider;
 pub use tree::{Held, HeldPlate, NodeId, Tree, TreeError};
 pub use view::{
-    Align, DrawPart, DrawShape, Ink, Justify, LabelText, ShadeAxis, TextFit, Track, View, ViewKind,
-    WaveShape,
+    Align, DrawPart, DrawShape, Ink, Justify, LabelText, ShadeAxis, TextFit, Tile, Track, View,
+    ViewKind, WaveShape,
 };

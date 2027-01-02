@@ -28,7 +28,7 @@ use celestina_shell::connectivity::{
 use celestina_ui::{view, Key, View};
 
 use super::{
-    note_list,
+    fixed_page, note_list,
     rows::{self, apply_status, Aside, Glyph, Item, Line, Notice, Switch, Trailing},
     steps::{self, DetailParts, SheetStep},
     PageCx, PageView,
@@ -469,6 +469,10 @@ impl PageView for Network {
         header::bar(cx.theme, cx.controls, buttons)
     }
 
+    fn sheet_width(&self) -> Option<f32> {
+        Some(crate::widths::SHEET_PAGE)
+    }
+
     /// The default size, taller when the rows need it, up to the surface. A
     /// step keeps the default.
     fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
@@ -476,6 +480,7 @@ impl PageView for Network {
             Some(items) if cx.step.is_none() => {
                 (PAGE_SIZE.0, PAGE_SIZE.1.max(rows::needed(cx.theme, &items)))
             }
+            _ if cx.step.is_some() => fixed_page(cx.theme),
             _ => PAGE_SIZE,
         }
     }
@@ -530,6 +535,7 @@ mod tests {
             month_offset: 0,
             places: None,
             utc_offset: 0,
+            clock: "",
             clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
             connectivity: state,
             phone: &celestina_shell::phone::PhoneState::Absent,
@@ -701,8 +707,8 @@ mod tests {
         let state = preview();
         let v = page(&state, BIG);
         for expected in [
-            &copy::NET_SECTION_CONNECTED.to_uppercase(),
-            &copy::NET_SECTION_AVAILABLE.to_uppercase(),
+            copy::NET_SECTION_CONNECTED,
+            copy::NET_SECTION_AVAILABLE,
             "Home5G",
             copy::NET_CONNECTED,
             "Wired 1",
@@ -1211,7 +1217,7 @@ mod tests {
         for gone in ["Home5G", "Cafe", copy::NET_HIDDEN] {
             assert!(!shows(&v, gone), "{gone}");
         }
-        assert!(!shows(&v, &copy::NET_SECTION_AVAILABLE.to_uppercase()));
+        assert!(!shows(&v, copy::NET_SECTION_AVAILABLE));
         assert!(!live(&v).contains(&wifi_key()), "the radio switch is held");
         assert_eq!(act(&state, wifi_key()), None);
         assert_eq!(
@@ -1232,30 +1238,24 @@ mod tests {
     }
 
     #[test]
-    fn section_labels_are_28_high_or_the_scan_controls_mini_upper_case_and_faint() {
+    fn section_labels_are_on_no_glass_as_written_and_as_tall_as_their_control() {
         let state = preview();
         let v = page(&state, BIG);
         let theme = Theme::dark();
-        for (tag, word) in [
-            ("net-label-used", copy::NET_SECTION_CONNECTED),
-            ("net-label-free", copy::NET_SECTION_AVAILABLE),
+        for (tag, word, high) in [
+            ("net-label-used", copy::NET_SECTION_CONNECTED, 28.0),
+            // The label with the scan control makes room for its button.
+            ("net-label-free", copy::NET_SECTION_AVAILABLE, 44.0),
         ] {
             let row = find(&v, Key::named(&format!("{tag}:label"))).expect("label row");
-            // The label with the scan control makes room for its 32 px icon
-            // button over the bottom padding.
-            let high = if tag == "net-label-free" {
-                28.0_f32
-                    .max(celestina_tokens::generated::control::ICON_BUTTON_SIZE + theme.spacing.xs)
-            } else {
-                28.0
-            };
             assert_eq!(row.style.size.height, Dimension::length(high), "{tag}");
             let text = find(&v, Key::named(&format!("{tag}:text"))).expect("label text");
+            assert_eq!(text.tile, Some(celestina_ui::Tile::Bare), "{tag}");
             match &text.kind {
                 ViewKind::Text { text, style, .. } => {
-                    assert_eq!(*text, word.to_uppercase());
-                    assert_eq!(style.size, theme.type_scale.mini);
-                    assert_eq!(style.role, Role::TextFaint);
+                    assert_eq!(*text, word);
+                    assert_eq!(style.size, theme.type_scale.body);
+                    assert_eq!(style.role, Role::TextHi);
                 }
                 other => panic!("{other:?}"),
             }

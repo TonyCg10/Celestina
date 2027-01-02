@@ -10,6 +10,10 @@ use crate::island::state::SILHOUETTE_STEP;
 /// the input region's 2 px bands (design §5.2) would show as teeth on a light backdrop.
 const BLUR_STEP: f32 = 1.0;
 
+/// The rounded shapes the compositor draws as glass on one surface (its
+/// `SHAPE_MAX`); what it gets past them is drawn as bare bands.
+pub const SHAPE_MAX: usize = 32;
+
 /// A painted rounded rect: its rect and its corner radius.
 pub type Shape = (Rect, f32);
 
@@ -33,6 +37,15 @@ pub fn blur(shapes: &[Shape]) -> Vec<Rect> {
         .iter()
         .flat_map(|&(rect, radius)| silhouette_slices_within(rect, radius, BLUR_STEP))
         .collect()
+}
+
+/// The first [`SHAPE_MAX`] of `shapes` that cover something: the caller
+/// gives them the most important first, so what is dropped never moves what
+/// is already on the screen.
+#[must_use]
+pub fn capped(shapes: impl IntoIterator<Item = Shape>) -> Vec<Shape> {
+    let covering = shapes.into_iter().filter(|(r, _)| r.w > 0.0 && r.h > 0.0);
+    covering.take(SHAPE_MAX).collect()
 }
 
 /// The input region of a surface `surface` big: the union of the silhouettes
@@ -73,6 +86,16 @@ mod tests {
         let cx = px.clamp(rect.x + rad, rect.x + rect.w - rad);
         let cy = py.clamp(rect.y + rad, rect.y + rect.h - rad);
         (px - cx).powi(2) + (py - cy).powi(2) <= rad * rad
+    }
+
+    #[test]
+    fn past_the_compositors_limit_the_last_shapes_are_dropped() {
+        let row = |i: usize| (r(0.0, 40.0 * i as f32, 100.0, 36.0), 10.0);
+        let empty = (r(0.0, 0.0, 0.0, 36.0), 0.0);
+        let many = std::iter::once(empty).chain((0..40).map(row));
+        let kept = capped(many);
+        assert_eq!(kept.len(), SHAPE_MAX);
+        assert_eq!(kept, (0..SHAPE_MAX).map(row).collect::<Vec<_>>());
     }
 
     fn check(shapes: &[Shape], size: (i32, i32)) {

@@ -22,7 +22,8 @@ use std::time::{Duration, Instant};
 
 use celestina_paint::{Painter, Rect, Role, Theme, Weight};
 use celestina_ui::{
-    fit_middle, view, Interaction, Key, Motion, Plate, Scroll, Tree, UiEvent, View, ONE_UI,
+    fit_middle, view, Interaction, Key, Motion, PieceOut, Plate, Scroll, Tree, UiEvent, View,
+    ONE_UI,
 };
 use celestina_wayland::{InputEvent, Modifiers};
 
@@ -35,7 +36,15 @@ use super::{
     MenuTree,
 };
 use crate::island::view::{centred, text_style};
-use crate::sheet::{translated, Measure};
+use crate::island::{
+    pages::tray::{icon_view_sized, RowIcon},
+    view::back_control,
+};
+use crate::sheet::{
+    beside_tiles,
+    subtitle::{icon_key, led_by, ICON, SUBTITLE_H},
+    translated, Measure,
+};
 use celestina_ui::scrolling::{self, THUMB_INSET, THUMB_LINGER, THUMB_RADIUS, THUMB_W};
 
 /// The pane's width and the padding between it and its rows.
@@ -109,6 +118,30 @@ pub enum MenuOutcome {
     Close,
 }
 
+/// The subtitle of a menu window: the item's icon and name, as the bar has
+/// them. Below the root the back control and the submenu's label take their
+/// place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrayHead {
+    pub icon: RowIcon,
+    /// What another program calls itself: cut before it shows.
+    pub title: String,
+}
+
+/// The header row `width` wide: `head`'s own, or with `back` a submenu's.
+pub(crate) fn head_view(theme: &Theme, head: &TrayHead, width: f32, back: Option<&str>) -> View {
+    let (lead, words) = match back {
+        Some(label) => (back_control(theme, back_key()), label.to_owned()),
+        None => (
+            icon_view_sized(icon_key(), &head.icon, ICON),
+            short(&head.title),
+        ),
+    };
+    let mut row = led_by(theme, lead, &words, false, None).width(width);
+    row.style.flex_shrink = 0.0;
+    row
+}
+
 /// The pane's root node.
 fn pane_key() -> Key {
     Key::named("tray-pane")
@@ -149,8 +182,14 @@ fn content_height(
     menu: &MenuTree,
     shell: Option<ShellEntry>,
     back: bool,
+    headed: bool,
 ) -> f32 {
-    let back = if back { theme.row_height } else { 0.0 };
+    // A header holds the back control itself.
+    let back = match (headed, back) {
+        (true, _) => SUBTITLE_H,
+        (false, true) => theme.row_height,
+        (false, false) => 0.0,
+    };
     let rows: f32 = rows(menu, shell).map(|row| row_h(theme, row)).sum();
     2.0 * frame.pad_y + back + rows
 }
@@ -216,7 +255,7 @@ fn build_view(
     shell: Option<ShellEntry>,
     back: Option<&str>,
 ) -> View {
-    build_view_cut(theme, frame, menu, shell, back, &Cuts::default())
+    build_view_cut(theme, frame, menu, shell, back, &Cuts::default(), None)
 }
 
 /// [`build_view`] with the labels `cuts` holds.
@@ -227,13 +266,19 @@ fn build_view_cut(
     shell: Option<ShellEntry>,
     back: Option<&str>,
     cuts: &Cuts,
+    head: Option<&TrayHead>,
 ) -> View {
+    // Over the rows and their padding, from one side of the pane to the other.
+    let header = head.map(|head| {
+        let (x, y) = (frame.pad_x, frame.pad_y);
+        head_view(theme, head, frame.width, back).margin(-y, -x, y, -x)
+    });
+    let back = back.filter(|_| head.is_none());
+    let height = content_height(theme, frame, menu, shell, back.is_some(), head.is_some());
     view::col(pane_key())
-        .size(
-            frame.width,
-            content_height(theme, frame, menu, shell, back.is_some()),
-        )
+        .size(frame.width, height)
         .padding_xy(frame.pad_x, frame.pad_y)
+        .children(header)
         .children(back.map(|label| back_row(theme, &cuts.of(label, Spot::Back))))
         .children(rows(menu, shell).enumerate().map(|(i, row)| match row {
             MenuRow::Separator => separator(theme, i),
@@ -283,13 +328,14 @@ fn view_at(
     shell: Option<ShellEntry>,
     path: &[i32],
     cuts: &Cuts,
+    head: Option<&TrayHead>,
 ) -> (View, f32, Option<String>) {
     let empty = MenuTree::default();
     let menu = level_at(root, path).unwrap_or(&empty);
     let label = back_label_at(root, path);
     let shell = shell_at(shell, path);
-    let height = content_height(theme, frame, menu, shell, label.is_some());
-    let view = build_view_cut(theme, frame, menu, shell, label.as_deref(), cuts);
+    let height = content_height(theme, frame, menu, shell, label.is_some(), head.is_some());
+    let view = build_view_cut(theme, frame, menu, shell, label.as_deref(), cuts, head);
     (view, height, label)
 }
 
@@ -302,9 +348,10 @@ fn new_level(
     reduced: bool,
     path: Vec<i32>,
     cuts: &Cuts,
+    head: Option<&TrayHead>,
     now: Instant,
 ) -> Level {
-    let (view, height, back_label) = view_at(theme, frame, root, shell, &path, cuts);
+    let (view, height, back_label) = view_at(theme, frame, root, shell, &path, cuts, head);
     let mut tree = Tree::new(reduced, theme);
     tree.apply(view, now);
     Level {
@@ -313,6 +360,16 @@ fn new_level(
         input: Interaction::new(),
         back_label,
         height,
+    }
+}
+
+fn pointer_y(ev: &InputEvent) -> Option<f32> {
+    match *ev {
+        InputEvent::PointerMotion { y, .. }
+        | InputEvent::PointerPress { y, .. }
+        | InputEvent::PointerRelease { y, .. }
+        | InputEvent::Axis { y, .. } => Some(y),
+        _ => None,
     }
 }
 
@@ -422,6 +479,8 @@ pub(crate) struct MenuPane {
     thumb_until: Option<Instant>,
     /// Labels cut by measure ([`MenuPane::fit_labels`]).
     cuts: Cuts,
+    /// The subtitle of a menu window; a card has none.
+    head: Option<TrayHead>,
 }
 
 impl MenuPane {
@@ -447,6 +506,7 @@ impl MenuPane {
             reduced,
             Vec::new(),
             &Cuts::default(),
+            None,
             now,
         );
         let mut pane = MenuPane {
@@ -463,6 +523,7 @@ impl MenuPane {
             scroll: Scroll::default(),
             thumb_until: None,
             cuts: Cuts::default(),
+            head: None,
         };
         pane.sync_extent();
         pane
@@ -478,8 +539,27 @@ impl MenuPane {
             self.reduced,
             path,
             &self.cuts,
+            self.head.as_ref(),
             now,
         )
+    }
+
+    /// Writes `head` over the rows from `now`.
+    pub(crate) fn set_head(&mut self, head: TrayHead, now: Instant) {
+        self.head = Some(head);
+        for depth in 0..self.count() {
+            self.rebuild(depth, now);
+        }
+        self.sync_extent();
+    }
+
+    /// The height of the header, which does not scroll.
+    fn head_h(&self) -> f32 {
+        if self.head.is_some() {
+            SUBTITLE_H
+        } else {
+            0.0
+        }
     }
 
     /// How many levels are open, the root's included.
@@ -508,6 +588,7 @@ impl MenuPane {
             self.shell,
             &path,
             &self.cuts,
+            self.head.as_ref(),
         );
         if let Some(level) = self.level_at_depth(depth) {
             level.tree.apply(view, now);
@@ -571,7 +652,8 @@ impl MenuPane {
     /// Sets the scroll's extent from the shown level and the room.
     fn sync_extent(&mut self) {
         let (content, viewport) = (self.top().height, self.size().1);
-        self.scroll.set_extent(content, viewport);
+        let head = self.head_h();
+        self.scroll.set_extent(content - head, viewport - head);
     }
 
     /// The row the keyboard has in the shown level, if it is still there.
@@ -593,7 +675,13 @@ impl MenuPane {
         let menu = level_at(&self.root, &level.path)?;
         let shell = shell_at(self.shell, &level.path);
         let mut top = self.frame.pad_y;
-        if level.back_label.is_some() {
+        if self.head.is_some() {
+            // The back control is in the header: nothing scrolls to it.
+            if focus == Focus::Back {
+                return None;
+            }
+            top += SUBTITLE_H;
+        } else if level.back_label.is_some() {
             if focus == Focus::Back {
                 return Some((top, self.theme.row_height));
             }
@@ -628,11 +716,12 @@ impl MenuPane {
         let Some((top, height)) = self.focus().and_then(|focus| self.span(focus)) else {
             return false;
         };
+        let head = self.head_h();
         let want = scrolling::reveal_clear(
             self.scroll.offset(),
-            top,
+            top - head,
             height,
-            self.size().1,
+            self.size().1 - head,
             self.frame.pad_y.max(self.theme.scroll_edge.reach()),
         );
         self.scroll.wheel(want - self.scroll.offset())
@@ -846,7 +935,10 @@ impl MenuPane {
         }
         let tab = arrows_as_tab(ev);
         let ev = tab.as_ref().unwrap_or(ev);
-        let at = (self.slide_x(now).1, -self.scroll.offset());
+        // The header stays put while the rows scroll under it.
+        let in_head = pointer_y(ev).is_some_and(|y| y < self.head_h());
+        let down = if in_head { 0.0 } else { -self.scroll.offset() };
+        let at = (self.slide_x(now).1, down);
         let level = self.top_mut();
         let before = level.tree.highlight();
         let events = match ev {
@@ -911,8 +1003,7 @@ impl MenuPane {
         moved
     }
 
-    /// How far the shown level is scrolled (tests).
-    #[cfg(test)]
+    /// How far the shown level is scrolled.
     #[must_use]
     pub(crate) fn offset(&self) -> f32 {
         self.scroll.offset()
@@ -1082,10 +1173,12 @@ impl MenuPane {
         if !self.thumb_until.is_some_and(|until| now < until) {
             return None;
         }
-        let (y, h) = scrolling::thumb(self.scroll.offset(), self.top().height, self.size().1)?;
+        let head = self.head_h();
+        let (content, viewport) = (self.top().height - head, self.size().1 - head);
+        let (y, h) = scrolling::thumb(self.scroll.offset(), content, viewport)?;
         Some(Rect {
             x: self.frame.width - THUMB_INSET - THUMB_W,
-            y,
+            y: head + y,
             w: THUMB_W,
             h,
         })
@@ -1126,7 +1219,13 @@ impl MenuPane {
         let (old_x, x) = self.slide_x(now);
         let offset = self.scroll.offset();
         let hidden = self.scroll.hidden();
-        painter.soft_scroll(Rect::whole(size), 0.0, hidden, &mut |painter| {
+        let head = self.head_h();
+        let under = Rect {
+            y: head,
+            h: size.1 - head,
+            ..Rect::whole(size)
+        };
+        painter.soft_scroll(under, 0.0, hidden, &mut |painter| {
             self.paint_rows(painter, now, old_x, x, offset);
         });
         painter.push_clip(Rect::whole(size), 0.0);
@@ -1174,10 +1273,38 @@ impl MenuPane {
             || self.top().tree.is_animating(now)
     }
 
+    /// The shown level's rows as pieces where they show: moved by the
+    /// scroll, with the part of the pane they may show in.
+    pub(crate) fn row_pieces(&self, now: Instant) -> Vec<PieceOut> {
+        let offset = self.scroll.offset();
+        let view = Some((self.head_h(), self.size().1));
+        let up = |r: Rect| Rect {
+            y: r.y - offset,
+            ..r
+        };
+        let pieces = self.top().tree.pieces(now);
+        let marked = pieces.iter().any(|p| p.tile.is_some());
+        let gapped = |r: Rect| if marked { beside_tiles(r) } else { r };
+        pieces
+            .into_iter()
+            .filter(|p| p.tile.is_none())
+            .map(|p| PieceOut {
+                rect: up(gapped(p.rect)),
+                ink: up(p.ink),
+                view,
+                ..p
+            })
+            .collect()
+    }
+
     /// The shown level's tree.
     #[must_use]
     pub(crate) fn tree(&self) -> &Tree {
         &self.top().tree
+    }
+
+    pub(crate) fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.top_mut().tree
     }
 }
 
@@ -1403,6 +1530,31 @@ mod tests {
         };
         pane.input(&down, now);
         pane.input(&up, now)
+    }
+
+    /// The text and fit of the header's words.
+    fn words(v: &View) -> Option<(String, celestina_ui::TextFit)> {
+        if v.key == crate::sheet::subtitle::text_key() {
+            if let ViewKind::Text { text, fit, .. } = &v.kind {
+                return Some((text.clone(), *fit));
+            }
+        }
+        v.children.iter().find_map(words)
+    }
+
+    #[test]
+    fn a_header_cuts_a_hostile_title_and_a_submenu_writes_its_label() {
+        let theme = Theme::dark();
+        let head = TrayHead {
+            icon: RowIcon::default(),
+            title: "W\n".repeat(4000),
+        };
+        let (title, fit) = words(&head_view(&theme, &head, MENU_W, None)).expect("words");
+        assert!(title.graphemes(true).count() <= MAX_LABEL_GRAPHEMES + 1);
+        assert!(!title.contains('\n'), "{title:?}");
+        assert_eq!(fit, celestina_ui::TextFit::End);
+        let sub = head_view(&theme, &head, MENU_W, Some("More"));
+        assert_eq!(words(&sub).map(|w| w.0).as_deref(), Some("More"));
     }
 
     #[test]

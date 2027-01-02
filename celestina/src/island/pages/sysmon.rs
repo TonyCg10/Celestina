@@ -4,12 +4,12 @@
 //! session's resource monitor. The page reads the monitor's newest reading, not the
 //! bar's held-back one.
 
-use celestina_paint::{Role, Weight};
+use celestina_paint::{Role, Theme, Weight};
 use celestina_shell::glance::Load;
 use celestina_ui::{view, Key, View};
 use taffy::{AlignItems, JustifyContent};
 
-use super::{note_list, PageCx, PageView};
+use super::{note_list, PageCx, PageView, CARD_RADIUS};
 use crate::{
     copy,
     island::{
@@ -81,7 +81,7 @@ impl PageView for Sysmon {
         };
         let theme = cx.theme;
         view::col(Key::named("sysmon"))
-            .gap(theme.spacing.md)
+            .gap(theme.spacing.sm)
             .child(meter(
                 cx,
                 0,
@@ -113,21 +113,31 @@ impl PageView for Sysmon {
             return PAGE_SIZE;
         };
         let theme = cx.theme;
-        let meter = LABEL_H + theme.spacing.xs + SPARK_H;
+        let meter = LABEL_H + theme.spacing.xs + SPARK_H + 2.0 * theme.spacing.md;
         let mut blocks = vec![meter, meter];
         if reading.temp_c.is_some() {
-            blocks.push(TEMP_H);
+            blocks.push(temperature_tile_h(theme));
         }
-        let gaps = (blocks.len() - 1) as f32 * theme.spacing.md;
+        let gaps = (blocks.len() - 1) as f32 * theme.spacing.sm;
         let content = blocks.iter().sum::<f32>() + gaps;
         (PAGE_SIZE.0, PAGE_SIZE.1.max(chrome_height(theme) + content))
     }
+}
+
+/// The temperature's tile: its row and the room around it.
+fn temperature_tile_h(theme: &Theme) -> f32 {
+    TEMP_H + theme.spacing.lg
 }
 
 /// One meter: its label and value on a row, the sparkline under it.
 fn meter(cx: &PageCx<'_>, slot: u64, label: &str, value: &str, history: &[u8]) -> View {
     let theme = cx.theme;
     view::col(Key::indexed("sysmon-meter", slot))
+        .padding(theme.spacing.md)
+        .radius(CARD_RADIUS)
+        .tile(celestina_ui::Tile::Plain {
+            radius: CARD_RADIUS,
+        })
         .gap(theme.spacing.xs)
         .child(
             centred(view::row(Key::indexed("sysmon-head", slot)))
@@ -153,7 +163,7 @@ fn meter(cx: &PageCx<'_>, slot: u64, label: &str, value: &str, history: &[u8]) -
 /// sample at or above the critical level is drawn in the danger colour.
 fn sparkline(cx: &PageCx<'_>, slot: u64, history: &[u8]) -> View {
     let theme = cx.theme;
-    let width = cx.content_width();
+    let width = cx.content_width() - 2.0 * theme.spacing.md;
     let bar_w = ((width - BAR_GAP * (HISTORY_LEN - 1) as f32) / HISTORY_LEN as f32).max(1.0);
     let shown = &history[history.len().saturating_sub(HISTORY_LEN)..];
     let mut track = view::row(Key::indexed("sysmon-spark", slot))
@@ -182,7 +192,12 @@ fn sparkline(cx: &PageCx<'_>, slot: u64, history: &[u8]) -> View {
 fn temperature(cx: &PageCx<'_>, degrees: i16) -> View {
     let theme = cx.theme;
     centred(view::row(Key::named("sysmon-temperature")))
-        .height(TEMP_H)
+        .height(temperature_tile_h(theme))
+        .padding_xy(theme.spacing.md, 0.0)
+        .radius(CARD_RADIUS)
+        .tile(celestina_ui::Tile::Plain {
+            radius: CARD_RADIUS,
+        })
         .child(
             view::text(
                 Key::named("sysmon-temperature-label"),
@@ -243,6 +258,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 phone: &celestina_shell::phone::PhoneState::Absent,

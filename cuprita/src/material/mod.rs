@@ -41,23 +41,25 @@ pub use worker::{Change, Command};
 /// How long the first read may take before the section offers to try again.
 pub const FIRST_READ_DEADLINE: Duration = Duration::from_secs(10);
 
-/// The six cards, in page order.
+/// The seven cards, in page order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
     Glass,
     Refraction,
     Contrast,
     Plates,
+    Halo,
     Text,
     Colors,
 }
 
 impl Group {
-    pub const ALL: [Group; 6] = [
+    pub const ALL: [Group; 7] = [
         Group::Glass,
         Group::Refraction,
         Group::Contrast,
         Group::Plates,
+        Group::Halo,
         Group::Text,
         Group::Colors,
     ];
@@ -85,6 +87,7 @@ impl Group {
             (Group::Contrast, Target::Windows) => material.reset_contrast(),
             (Group::Contrast, Target::Shell) => material.shell.contrast = Contrast::default(),
             (Group::Plates, _) => material.reset_plates(),
+            (Group::Halo, _) => material.reset_halo(),
             (Group::Text, _) => material.reset_text(),
             (Group::Colors, _) => material.reset_colors(),
         }
@@ -212,6 +215,9 @@ pub enum Knob {
     PlateBrightness,
     Ink,
     Hover,
+    HaloShadow,
+    HaloBlur,
+    HaloReach,
 }
 
 /// What a slider spans: its values run from `min` in steps of `step`.
@@ -223,7 +229,7 @@ pub struct Scale {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 13] = [
+    pub const ALL: [Knob; 16] = [
         Knob::Saturation,
         Knob::Brightness,
         Knob::Rim,
@@ -237,6 +243,9 @@ impl Knob {
         Knob::PlateBrightness,
         Knob::Ink,
         Knob::Hover,
+        Knob::HaloShadow,
+        Knob::HaloBlur,
+        Knob::HaloReach,
     ];
 
     pub fn key(self) -> Key {
@@ -246,8 +255,10 @@ impl Knob {
 
     pub fn unit(self) -> Unit {
         match self {
-            Knob::Rim | Knob::PlateBlur | Knob::Ink | Knob::Hover => Unit::Percent,
-            Knob::Reach | Knob::Band => Unit::Px,
+            Knob::Rim | Knob::PlateBlur | Knob::Ink | Knob::Hover | Knob::HaloShadow => {
+                Unit::Percent
+            }
+            Knob::Reach | Knob::Band | Knob::HaloBlur | Knob::HaloReach => Unit::Px,
             Knob::Saturation | Knob::Thin | Knob::PlateSaturation => Unit::Times,
             Knob::Brightness | Knob::KneeStart | Knob::KneeCeiling | Knob::PlateBrightness => {
                 Unit::Plain
@@ -276,6 +287,13 @@ impl Knob {
             Knob::KneeStart => of(range::KNEE_START, 0.01),
             Knob::KneeCeiling => of(range::KNEE_CEILING, 0.01),
             Knob::PlateBrightness => of(range::PLATE_BRIGHTNESS, 0.01),
+            Knob::HaloShadow => Scale {
+                min: range::HALO_SHADOW.min * 100.0,
+                max: range::HALO_SHADOW.max * 100.0,
+                step: 1.0,
+            },
+            Knob::HaloBlur => of(range::HALO_BLUR, 1.0),
+            Knob::HaloReach => of(range::HALO_REACH, 5.0),
             Knob::Hover => Scale {
                 min: range::STRENGTH.min * 100.0,
                 max: range::STRENGTH.max * 100.0,
@@ -323,6 +341,9 @@ impl Knob {
             Knob::PlateBrightness => m.plates.brightness,
             Knob::Ink => percent_of_default(&ink_alphas(&defaults.text), &ink_alphas(&m.text)),
             Knob::Hover => m.colors.hover_strength * 100.0,
+            Knob::HaloShadow => round3(m.halo.shadow * 100.0),
+            Knob::HaloBlur => m.halo.blur,
+            Knob::HaloReach => m.halo.reach,
         }
     }
 
@@ -353,6 +374,9 @@ impl Knob {
             }
             Knob::Ink => set_ink(&mut m.text, value),
             Knob::Hover => m.colors.hover_strength = range::STRENGTH.clamp(value / 100.0),
+            Knob::HaloShadow => m.halo.shadow = range::HALO_SHADOW.clamp(value / 100.0),
+            Knob::HaloBlur => m.halo.blur = range::HALO_BLUR.clamp(value),
+            Knob::HaloReach => m.halo.reach = range::HALO_REACH.clamp(value),
         }
     }
 }

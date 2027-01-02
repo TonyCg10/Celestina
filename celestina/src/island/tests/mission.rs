@@ -317,7 +317,7 @@ fn the_subtitle_rows_and_numbers_take_no_click() {
     let (mut island, t) = mission();
     let row = node_rect(&island, row_key(1), t);
     for at in [
-        centre(node_rect(&island, subtitle::row_key(), t)),
+        centre(node_rect(&island, subtitle::text_key(), t)),
         centre(node_rect(&island, number_key(1), t)),
         (row.x + 3.0, row.y + 3.0),
     ] {

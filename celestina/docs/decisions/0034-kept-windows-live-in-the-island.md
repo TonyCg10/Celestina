@@ -1,7 +1,7 @@
 # ADR 0034: Minimized windows live in the Island
 
 - **Date:** 2026-12-27
-- **Status:** proposed
+- **Status:** proposed · **Amended:** 2027-01-01
 - **Supersedes:** the amendments of 2026-11-29 in
   [record 0003](0003-no-dock.md) and [record 0020](0020-phone-and-bubbles.md)
   (the shelf).
@@ -36,6 +36,16 @@ place for everything that is running or waiting.
    perspective; another size in the settings asks again.
 6. **Still not a dock.** It shows native minimized state only. A click restores
    a window and a middle click closes it.
+
+## Amendment of 2027-01-01
+
+The thumbnails are a menu of the Island, in its own surface, with no glass
+(CEL-D-056). The halo under the menus is one oval around all the pieces of a
+surface: from a surface of their own, which started below the Island, it was
+cut in a straight line. So point 2's surface and its catcher are gone, the
+menu opens, closes and takes the keyboard as the others do, and point 3's rule
+is the menus' own. Where niri has no `falloff-from "shapes"`, nothing lies
+behind the thumbnails.
 
 ## Consequences
 

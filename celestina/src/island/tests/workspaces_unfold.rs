@@ -6,6 +6,7 @@ use celestina_paint::{PixmapId, Role};
 use celestina_shell::thumbnail::Thumb;
 use celestina_ui::ViewKind;
 
+use super::super::live::HALO_ROOM;
 use super::*;
 use crate::{
     capture::windows::ShotReply,
@@ -341,13 +342,13 @@ fn focus_moving_moves_the_outline() {
 #[test]
 fn a_tall_list_scrolls_to_keep_the_open_row_in_view() {
     let (mut island, t) = long_list(12);
-    assert!(right_click(&mut island, row_key(11), t).is_empty());
-    assert_eq!(unfolded(&mut island), Some(11));
+    assert!(right_click(&mut island, row_key(8), t).is_empty());
+    assert_eq!(unfolded(&mut island), Some(8));
     let t = settle(&mut island, t);
     let sheet = shown_rect(&island, t);
     assert!(sheet.h <= 1008.0 + 0.01, "{sheet:?}");
-    let item = node_rect(&island, row_key(11), t);
-    let card = node_rect(&island, tile_key(1101), t);
+    let item = node_rect(&island, row_key(8), t);
+    let card = node_rect(&island, tile_key(801), t);
     assert!(
         item.y >= sheet.y && item.y + item.h <= sheet.y + sheet.h,
         "{item:?} in {sheet:?}"
@@ -458,18 +459,22 @@ fn six_rows(output_h: u32) -> (Island, Instant) {
 #[test]
 fn the_surface_asks_for_the_lists_height_and_keeps_it_until_it_closes() {
     let (mut island, t) = six_rows(1440);
-    assert_eq!(island.surface_height(t), 560);
+    assert_eq!(island.surface_height(t), 560 + HALO_ROOM);
     let t = unfold_row(&mut island, 1, t);
-    assert_eq!(island.surface_height(t), 752);
+    assert_eq!(island.surface_height(t), 752 + HALO_ROOM);
     let t = unfold_row(&mut island, 1, t);
     assert_eq!(unfolded(&mut island), None);
-    assert_eq!(island.surface_height(t), 752, "a fold keeps the room");
+    assert_eq!(
+        island.surface_height(t),
+        752 + HALO_ROOM,
+        "a fold keeps the room"
+    );
     assert!(feed(&mut island, key_event(ESCAPE_KEY), t).is_empty());
     assert!(!island.sheets.is_open());
     step(&mut island, t + ms(16));
     assert_eq!(
         island.surface_height(t + ms(16)),
-        752,
+        752 + HALO_ROOM,
         "the closing list keeps its room"
     );
     let t = settle(&mut island, t + ms(16));
@@ -484,7 +489,7 @@ fn the_surface_stops_at_seventy_percent_and_the_list_scrolls() {
     let (mut island, t) = long_list(24);
     island.set_output_height(1440);
     let t = unfold_row(&mut island, 1, t);
-    assert_eq!(island.surface_height(t), 1072);
+    assert_eq!(island.surface_height(t), 1072 + HALO_ROOM);
     assert_eq!(shown_rect(&island, t).h, 1008.0);
     let Some(anchor) = island.sheet_anchor(t) else {
         panic!("no anchor");
@@ -518,7 +523,7 @@ fn another_menu_never_uses_the_grown_room() {
         shown_rect(&island, t)
     );
     assert_eq!(page_room(island.size), (STRIP_W, 560.0));
-    assert_eq!(island.surface_height(t), 560);
+    assert_eq!(island.surface_height(t), 560 + HALO_ROOM);
 }
 
 #[test]

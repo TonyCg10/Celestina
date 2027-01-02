@@ -23,8 +23,9 @@ use std::{
 };
 
 use crate::appearance::{
-    content_change_key, edge_height_key, edge_key, height_at, height_level, shade_at, shade_key,
-    shade_level, speed_key,
+    brightness_key, brightness_level, content_change_key, corner_at, corner_level,
+    corner_radius_key, corners_fullscreen_key, edge_height_key, edge_key, height_at, height_level,
+    shade_at, shade_key, shade_level, speed_key,
 };
 use celestina_app::{
     controls::{ImageHandle, ThumbState},
@@ -37,8 +38,10 @@ use celestina_settings::{
     shell_file::{Mode as Fit, WallpaperSettings},
     Density, Roundness, TextScale,
 };
-use celestina_settings::{AnimationSpeed, ContentChange, ScrollEdgeMode};
-use celestina_ui::{Interaction, Key, Tree, UiEvent};
+use celestina_settings::{
+    AnimationSpeed, ContentChange, CornerRadius, ScreenCorners, ScrollEdgeMode,
+};
+use celestina_ui::{Interaction, Key, Tree, UiEvent, View, ViewKind};
 use celestina_wayland::{InputEvent, Modifiers};
 
 use super::{
@@ -1067,6 +1070,84 @@ fn the_choice_of_an_image_is_written_to_shell_json_for_that_output_only() {
     );
 }
 
+/// The darkening drawn over the board's picture of output `index`, if any.
+fn board_shade(page: &Page, index: usize) -> Option<f32> {
+    let theme = Theme::dark();
+    let surface = ControlSurface::new();
+    let tree = Tree::new(true, &theme);
+    let look = SurfaceLook {
+        theme: &theme,
+        size: (720.0, 1600.0),
+        text_scale: 1.0,
+        reduced_motion: true,
+    };
+    let view = surface.build(&look, &tree, Instant::now(), |cx| page.view(cx));
+    let tile = find(&view, output_key(index))?;
+    match &find(tile, Key::named("shade"))?.kind {
+        ViewKind::Draw { parts, .. } => parts.first().map(|part| part.ink.alpha),
+        _ => None,
+    }
+}
+
+fn find(view: &View, key: Key) -> Option<&View> {
+    if view.key == key {
+        return Some(view);
+    }
+    view.children.iter().find_map(|child| find(child, key))
+}
+
+#[test]
+fn the_brightness_slider_dims_the_output_picked_on_the_board() {
+    let mut bench = Bench::fake().load();
+    bench.settle();
+    assert!(says(&bench.page, copy::WALLPAPER_BRIGHTNESS));
+    assert!(says(&bench.page, "100 %"));
+    let fit = rect_of(&laid_out(&bench.page).0, fit_key());
+    let slider = rect_of(&laid_out(&bench.page).0, brightness_key());
+    assert!(slider.y > fit.y, "below the fit");
+    assert_eq!(board_shade(&bench.page, 0), None);
+
+    let level = brightness_level(70);
+    bench
+        .page
+        .handle(&UiEvent::SliderChanged(brightness_key(), level));
+    bench.pump();
+    let wallpaper = bench.wallpaper().unwrap_or_default();
+    assert_eq!(wallpaper.brightness_of(fake::OUTPUTS[0]), 70);
+    assert_eq!(wallpaper.brightness_of(fake::OUTPUTS[1]), 100);
+    assert!(says(&bench.page, "70 %"));
+    let shade = board_shade(&bench.page, 0).unwrap_or_default();
+    assert!((shade - 0.30).abs() < 1e-6, "{shade}");
+
+    bench.click(output_key(1));
+    assert!(says(&bench.page, "100 %"), "the other output's own value");
+    bench
+        .page
+        .handle(&UiEvent::SliderChanged(brightness_key(), 0));
+    bench.pump();
+    let wallpaper = bench.wallpaper().unwrap_or_default();
+    assert_eq!(wallpaper.brightness_of(fake::OUTPUTS[1]), 10);
+    assert_eq!(wallpaper.brightness_of(fake::OUTPUTS[0]), 70);
+}
+
+#[test]
+fn the_brightness_is_written_to_shell_json() {
+    let session = Session::new();
+    session.write(
+        &session.shell_file(),
+        br#"{"wallpaper":{"outputs":{"DP-1":"a.png"}}}"#,
+    );
+    let mut bench = Bench::disk(session).load();
+    bench.page.handle(&UiEvent::SliderChanged(
+        brightness_key(),
+        brightness_level(55),
+    ));
+    bench.pump();
+    let stored = bench._session.stored_shell().unwrap_or_default();
+    assert_eq!(stored["wallpaper"]["brightness"]["DP-1"], 55, "{stored}");
+    assert!(bench.notices.is_empty());
+}
+
 #[test]
 fn outside_niri_without_a_choice_the_board_has_no_outputs() {
     let bench = Bench::disk(Session::new()).load();
@@ -2069,7 +2150,11 @@ fn roundness_writes_the_compositor_file() {
     assert_eq!(load_stored().roundness, Roundness::Straight);
     assert_eq!(
         fs::read_to_string(file).ok(),
-        Some(render_niri_material(&load_material(), Roundness::Straight))
+        Some(render_niri_material(
+            &load_material(),
+            Roundness::Straight,
+            ScreenCorners::default()
+        ))
     );
     assert!(bench.notices.is_empty());
 }
@@ -2086,7 +2171,84 @@ fn material_save_keeps_the_roundness() {
     assert_eq!(load_stored().roundness, Roundness::Soft);
     assert_eq!(
         fs::read_to_string(file).ok(),
-        Some(render_niri_material(&load_material(), Roundness::Soft))
+        Some(render_niri_material(
+            &load_material(),
+            Roundness::Soft,
+            ScreenCorners::default()
+        ))
+    );
+}
+
+#[test]
+fn the_screen_card_says_straight_and_its_switch_waits_for_a_curve() {
+    let mut bench = Bench::fake().load();
+    bench.settle();
+    for wanted in [
+        copy::SCREEN,
+        copy::CORNER_CURVE,
+        copy::CORNERS_STRAIGHT,
+        copy::CORNERS_FULLSCREEN,
+        copy::CORNERS_FULLSCREEN_DETAIL,
+    ] {
+        assert!(says(&bench.page, wanted), "{wanted}");
+    }
+    let tree = laid_out(&bench.page).0;
+    assert!(rect_of(&tree, corner_radius_key()).y < rect_of(&tree, fit_key()).y);
+    let shown = |page: &Page| page.state().appearance().map(|a| a.corners);
+    bench.click(corners_fullscreen_key());
+    assert_eq!(
+        shown(&bench.page),
+        Some(ScreenCorners::default()),
+        "disabled"
+    );
+
+    bench
+        .page
+        .handle(&UiEvent::SliderChanged(corner_radius_key(), 12));
+    bench.pump();
+    assert!(says(&bench.page, "24 px"));
+    bench.click(corners_fullscreen_key());
+    assert_eq!(shown(&bench.page).map(|c| c.over_fullscreen), Some(true));
+}
+
+#[test]
+fn the_corners_write_the_compositor_file_and_straight_takes_the_block_away() {
+    let session = Session::new();
+    let file = compositor_file(&session);
+    let mut bench = Bench::disk(session).load();
+    bench.page.handle(&UiEvent::SliderChanged(
+        corner_radius_key(),
+        corner_level(CornerRadius::new(24)),
+    ));
+    bench.pump();
+    bench.click(corners_fullscreen_key());
+    let text = fs::read_to_string(&file).unwrap_or_default();
+    assert!(
+        text.ends_with("screen-corners {\n    radius 24\n    over-fullscreen\n}\n"),
+        "{text}"
+    );
+    assert_eq!(load_stored().corners.radius, corner_at(12));
+
+    bench
+        .page
+        .handle(&UiEvent::SliderChanged(corner_radius_key(), 0));
+    bench.pump();
+    let text = fs::read_to_string(&file).unwrap_or_default();
+    assert!(!text.contains("screen-corners"), "{text}");
+    assert!(bench.notices.is_empty());
+}
+
+#[test]
+fn a_corner_that_cannot_reach_niris_file_is_said() {
+    // No niri directory under the session.
+    let mut bench = Bench::disk(Session::new()).load();
+    bench
+        .page
+        .handle(&UiEvent::SliderChanged(corner_radius_key(), 4));
+    bench.pump();
+    assert_eq!(
+        bench.notices.first().map(|n| n.text.as_str()),
+        Some(copy::appearance_failure(&Failure::Compositor))
     );
 }
 

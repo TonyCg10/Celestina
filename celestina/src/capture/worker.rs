@@ -69,7 +69,7 @@ const MAX_EVENTS: usize = 256;
 /// The longest output name kept; a longer one never matches a request.
 const MAX_NAME: usize = 128;
 /// `zwlr_screencopy_frame_v1.flags`: the frame is upside down.
-const FLAG_Y_INVERT: u32 = 1;
+pub(super) const FLAG_Y_INVERT: u32 = 1;
 
 /// The process-wide in-flight mark of the live capture workers: at most one
 /// capture runs in the shell at any time.
@@ -102,14 +102,7 @@ impl CaptureHandle {
     /// [`Busy::InFlight`] while a capture sharing this handle's mark has not
     /// ended (on any worker), [`Busy::Gone`] when this worker has stopped.
     pub fn request(&self, request: CaptureRequest) -> Result<(), Busy> {
-        if self
-            .in_flight
-            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
-        {
-            return Err(Busy::InFlight);
-        }
-        let ticket = Ticket(self.in_flight);
+        let ticket = Ticket::take(self.in_flight).ok_or(Busy::InFlight)?;
         // A refused request comes back with its ticket, which clears the mark
         // as it drops.
         self.requests
@@ -127,6 +120,15 @@ impl CaptureHandle {
 /// it holds).
 #[derive(Debug)]
 pub struct Ticket(&'static AtomicBool);
+
+impl Ticket {
+    /// Sets `mark` and owns it; `None` while another ticket does.
+    pub(super) fn take(mark: &'static AtomicBool) -> Option<Self> {
+        mark.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+            .then(|| Self(mark))
+    }
+}
 
 impl Drop for Ticket {
     fn drop(&mut self) {
@@ -254,7 +256,7 @@ impl Capturer for WaylandCapturer {
 
 /// Why a request captured nothing.
 #[derive(Debug, thiserror::Error)]
-enum Failure {
+pub(super) enum Failure {
     #[error("the compositor offers no wlr-screencopy")]
     NoScreencopy,
     #[error("the compositor offers no wl_shm")]
@@ -273,9 +275,10 @@ struct OutputSlot {
     global: u32,
     proxy: wl_output::WlOutput,
     name: Option<String>,
+    transform: wl_output::Transform,
 }
 
-struct CaptureState {
+pub(super) struct CaptureState {
     shm: Option<(u32, wl_shm::WlShm)>,
     manager: Option<(u32, manager_proto::ZwlrScreencopyManagerV1)>,
     outputs: Vec<OutputSlot>,
@@ -284,7 +287,7 @@ struct CaptureState {
 
 /// One frame event, addressed by the frame's index in the request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Note {
+pub(super) enum Note {
     Buffer {
         frame: usize,
         format: u32,
@@ -301,7 +304,7 @@ enum Note {
     Failed(usize),
 }
 
-type CaptureWire = Wire<CaptureState, Note>;
+pub(super) type CaptureWire = Wire<CaptureState, Note>;
 
 fn intact(state: &CaptureState) -> Result<(), Failure> {
     if state.gone {
@@ -312,7 +315,7 @@ fn intact(state: &CaptureState) -> Result<(), Failure> {
 
 /// The check every wait of a capture makes: the shell is not stopping and
 /// the globals it uses are still there.
-fn live(shutdown: &AtomicBool) -> impl Fn(&CaptureState) -> Result<(), Failure> + '_ {
+pub(super) fn live(shutdown: &AtomicBool) -> impl Fn(&CaptureState) -> Result<(), Failure> + '_ {
     move |state| {
         if shutdown.load(Ordering::Acquire) {
             return Err(Failure::Stopped);
@@ -379,11 +382,31 @@ impl Outcome {
     }
 }
 
-fn capture_session(
-    request: &CaptureRequest,
-    deadline: Instant,
-    shutdown: &AtomicBool,
-) -> Result<Outcome, Failure> {
+/// The connection of one request, with the globals a capture needs.
+pub(super) struct Session {
+    pub(super) link: Link<CaptureState, Note>,
+    pub(super) manager: manager_proto::ZwlrScreencopyManagerV1,
+    pub(super) shm: wl_shm::WlShm,
+}
+
+impl Session {
+    /// The bound output called `name`, and how its frames are turned.
+    pub(super) fn output(
+        &self,
+        name: &str,
+    ) -> Option<(&wl_output::WlOutput, wl_output::Transform)> {
+        self.link
+            .wire
+            .state
+            .outputs
+            .iter()
+            .find(|slot| slot.name.as_deref() == Some(name))
+            .map(|slot| (&slot.proxy, slot.transform))
+    }
+}
+
+/// Connects for one request and waits for the globals and the outputs' names.
+pub(super) fn open_session(deadline: Instant, shutdown: &AtomicBool) -> Result<Session, Failure> {
     if shutdown.load(Ordering::Acquire) {
         return Err(Failure::Stopped);
     }
@@ -407,16 +430,18 @@ fn capture_session(
             Failure::NoShm
         });
     };
+    Ok(Session { link, manager, shm })
+}
 
+fn capture_session(
+    request: &CaptureRequest,
+    deadline: Instant,
+    shutdown: &AtomicBool,
+) -> Result<Outcome, Failure> {
+    let mut session = open_session(deadline, shutdown)?;
     let mut pending = Vec::new();
     for (index, output) in request.outputs.iter().enumerate().take(MAX_OUTPUTS) {
-        let bound = link
-            .wire
-            .state
-            .outputs
-            .iter()
-            .find(|slot| slot.name.as_deref() == Some(output.name.as_str()));
-        let Some(slot) = bound else {
+        let Some((bound, _)) = session.output(&output.name) else {
             tracing::warn!(
                 "capture: output {}: not offered by the compositor",
                 output.name
@@ -425,7 +450,9 @@ fn capture_session(
         };
         let frame = pending.len();
         // `overlay_cursor = 0`: the pointer is never in the picture.
-        let proxy = manager.capture_output(0, &slot.proxy, &link.qh, frame);
+        let proxy = session
+            .manager
+            .capture_output(0, bound, &session.link.qh, frame);
         pending.push(Pending {
             output: index,
             frame: proxy,
@@ -441,8 +468,8 @@ fn capture_session(
         captured: 0,
     };
     let served = serve(
-        &mut link,
-        &shm,
+        &mut session.link,
+        &session.shm,
         request,
         &mut pending,
         &mut outcome,
@@ -453,9 +480,9 @@ fn capture_session(
     for frame in &mut pending {
         frame.settle();
     }
-    manager.destroy();
-    let _ = link.flush();
-    drop(link);
+    session.manager.destroy();
+    let _ = session.link.flush();
+    drop(session);
     settle(served, outcome, shutdown.load(Ordering::Acquire))
 }
 
@@ -751,6 +778,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for CaptureWire {
                         global: name,
                         proxy,
                         name: None,
+                        transform: wl_output::Transform::Normal,
                     });
                 }
             }
@@ -781,10 +809,18 @@ impl Dispatch<wl_output::WlOutput, usize> for CaptureWire {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Name { name } = event {
-            if let Some(slot) = wire.state.outputs.get_mut(*index) {
+        let Some(slot) = wire.state.outputs.get_mut(*index) else {
+            return;
+        };
+        match event {
+            wl_output::Event::Name { name } => {
                 slot.name = (name.len() <= MAX_NAME).then_some(name);
             }
+            wl_output::Event::Geometry {
+                transform: wayland_client::WEnum::Value(transform),
+                ..
+            } => slot.transform = transform,
+            _ => {}
         }
     }
 }

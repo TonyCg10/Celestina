@@ -260,6 +260,9 @@ pub enum Message {
     /// opening: the preview of the output the panel opens on (the whole
     /// output, shrunk), or why there is none (CEL-2-L).
     Captured(crate::capture::CaptureReply),
+    /// How light the background under an opening menu is, or that it could
+    /// not be known, tagged with the opening that asked (CEL-D-056).
+    MenuInk(crate::capture::ink::InkReply),
     /// One window's picture for the mini mission control, from the
     /// window-shot worker, tagged with the menu's opening (CEL-D-023).
     WindowShot(crate::capture::windows::ShotReply),
@@ -277,8 +280,6 @@ pub enum Message {
     /// The stack of the Island on this surface was pressed: the kept windows'
     /// thumbnails open, or close (CEL-D-049).
     KeptOpen(SurfaceId),
-    /// The thumbnails close.
-    KeptClose,
     /// The niri config's key bindings, read once as the Shortcuts mode opened,
     /// tagged with the overview's opening (CEL-2-L).
     KeybindsLoaded {

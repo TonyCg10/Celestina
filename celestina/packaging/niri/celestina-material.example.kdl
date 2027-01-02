@@ -93,3 +93,15 @@ layer-rule {
         }
     }
 }
+
+layer-rule {
+    match namespace="^celestina-panel$"
+
+    background-effect {
+        falloff-from "shapes"
+        falloff-inner 9.0
+        falloff-outer 210.0
+        falloff-blur 10.0
+        falloff-shadow 0.1
+    }
+}

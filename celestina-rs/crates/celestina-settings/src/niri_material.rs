@@ -1,14 +1,16 @@
 //! The compositor's share of the material: `~/.config/niri/celestina-material.kdl`,
-//! `background-effect` rules for the suite's windows and layer surfaces. Written only here.
+//! `background-effect` rules for the suite's windows and layer surfaces, and the
+//! `screen-corners` block. Written only here.
 
 use std::path::{Path, PathBuf};
 
 use celestina_core::atomic_file;
 use celestina_core::xdg;
+use celestina_tokens::material as token;
 use celestina_tokens::{Density, Metrics, Roundness};
 
-use crate::material::{number, Liquid, Material, Plates};
-use crate::SettingsError;
+use crate::material::{number, Halo, Liquid, Material, Plates};
+use crate::{ScreenCorners, SettingsError};
 
 /// The suite's layer namespaces that carry the material (not lock, greeter,
 /// wallpaper or the kept windows, which have their own rule).
@@ -65,10 +67,51 @@ fn effects(liquid: &Liquid, plates: &Plates, plate_radius: f32) -> String {
     )
 }
 
-/// The file's text for `material` (values clamped first) at `roundness`. The radii
-/// do not depend on the density.
+/// The panel's rule for the halo behind its menus. It comes after the shell's own rule, which
+/// it adds to. Needs a compositor that knows `falloff-from "shapes"`.
+fn halo_rule(halo: &Halo) -> String {
+    format!(
+        "layer-rule {{\n\
+         \x20   match namespace=\"^celestina-panel$\"\n\
+         \n\
+         \x20   background-effect {{\n\
+         \x20       falloff-from \"shapes\"\n\
+         \x20       falloff-inner {}\n\
+         \x20       falloff-outer {}\n\
+         \x20       falloff-blur {}\n\
+         \x20       falloff-shadow {}\n\
+         \x20   }}\n\
+         }}\n",
+        number(token::halo::FROM),
+        number(halo.reach),
+        number(halo.blur),
+        number(halo.shadow),
+    )
+}
+
+/// The block that curves the screen's corners; nothing while they are straight,
+/// because a compositor without it rejects the whole configuration.
+fn corners_block(corners: ScreenCorners) -> String {
+    let radius = corners.radius.get();
+    if radius == 0 {
+        return String::new();
+    }
+    let fullscreen = if corners.over_fullscreen {
+        "    over-fullscreen\n"
+    } else {
+        ""
+    };
+    format!("\nscreen-corners {{\n    radius {radius}\n{fullscreen}}}\n")
+}
+
+/// The file's text for `material` (values clamped first) at `roundness`, with the
+/// screen's `corners`. The radii do not depend on the density.
 #[must_use]
-pub fn render_niri_material(material: &Material, roundness: Roundness) -> String {
+pub fn render_niri_material(
+    material: &Material,
+    roundness: Roundness,
+    corners: ScreenCorners,
+) -> String {
     let material = material.clone().clamped();
     let radius = Metrics::of(Density::Normal, roundness).radius;
     let windows = Liquid {
@@ -94,7 +137,11 @@ pub fn render_niri_material(material: &Material, roundness: Roundness) -> String
          layer-rule {{\n\
          \x20   match namespace=\"{LAYER_NAMESPACES}\"\n\
          \n\
-         {layer_effect}}}\n",
+         {layer_effect}}}\n\
+         \n\
+         {halo}{corners}",
+        halo = halo_rule(&material.halo),
+        corners = corners_block(corners),
         radius = number(radius.window),
     )
 }
@@ -105,9 +152,13 @@ pub fn render_niri_material(material: &Material, roundness: Roundness) -> String
 ///
 /// [`SettingsError::NoConfigHome`] without a configuration directory; otherwise as
 /// [`write_niri_material_to`].
-pub fn write_niri_material(material: &Material, roundness: Roundness) -> Result<(), SettingsError> {
+pub fn write_niri_material(
+    material: &Material,
+    roundness: Roundness,
+    corners: ScreenCorners,
+) -> Result<(), SettingsError> {
     let path = niri_material_path().ok_or(SettingsError::NoConfigHome)?;
-    write_niri_material_to(&path, material, roundness)
+    write_niri_material_to(&path, material, roundness, corners)
 }
 
 /// Writes the file at `path`, atomically, and only when its text changes (niri
@@ -120,8 +171,9 @@ pub fn write_niri_material_to(
     path: &Path,
     material: &Material,
     roundness: Roundness,
+    corners: ScreenCorners,
 ) -> Result<(), SettingsError> {
-    let text = render_niri_material(material, roundness);
+    let text = render_niri_material(material, roundness, corners);
     if path.parent().is_some_and(|parent| !parent.is_dir()) {
         return Err(SettingsError::Write {
             path: path.to_owned(),

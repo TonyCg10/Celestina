@@ -6,7 +6,7 @@
 //! a value the piece shows is the body's to draw (CEL-D-047).
 
 use celestina_paint::{Role, Theme, Weight};
-use celestina_ui::{view, Key, View};
+use celestina_ui::{view, Key, Tile, View};
 
 use crate::{
     island::view::{centred, text_style},
@@ -39,17 +39,26 @@ pub fn text_key() -> Key {
 }
 
 /// The subtitle of `face`: its icon at 22 px, then the piece's `name` (never
-/// a value: the body shows those) at `row_title`, semibold, and the
-/// `trailing` view at the right.
+/// a value: the body shows those) at `row_title` and the `trailing` view at
+/// the right.
 #[must_use]
 pub fn subtitle(theme: &Theme, face: &Face, name: &str, trailing: Option<View>) -> View {
     let icon = view::icon(icon_key(), face.icon, ICON).tint(Role::TextHi);
     led_by(theme, icon, name, false, trailing)
 }
 
+/// The subtitle of `face` at the right end, over a column of bubbles.
+#[must_use]
+pub fn subtitle_at_end(theme: &Theme, face: &Face, name: &str) -> View {
+    let mut row = subtitle(theme, face, name, None);
+    row.children.reverse();
+    row
+}
+
 /// A subtitle row led by `lead` (the piece's icon, or an open step's back
-/// control): then `text` at `row_title`, semibold (`tabular` figures for a
-/// piece's own text), and `trailing` at the right.
+/// control, a bubble of its own): then `text` at `row_title`, bare on the
+/// background (`tabular` figures for a piece's own text), and `trailing` at
+/// the right.
 #[must_use]
 pub fn led_by(
     theme: &Theme,
@@ -58,24 +67,34 @@ pub fn led_by(
     tabular: bool,
     trailing: Option<View>,
 ) -> View {
-    centred(view::row(row_key()))
+    let back = lead.interactive;
+    let words = view::text(
+        text_key(),
+        text,
+        text_style(
+            theme.type_scale.row_title,
+            Weight::Bare,
+            tabular,
+            Role::TextHi,
+        ),
+    );
+    // A name too long for the row ends in an ellipsis.
+    let words = words.elide();
+    // Bare text on the background; only the controls beside it have glass.
+    let mut bare = centred(view::row(Key::named("sheet-subtitle-bare")))
         .height(SUBTITLE_H)
-        .padding_xy(theme.spacing.xs, 0.0)
         .gap(GAP)
-        .child(lead)
-        .child(
-            view::text(
-                text_key(),
-                text,
-                text_style(
-                    theme.type_scale.row_title,
-                    Weight::Semibold,
-                    tabular,
-                    Role::TextHi,
-                ),
-            )
-            .grow(),
-        )
+        .tile(Tile::Bare);
+    bare.style.min_size.width = taffy::LengthPercentageAuto::length(0.0);
+    let mut row = centred(view::row(row_key())).height(SUBTITLE_H).gap(GAP);
+    row.style.padding.left = taffy::LengthPercentage::length(theme.spacing.xs);
+    if back {
+        row = row.child(lead.tile(Tile::Bubble));
+    } else {
+        bare = bare.child(lead);
+    }
+    row.child(bare.child(words))
+        .child(view::spacer(Key::named("sheet-subtitle-space")).grow())
         .children(trailing)
 }
 
@@ -111,7 +130,7 @@ mod tests {
     }
 
     #[test]
-    fn the_subtitle_is_40_high_with_a_22_px_icon_and_semibold_row_title_text() {
+    fn the_subtitle_is_40_high_with_a_22_px_icon_and_bare_row_title_text() {
         let theme = Theme::dark();
         let face = Face {
             icon: "sun",
@@ -128,7 +147,7 @@ mod tests {
         assert_eq!(shown, copy::PIECE_BRIGHTNESS);
         assert_eq!(style.size, theme.type_scale.row_title);
         assert_eq!(style.size, 15.0);
-        assert_eq!(style.weight, Weight::Semibold);
+        assert_eq!(style.weight, Weight::Bare);
         assert_eq!(style.role, Role::TextHi);
         let tree = laid_out(v, 320.0);
         let row = rect_of(&tree, row_key());
@@ -139,7 +158,13 @@ mod tests {
         assert_eq!(icon.y, (SUBTITLE_H - 22.0) / 2.0, "centred");
         let text = rect_of(&tree, text_key());
         assert_eq!(text.x, icon.x + icon.w + 10.0, "gap 10");
-        assert_eq!(text.x + text.w, 320.0 - theme.spacing.xs, "growing");
+        let name = 7.0 * copy::PIECE_BRIGHTNESS.chars().count() as f32;
+        assert_eq!(text.w, name, "as wide as its words");
+        // Bare text on the background: the icon and the words, no more.
+        let pieces = tree.pieces(std::time::Instant::now());
+        assert_eq!(pieces.len(), 1);
+        assert_eq!(pieces[0].tile, Some(Tile::Bare));
+        assert_eq!(pieces[0].rect.x + pieces[0].rect.w, text.x + text.w);
     }
 
     /// The text and icon of the subtitle `v` holds.
@@ -190,7 +215,7 @@ mod tests {
         let more = view::row(Key::named("probe")).size(40.0, 28.0);
         let tree = laid_out(subtitle(&theme, &face, "Red", Some(more)), 420.0);
         let probe = rect_of(&tree, Key::named("probe"));
-        assert_eq!(probe.x + probe.w, 420.0 - theme.spacing.xs);
+        assert_eq!(probe.x + probe.w, 420.0);
         let text = rect_of(&tree, text_key());
         assert!(text.x + text.w <= probe.x);
     }

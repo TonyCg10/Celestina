@@ -19,6 +19,7 @@ pub mod bar_tree;
 pub mod cadence;
 pub mod clock;
 pub mod header;
+mod ink;
 pub mod live;
 pub mod mission_shots;
 pub(crate) mod open_piece;
@@ -39,7 +40,7 @@ use std::{
 };
 
 use celestina_app::ControlSurface;
-use celestina_paint::{slices_of_path, Caster, Painter, PixmapId, Rect, TextStyle, Theme};
+use celestina_paint::{Caster, Painter, PixmapId, Rect, TextStyle, Theme};
 use celestina_settings::shell_file::BarLayout;
 use celestina_shell::{
     connectivity::Action, glance::Today, notifications::Notification, phone::PhoneState,
@@ -67,8 +68,9 @@ use crate::{
     },
     session_menu::SessionAction,
     sheet::{
+        aim, pointer_at,
         silhouette::{self, Shape},
-        Measure, Sheets,
+        translated, Aim, Measure, Sheets, OFF_BODY,
     },
     tray::{
         card::{CardSlot, CardToggle, CardView},
@@ -87,7 +89,6 @@ use pages::{
     tray::{self as tray_page, IconCache, Pixmaps, TrayList, TrayRow},
     HistoryRow, NameOwner, PageCx, PageView,
 };
-use sheets::GlassPath;
 use state::{IslandState, BASE_SURFACE_H, STRIP_W};
 pub use step_state::CarriedJoin;
 use step_state::StepState;
@@ -225,6 +226,9 @@ pub enum IslandAction {
         action: celestina_shell::live::Action,
     },
     KeptWindows,
+    /// A thumbnail of a minimized window was used; rects are in the output's
+    /// coordinates.
+    Kept(crate::shelf::body::Act),
     Privacy(live::sources::PrivacyAct),
     /// The peripherals' sheet asked for Turmalina (TUR-1).
     Peripherals(crate::peripherals::PeripheralsAction),
@@ -397,6 +401,13 @@ struct ScrollRemainder {
     horizontal: i32,
 }
 
+/// How far past the open page's rect a piece may reach and still be its own.
+const PIECE_SLACK: f32 = 2.0;
+/// The share of the opening over which the pieces start one after another.
+const STAGGER: f32 = 0.2;
+/// The size a new page's pieces start to grow from, as a share of their own.
+const MIN_GROWTH: f32 = 0.05;
+
 /// One output's Island.
 #[derive(Debug)]
 pub struct Island {
@@ -415,6 +426,8 @@ pub struct Island {
     /// glide with stays here between frames.
     capsule_controls: ControlSurface,
     page_controls: ControlSurface,
+    /// The shift of the press held on the page ([`Island::page_shift`]).
+    page_held: Option<(f32, f32)>,
     /// A control moved at the last frame: the views are built once more, so
     /// the frame it lands on shows it landed.
     controls_settling: bool,
@@ -574,6 +587,10 @@ pub struct Island {
     kept_h: Option<u32>,
     /// The mini mission control's window pictures (CEL-D-023).
     window_shots: mission_shots::MissionShots,
+    /// The ink of the page's bare text, for the opening shown.
+    page_ink: crate::sheet::ink::MenuInk,
+    /// The capture the ink of what just opened needs, until the app takes it.
+    ink_request: Option<crate::capture::ink::InkRequest>,
     /// What the Volume and Brightness pieces read.
     levels: Levels,
     /// The last pointer position seen, in the surface's logical coordinates.
@@ -679,6 +696,7 @@ impl Island {
             page_input: Interaction::new(),
             capsule_controls: ControlSurface::new(),
             page_controls: ControlSurface::new(),
+            page_held: None,
             controls_settling: false,
             text_scale: text_scale_of(&theme),
             #[cfg(test)]
@@ -752,6 +770,8 @@ impl Island {
             output_h: 0,
             kept_h: None,
             window_shots: mission_shots::MissionShots::default(),
+            page_ink: crate::sheet::ink::MenuInk::default(),
+            ink_request: None,
             levels: Levels::default(),
             pointer: (0.0, 0.0),
             bar_sysmon: Cadence::new(SYSMON_BAR_PERIOD),
@@ -1279,6 +1299,7 @@ impl Island {
             self.tray_generation = tray.generation;
             self.tray_dpr = self.dpr;
             self.tray_rows = self.icons.rows(&tray.items, self.dpr, painter);
+            self.refresh_tray_heads(now);
             seen = true;
         }
         if self.mirror_weather(weather) {
@@ -1333,6 +1354,7 @@ impl Island {
         self.sync_window_shots(painter, now);
         self.layout(painter, now);
         self.sheets_after_layout(now);
+        self.ask_ink(now);
         self.paint(painter, now, cx.blur_available);
         self.sync_ctl(&mut cx.ctl, now);
 
@@ -1369,6 +1391,7 @@ impl Island {
             || self.tray_card_animating(now)
             || self.bar.as_ref().is_some_and(|b| b.is_animating(now))
             || self.sheets.wants_frame(now)
+            || self.page_ink.is_waiting()
             || self.live.carry_moves()
     }
 
@@ -1776,7 +1799,14 @@ impl Island {
         // What moves now moves at once: the tree steps until the layout has
         // started its slides (see [`Island::layout_with`]), or they would
         // start from the old layout, one frame behind.
-        if slide != 0.0 || self.applied_slide != 0.0 || card_left || box_moved || scroll_moved {
+        let opening = self.state.progress(now) < 1.0;
+        if opening
+            || slide != 0.0
+            || self.applied_slide != 0.0
+            || card_left
+            || box_moved
+            || scroll_moved
+        {
             self.page_steps = true;
             self.page.set_steps(true);
         }
@@ -1913,10 +1943,90 @@ impl Island {
             .bar
             .as_ref()
             .map_or_else(Vec::new, |bar| bar.shapes(now, radius));
-        if self.paints_capsule(now) {
+        if self.state.progress(now) > 0.0 {
+            // Text on no glass takes no blur.
+            shapes.extend(
+                self.page_pieces(now)
+                    .into_iter()
+                    .filter(|p| p.tile != Some(celestina_ui::Tile::Bare))
+                    .map(|p| (p.seen, p.seen_radius())),
+            );
+            if self.state.capsule_opacity(now) > 0.0 {
+                shapes.push((self.state.rest_rect(self.size.0), radius));
+            }
+        } else if self.paints_capsule(now) {
             shapes.push((self.state.rect(now, self.size.0), radius));
         }
         shapes
+    }
+
+    /// The open page's glass pieces at `now`: they come out of the resting
+    /// capsule one after another, and a new page's grow from under the title.
+    fn page_pieces(&self, now: Instant) -> Vec<crate::sheet::Piece> {
+        let p = self.state.progress(now).clamp(0.0, 1.0);
+        let open = self.state.open_rect(self.size.0);
+        let rest = self.state.rest_rect(self.size.0);
+        let body = self
+            .page
+            .node_by_key(Key::named("body"))
+            .map(|id| self.page.rect(id));
+        let turn = self.applied_slide;
+        let by = body.map_or(0.0, |b| turn * b.w);
+        // What lies in the body is under its clip: it scrolls and slides,
+        // and its edges cut it.
+        let mut rows = self.page.pieces(now);
+        crate::sheet::mark_rows(&mut rows);
+        let rows: Vec<_> = rows
+            .into_iter()
+            .map(|mut piece| {
+                if piece.view.is_some() {
+                    piece.rect.x -= by;
+                }
+                piece
+            })
+            .filter(|piece| {
+                let r = piece.rect;
+                let across =
+                    r.x >= open.x - PIECE_SLACK && r.x + r.w <= open.x + open.w + PIECE_SLACK;
+                let down = piece.view.is_some()
+                    || r.y >= open.y - PIECE_SLACK
+                        && (p < 1.0 || r.y + r.h <= open.y + open.h + PIECE_SLACK);
+                across && down
+            })
+            .collect();
+        let n = rows.len().max(1) as f32;
+        let from = (rest.x + rest.w / 2.0, rest.y + rest.h / 2.0);
+        let come = 1.0 - turn.abs().min(1.0);
+        let mut out = crate::sheet::tiles(&rows, (0.0, 0.0), from, &|i| {
+            let s = ((p - STAGGER * i as f32 / n) / (1.0 - STAGGER)).clamp(0.0, 1.0);
+            s * (2.0 - s)
+        });
+        for piece in &mut out {
+            if !piece.in_body() {
+                continue;
+            }
+            piece.home.x += by;
+            piece.dx -= by;
+            if let Some(b) = body.filter(|_| come < 1.0) {
+                let at = (b.x + b.w / 2.0, b.y);
+                let k = come.max(MIN_GROWTH);
+                let r = piece.rect;
+                piece.rect = Rect {
+                    x: at.0 + (r.x - at.0) * k,
+                    y: at.1 + (r.y - at.1) * k,
+                    w: r.w * k,
+                    h: r.h * k,
+                };
+                piece.scale *= k;
+                piece.radius *= k;
+                piece.shown *= come;
+            }
+        }
+        crate::sheet::cut_to_view(&mut out, (f32::NEG_INFINITY, f32::INFINITY));
+        if self.on_tray_page() {
+            out.extend(crate::sheet::card_pieces(&self.tray_card, &self.page, now));
+        }
+        out
     }
 
     /// What casts the capsule shadow on this surface at `now` (IDN-4): each
@@ -1940,10 +2050,8 @@ impl Island {
     }
 
     /// The capsule shadow of [`Island::shadow_casters`], then erased under
-    /// every glass this frame paints (the capsules, the Island's rect and
-    /// the `glass` paths with the windows and drops), so it lies outside all
-    /// of it and darkens none.
-    fn paint_shadow(&self, painter: &mut Painter, now: Instant, glass: &[GlassPath]) {
+    /// the capsules' glass, so it lies outside them and darkens none.
+    fn paint_shadow(&self, painter: &mut Painter, now: Instant) {
         let casters = self.shadow_casters(now);
         if !painter.shadow(&self.theme.shadow.capsule, &casters, Rect::whole(self.size)) {
             return;
@@ -1951,33 +2059,38 @@ impl Island {
         for (rect, radius) in self.shapes(now) {
             painter.erase_rounded(rect, radius);
         }
-        for g in glass {
-            painter.erase_path(&g.path);
-        }
     }
 
-    /// The capsule shadow ([`Island::paint_shadow`]); the glass of the menu
-    /// windows and of the capsules they hang from, each path under its
-    /// opacity; then the bar's capsules (without the glass those paths
-    /// hold), the Haze at the Island's rect, the capsule and the page, each
-    /// under its opacity and clipped to that rect; last the windows' bodies.
+    /// The capsule shadow ([`Island::paint_shadow`]); the bar's capsules;
+    /// the open page's pieces, or the Haze, capsule and page at the Island's
+    /// rect, each under its opacity; last the menus' pieces.
     fn paint(&mut self, painter: &mut Painter, now: Instant, blur_available: bool) {
         let rect = self.state.rect(now, self.size.0);
         let radius = self.theme.radius_lg;
         painter.begin(self.size, self.dpr, blur_available);
-        let glass = self.prepare_glass(now);
-        self.paint_shadow(painter, now, &glass);
-        for glass in glass {
-            painter.push_state();
-            painter.opacity(glass.opacity);
-            painter.haze_path(&glass.path);
-            painter.pop_state();
-        }
+        self.paint_shadow(painter, now);
         if let Some(bar) = self.bar.as_mut() {
             bar.paint(painter, now);
         }
         let capsule = self.paints_capsule(now);
-        if capsule {
+        if self.state.progress(now) > 0.0 {
+            painter.set_ink(true);
+            for p in self.page_pieces(now).into_iter().rev() {
+                if p.tile.is_none() {
+                    crate::sheet::paint_row(painter, &p, &mut |p| self.paint_tray_card(p, now));
+                } else {
+                    crate::sheet::paint_tile(painter, &mut self.page, &p, &self.page_ink, now);
+                }
+            }
+            let resting = self.state.capsule_opacity(now);
+            if resting > 0.0 {
+                painter.push_state();
+                painter.opacity(resting);
+                painter.haze(self.state.rest_rect(self.size.0), radius);
+                self.capsule.paint(painter, now);
+                painter.pop_state();
+            }
+        } else if capsule {
             painter.haze(rect, radius);
             painter.push_clip(rect, radius);
             painter.set_ink(true);
@@ -1988,47 +2101,31 @@ impl Island {
                 self.capsule.paint(painter, now);
                 painter.pop_state();
             }
-            let page_opacity = self.state.page_opacity(now);
-            if page_opacity > 0.0 {
-                painter.push_state();
-                painter.opacity(page_opacity);
-                self.paint_page_tree(painter, now);
-                painter.pop_state();
-            }
             painter.pop_clip();
         }
-        // The windows lie on the glass paths.
+        // The menus lie over the bar.
         painter.set_ink(true);
         self.paint_sheet(painter, now);
         self.paint_carry(painter, now);
         painter.end();
     }
 
-    /// The blur region at `now`: the bands of the capsules and of the
-    /// Island's rect, and the bands of what hangs from them (a window, its
-    /// drop and its neck, CEL-D-013). A capsule joined to a glass path keeps
-    /// the bands it has at rest, so its outline does not change as a menu
-    /// opens (CEL-D-024). No frame's glass passes a painted edge.
-    /// The one exception is a window whose glass fades under reduced motion:
-    /// below [`sheets::BLUR_REGION_MIN_GLASS`] it is out of the region.
+    /// The blur region at `now`: the bands of the capsules, of the Island's
+    /// rect or of its open page's pieces, and of every menu's pieces. A
+    /// menu's window has no box, so nothing between its pieces is blurred.
     pub(super) fn blur_bands(&self, now: Instant) -> Vec<Rect> {
-        let mut bands = silhouette::blur(&self.shapes(now));
-        // The recording capsule's label is glass too, but takes no pointer:
-        // it is in the blur region and never in the input region.
-        if let Some(label) = self.bar.as_ref().and_then(|bar| bar.label_shape(now)) {
-            bands.extend(silhouette::blur(&[label]));
-        }
-        if let Some(carried) = self.carry_shape(now) {
-            bands.extend(silhouette::blur(&[carried]));
-        }
-        for p in &self.glass_paths(now) {
-            if p.joined.is_none() && p.opacity < sheets::BLUR_REGION_MIN_GLASS {
-                continue;
-            }
-            bands.extend(silhouette::blur(&p.windows));
-            bands.extend(slices_of_path(&p.liquid));
-        }
-        bands
+        silhouette::blur(&self.glass_shapes(now))
+    }
+
+    /// The shapes of the blur region, the most important first and no more
+    /// than the compositor draws: the bar's and the Island's, the recording
+    /// capsule's label (glass too, but it takes no pointer: never in the input
+    /// region), what is carried and the menus' pieces.
+    fn glass_shapes(&self, now: Instant) -> Vec<Shape> {
+        let label = self.bar.as_ref().and_then(|bar| bar.label_shape(now));
+        let shapes = self.shapes(now).into_iter().chain(label);
+        let shapes = shapes.chain(self.carry_shape(now));
+        silhouette::capped(shapes.chain(self.piece_shapes(now)))
     }
 
     /// Blur and input regions plus keyboard interactivity for `now`: the
@@ -2092,6 +2189,7 @@ impl Island {
         self.page_scroll = page_scroll::PageScroll::default();
         // The capsule's hover ends with it.
         self.capsule_pointer(&InputEvent::PointerLeave, now);
+        self.page_ink = crate::sheet::ink::MenuInk::default();
         self.state.open(page, now, self.reduced);
         // The page grows out of the panel's own capsule: a notices surface
         // that held it yields in this same turn.
@@ -2106,6 +2204,7 @@ impl Island {
             self.page_input.key(&mut self.page, &InputEvent::FocusLost);
         }
         self.stale |= self.live.let_go();
+        self.page_ink.close();
         self.state.close(now, self.reduced);
     }
 
@@ -2399,13 +2498,37 @@ impl Island {
     }
 
     /// The pointer on the page's tree, then on its controls (a slider's drag),
-    /// as a window hands it on.
+    /// as a window hands it on. It is taken where the pieces are painted; a
+    /// drag keeps the shift its press had.
     fn page_pointer(&mut self, ev: &InputEvent, now: Instant) -> Vec<UiEvent> {
+        let by = self.page_shift(ev, now);
+        let ev = &translated(ev, by.0, by.1);
         let before = self.page.highlight();
         let events = self.page_input.pointer(&mut self.page, ev, now);
         // A control that mirrors the pointer's hover is built again with it.
         self.stale |= self.page.highlight() != before;
         self.page_controls.pointer(ev, &self.page, events)
+    }
+
+    /// How far the pointer of `ev` is from the point of the page's tree that
+    /// is painted under it.
+    fn page_shift(&mut self, ev: &InputEvent, now: Instant) -> (f32, f32) {
+        let Some(at) = pointer_at(ev) else {
+            return (0.0, 0.0);
+        };
+        let pressed = self.page.highlight().pressed.is_some();
+        if let Some(by) = self.page_held.filter(|_| pressed) {
+            return by;
+        }
+        let pieces = self.page_pieces(now);
+        let by = match aim(&pieces, &self.page, at, &mut None, false, ev) {
+            Aim::At(x, y) => (at.0 - x, at.1 - y),
+            // Pieces still on their way take a quick press where they rest.
+            _ if self.state.progress(now) < 1.0 => (0.0, 0.0),
+            _ => (at.0 - OFF_BODY.0, at.1 - OFF_BODY.1),
+        };
+        self.page_held = matches!(ev, InputEvent::PointerPress { .. }).then_some(by);
+        by
     }
 
     /// [`Island::page_pointer`] for the capsule.
@@ -3262,8 +3385,9 @@ mod tests {
             return false;
         }
         let rad = radius.min(rect.w / 2.0).min(rect.h / 2.0);
-        let cx = px.clamp(rect.x + rad, rect.x + rect.w - rad);
-        let cy = py.clamp(rect.y + rad, rect.y + rect.h - rad);
+        // A circle's two bounds may cross by a rounding error.
+        let cx = px.max(rect.x + rad).min(rect.x + rect.w - rad);
+        let cy = py.max(rect.y + rad).min(rect.y + rect.h - rad);
         (px - cx).powi(2) + (py - cy).powi(2) <= rad * rad
     }
 
@@ -3479,10 +3603,26 @@ mod tests {
             let zones = [p.start, p.centre_left, p.centre_right, p.end, p.media];
             let mut painted_shapes: Vec<Shape> =
                 zones.into_iter().flatten().map(|r| (r, radius)).collect();
-            painted_shapes.push((rect, radius));
+            // A capsule while closed; opening, the page's pieces with glass
+            // behind them and the capsule while it fades.
+            let capsules = painted_shapes.clone();
+            if island.state.progress(now) > 0.0 {
+                painted_shapes.extend(
+                    island
+                        .page_pieces(now)
+                        .into_iter()
+                        .filter(|p| p.tile != Some(celestina_ui::Tile::Bare))
+                        .map(|p| (p.rect, p.radius)),
+                );
+                if island.state.capsule_opacity(now) > 0.0 {
+                    painted_shapes.push((island.state.rest_rect(1920.0), radius));
+                }
+            } else {
+                painted_shapes.push((rect, radius));
+            }
             assert_eq!(island.shapes(now), painted_shapes, "phase {n}");
             // No capsule ever overlaps the Island.
-            for (r, _) in &painted_shapes[..painted_shapes.len() - 1] {
+            for (r, _) in &capsules {
                 assert!(
                     r.x + r.w <= rect.x || r.x >= rect.x + rect.w,
                     "phase {n}: {r:?}"
@@ -4810,6 +4950,7 @@ mod tests {
                     month_offset: 0,
                     places: None,
                     utc_offset: 0,
+                    clock: "",
                     clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
                     live: pages::live::nothing(),
                     connectivity: &island.connectivity,
@@ -6627,17 +6768,14 @@ mod tests {
                 1,
                 "+{t} ms: the capsule keeps its glass"
             );
-            // The window is no shape: its glass is a path, and the region
-            // holds its bands from 52 % of the open.
+            // The window is no shape: the region holds its pieces.
             assert_eq!(shapes.iter().filter(|s| s.0 == sheet).count(), 0);
             if t >= 250 {
                 let bands = island.blur_bands(now);
-                assert!(
-                    bands
-                        .iter()
-                        .any(|b| b.contains(sheet.x + sheet.w / 2.0, sheet.y + sheet.h / 2.0)),
-                    "+{t} ms: the window's bands"
-                );
+                for (piece, _) in island.piece_shapes(now) {
+                    let (x, y) = centre(piece);
+                    assert!(bands.iter().any(|b| b.contains(x, y)), "+{t} ms: {piece:?}");
+                }
             }
             if t >= 460 {
                 let pill = bar_rect(&island, Key::named("bell"));
@@ -6861,7 +6999,7 @@ mod tests {
         assert!(capsule.contains(over.0, over.1) && !sheet.contains(over.0, over.1));
         assert!(matches!(geometry::hit(sheet, over.0, over.1), Hit::Outside));
         // A press on the window's body is the window's.
-        let body = (sheet.x + sheet.w / 2.0, sheet.y + sheet.h - 4.0);
+        let body = off_controls(&island, t);
         assert!(click_at(&mut island, body, BTN_LEFT, t).is_empty());
         assert!(!island.state.is_open());
         assert!(island.sheets.is_open());
@@ -7063,10 +7201,7 @@ mod tests {
         assert!(island.anything_shown(t), "keyboard OnDemand, whole input");
         let sheet = shown_rect(&island, t);
         let shapes = island.shapes(t);
-        assert!(
-            !shapes.contains(&(sheet, radius)),
-            "the window's glass is a path"
-        );
+        assert!(!shapes.contains(&(sheet, radius)), "the window has no box");
         let extent = zone(island.bar.as_ref().and_then(|b| b.capsule_extent(3, t)));
         assert!(
             shapes.contains(&(extent, radius)),
@@ -7074,9 +7209,14 @@ mod tests {
         );
         let _ = end;
         let bands = island.blur_bands(t);
-        // A band covers the window and another the capsule.
+        // Bands cover the window's pieces and the capsule.
         let covered = |x: f32, y: f32| bands.iter().any(|b| b.contains(x, y));
-        assert!(covered(sheet.x + sheet.w / 2.0, sheet.y + sheet.h / 2.0));
+        let pieces = island.piece_shapes(t);
+        assert!(!pieces.is_empty(), "premise");
+        for (piece, _) in pieces {
+            let (x, y) = centre(piece);
+            assert!(covered(x, y), "{piece:?}");
+        }
         assert!(covered(
             extent.x + extent.w / 2.0,
             extent.y + extent.h / 2.0
@@ -7129,6 +7269,35 @@ mod tests {
         }
     }
 
+    /// A point of the open window that is on no control: just off one of its
+    /// pieces, where a press is still the window's.
+    fn off_controls(island: &Island, now: Instant) -> (f32, f32) {
+        let pieces = island.piece_shapes(now);
+        let clear = |x: f32, y: f32| {
+            !pieces
+                .iter()
+                .any(|(r, _)| r.contains(x, y) || r.contains(x, y - 1.0))
+        };
+        pieces
+            .iter()
+            .map(|(r, _)| (r.x - 5.0, r.y + r.h / 2.0))
+            .find(|&(x, y)| clear(x, y))
+            .expect("room beside a piece")
+    }
+
+    /// The open window's standing level bubbles, left to right. A press or a
+    /// wheel on one reaches its slider, which the body lays out unseen.
+    pub(super) fn level_bubbles(island: &Island, now: Instant) -> Vec<Rect> {
+        let mut out: Vec<Rect> = island
+            .piece_shapes(now)
+            .into_iter()
+            .map(|(r, _)| r)
+            .filter(|r| r.h > 2.0 * r.w)
+            .collect();
+        out.sort_by(|a, b| a.x.total_cmp(&b.x));
+        out
+    }
+
     #[test]
     fn a_tall_body_scrolls_and_a_wheel_over_a_slider_moves_the_slider() {
         let (mut island, t0) = level_island();
@@ -7145,16 +7314,8 @@ mod tests {
         );
         assert_eq!(sheet.h, geometry::max_height(island.size));
         // The wheel over a slider moves the slider, not the scroll.
-        let slider = match island.sheets.body_node_rect(crate::osd::popup::slider_key(
-            crate::osd::popup::Control::Output,
-        )) {
-            Some(r) => r,
-            None => panic!("no output slider"),
-        };
-        let at = (
-            sheet.x + slider.x + slider.w / 2.0,
-            sheet.y + slider.y + slider.h / 2.0,
-        );
+        let bubble = level_bubbles(&island, t)[0];
+        let at = (bubble.x + bubble.w / 2.0, bubble.y + bubble.h / 2.0);
         let wheel = |at: (f32, f32), vertical| InputEvent::Axis {
             x: at.0,
             y: at.1,
@@ -7337,27 +7498,21 @@ mod tests {
         assert!(island.open_level_sheet_at(volume(), core, t0));
         let t = t0 + ms(500);
         step(&mut island, t);
-        let sheet = shown_rect(&island, t);
-        let slider = match island.sheets.body_node_rect(crate::osd::popup::slider_key(
-            crate::osd::popup::Control::Output,
-        )) {
-            Some(r) => r,
-            None => panic!("no output slider"),
-        };
-        let y = sheet.y + slider.y + slider.h / 2.0;
-        // Right of the glyph, which is the mute toggle and moves no level.
-        let x0 = sheet.x + slider.x + 40.0;
+        let bubble = level_bubbles(&island, t)[0];
+        let x0 = bubble.x + bubble.w / 2.0;
+        // Up from its middle: a level follows the height.
+        let y = bubble.y + bubble.h * 0.6;
         // A drag: the first level goes out, the next two wait on the throttle.
         feed(&mut island, InputEvent::PointerMotion { x: x0, y }, t);
         feed(&mut island, press(x0, y, BTN_LEFT), t);
         feed(
             &mut island,
-            InputEvent::PointerMotion { x: x0 + 30.0, y },
+            InputEvent::PointerMotion { x: x0, y: y - 10.0 },
             t,
         );
         feed(
             &mut island,
-            InputEvent::PointerMotion { x: x0 + 60.0, y },
+            InputEvent::PointerMotion { x: x0, y: y - 20.0 },
             t,
         );
         let sent_so_far = sent.borrow().len();
@@ -7438,27 +7593,21 @@ mod tests {
         assert!(island.open_level_sheet_at(volume(), core, t0));
         let t = t0 + ms(500);
         step(&mut island, t);
-        let sheet = shown_rect(&island, t);
-        let slider = match island.sheets.body_node_rect(crate::osd::popup::slider_key(
-            crate::osd::popup::Control::Output,
-        )) {
-            Some(r) => r,
-            None => panic!("no output slider"),
-        };
-        let y = sheet.y + slider.y + slider.h / 2.0;
-        // Right of the glyph, which is the mute toggle and moves no level.
-        let x0 = sheet.x + slider.x + 40.0;
+        let bubble = level_bubbles(&island, t)[0];
+        let x0 = bubble.x + bubble.w / 2.0;
+        // Up from its middle: a level follows the height.
+        let y = bubble.y + bubble.h * 0.6;
         // A drag: the first level goes out, the next two wait on the throttle.
         feed(&mut island, InputEvent::PointerMotion { x: x0, y }, t);
         feed(&mut island, press(x0, y, BTN_LEFT), t);
         feed(
             &mut island,
-            InputEvent::PointerMotion { x: x0 + 30.0, y },
+            InputEvent::PointerMotion { x: x0, y: y - 10.0 },
             t,
         );
         feed(
             &mut island,
-            InputEvent::PointerMotion { x: x0 + 60.0, y },
+            InputEvent::PointerMotion { x: x0, y: y - 20.0 },
             t,
         );
         let sent_so_far = sent.borrow().len();
@@ -7540,6 +7689,7 @@ mod tests {
     mod buttons;
     mod control_surface;
     mod drop;
+    mod ink;
     mod lent;
     mod live;
     mod live_carry;

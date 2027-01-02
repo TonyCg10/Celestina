@@ -4,11 +4,8 @@
 
 use celestina_wayland::Rect;
 
-use crate::color::Color;
 use crate::haze::hairline_edge;
 use crate::painter::Painter;
-use crate::shape::ShapePath;
-use crate::theme::RimStyle;
 
 /// The shortest side a rim is drawn on; a thinner shape has no inside.
 const MIN_SIDE: f32 = 2.0;
@@ -62,73 +59,6 @@ impl Painter {
             let w = rim.lit_width;
             self.backend.fill_crescent(rect, radius, (w, w), rim.lit);
         }
-    }
-}
-
-/// Strokes the glow of a path is drawn in: each reaches deeper than the last,
-/// so the sum fades inwards.
-const GLOW_STEPS: u32 = 5;
-
-impl Painter {
-    /// [`Painter::rim`] along the outline `path`, a capsule with what hangs
-    /// from it. Drawn in a layer of the path's bounds and cut to the path, as
-    /// femtovg cannot clip to one: the glow is [`GLOW_STEPS`] strokes of
-    /// growing width (at a capsule's depth), the inset line a stroke twice as
-    /// wide, the crescents the path against itself moved. `path` is one
-    /// outline that does not cross itself. Nothing is drawn where no layer
-    /// can be made (a layer inside a blur, a layer too big).
-    pub fn rim_path(&mut self, path: &ShapePath) {
-        let Some(bounds) = path.bounds() else {
-            return;
-        };
-        let finite = [bounds.x, bounds.y, bounds.w, bounds.h]
-            .iter()
-            .all(|v| v.is_finite());
-        if !self.blur_available || !finite || bounds.w < MIN_SIDE || bounds.h < MIN_SIDE {
-            return;
-        }
-        let rim = self.theme.material.rim;
-        let reach = rim
-            .inset_width
-            .max(rim.lit_width)
-            .max(rim.shade_width)
-            .max(rim.capsule_glow_depth)
-            + 2.0;
-        let area = Rect {
-            x: bounds.x - reach,
-            y: bounds.y - reach,
-            w: bounds.w + 2.0 * reach,
-            h: bounds.h + 2.0 * reach,
-        };
-        self.offscreen_in(area, None, &mut |p| p.paint_path_rim(path, area, rim));
-    }
-
-    fn paint_path_rim(&mut self, path: &ShapePath, area: Rect, rim: RimStyle) {
-        let depth = rim.capsule_glow_depth;
-        if rim.glow.3 > 0.0 && depth > 0.0 {
-            // Half the glow's alpha at the edge, as the box gradient of a rect.
-            let each = 1.0 - (1.0 - rim.glow.3 * 0.5).powf(1.0 / GLOW_STEPS as f32);
-            let step = Color(rim.glow.0, rim.glow.1, rim.glow.2, each);
-            for k in 1..=GLOW_STEPS {
-                let width = 2.0 * depth * k as f32 / GLOW_STEPS as f32;
-                self.backend.stroke_path(path, width, step);
-            }
-        }
-        if rim.inset.3 > 0.0 && rim.inset_width > 0.0 {
-            self.backend
-                .stroke_path(path, 2.0 * rim.inset_width, rim.inset);
-        }
-        for (color, width, sign) in [
-            (rim.shade, rim.shade_width, -1.0),
-            (rim.lit, rim.lit_width, 1.0),
-        ] {
-            if color.3 > 0.0 && width > 0.0 {
-                let mut both = path.clone();
-                both.append(&path.shifted(sign * width, sign * width));
-                self.backend.fill_path_by(&both, color, true);
-            }
-        }
-        self.backend.erase_outside_path(path, area);
     }
 }
 

@@ -207,6 +207,12 @@ const COMPOSITOR_UNWRITTEN: &str =
 pub const APPEARANCE: &str = "Apariencia";
 pub const READING_APPEARANCE: &str = "Leyendo la apariencia…";
 pub const FIT: &str = "Ajuste";
+pub const WALLPAPER_BRIGHTNESS: &str = "Brillo del fondo";
+pub const SCREEN: &str = "Pantalla";
+pub const CORNER_CURVE: &str = "Curva de las esquinas";
+pub const CORNERS_STRAIGHT: &str = "Rectas";
+pub const CORNERS_FULLSCREEN: &str = "También a pantalla completa";
+pub const CORNERS_FULLSCREEN_DETAIL: &str = "Juegos y vídeos";
 /// The four ways a picture is laid onto an output, in the order of
 /// `shell_file::Mode`: fill, fit, stretch, center.
 pub const FIT_OPTIONS: [&str; 4] = ["Rellenar", "Ajustar", "Estirar", "Centrar"];
@@ -301,6 +307,7 @@ pub const fn group_title(group: Group) -> &'static str {
         Group::Refraction => "REFRACCIÓN",
         Group::Contrast => "CONTRASTE",
         Group::Plates => "PLACAS",
+        Group::Halo => "FONDO DE LOS MENÚS",
         Group::Text => "LETRA",
         Group::Colors => "COLORES",
     }
@@ -312,6 +319,9 @@ pub const fn group_note(group: Group) -> Option<&'static str> {
         Group::Refraction => Some(
             "Cuánto desvía: hasta dónde llega hacia dentro la imagen del fondo en el borde. 0 la quita.",
         ),
+        Group::Halo => Some(
+            "Lo que rodea a los menús del shell. Con la sombra y el desenfoque a 0 no se dibuja nada.",
+        ),
         Group::Contrast => Some(
             "El techo no sube de 0,42: por encima, el texto bajaría de 4,5:1 sobre un fondo blanco.",
         ),
@@ -322,7 +332,9 @@ pub const fn group_note(group: Group) -> Option<&'static str> {
 /// A slider's name.
 pub const fn knob_title(knob: Knob) -> &'static str {
     match knob {
-        Knob::PlateBlur => "Desenfoque",
+        Knob::PlateBlur | Knob::HaloBlur => "Desenfoque",
+        Knob::HaloShadow => "Sombra",
+        Knob::HaloReach => "Hasta dónde llega",
         Knob::Saturation | Knob::PlateSaturation => "Saturación",
         Knob::Brightness | Knob::PlateBrightness => "Brillo",
         Knob::Rim => "Filo de luz",

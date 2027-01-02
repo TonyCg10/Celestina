@@ -7,9 +7,9 @@
 //! the narrowest 388 px body at any text scale, so no pill ever covers
 //! another or leaves the row.
 
-use celestina_paint::{Role, Theme};
+use celestina_paint::Role;
 use celestina_ui::{view, Key, View};
-use taffy::{JustifyContent, LengthPercentageAuto};
+use taffy::JustifyContent;
 
 use crate::{
     island::view::{centred, page_icon},
@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// The tab row's height.
-pub const TABS_H: f32 = 36.0;
+pub const TABS_H: f32 = 44.0;
 
 /// The icon in each tab, logical px.
 pub const TAB_ICON: f32 = 18.0;
@@ -55,44 +55,41 @@ pub fn shown_pages() -> Vec<PageId> {
         .collect()
 }
 
-/// One tab per shown page ([`shown_pages`]), in the table's order, in a row
-/// `width` wide, all of equal width with the page's icon in each; the open
-/// page's is the selected fill with its icon in primary text, the others lift
-/// the control fill.
+/// One round tab per shown page ([`shown_pages`]), in the table's order,
+/// spread over a row `width` wide, each a bubble with the page's icon; the
+/// open page's is filled with the selected wash.
 #[must_use]
-pub fn tabs(theme: &Theme, open: PageId, width: f32) -> View {
+pub fn tabs(open: PageId, width: f32) -> View {
     let pages = shown_pages();
-    centred(view::row(Key::named("tabs")))
-        .size(width, TABS_H)
-        .gap(theme.spacing.xs)
-        .children(pages.into_iter().map(|page| {
-            let (fill, ink) = if page == open {
-                (Role::SelectedWash, Role::TextHi)
-            } else {
-                (Role::ControlFill, Role::TextLo)
-            };
-            let mut tab = centred(view::row(tab_key(page)))
-                .height(TABS_H)
-                .grow()
-                .radius(TABS_H / 2.0)
-                .fill(fill)
-                .clip()
-                .interactive()
-                .focusable()
-                .child(
-                    view::icon(
-                        Key::indexed("tab-icon", index(page)),
-                        page_icon(page),
-                        TAB_ICON,
-                    )
-                    .tint(ink),
-                );
-            tab.style.justify_content = JustifyContent::CENTER;
-            // Pills share the row and may shrink below their content rather
-            // than overflow it.
-            tab.style.min_size.width = LengthPercentageAuto::length(0.0);
-            tab
-        }))
+    let mut row = centred(view::row(Key::named("tabs"))).size(width, TABS_H);
+    row.style.justify_content = JustifyContent::SPACE_BETWEEN;
+    row.children(pages.into_iter().map(|page| {
+        let (fill, ink) = if page == open {
+            (Role::SelectedWash, Role::TextHi)
+        } else {
+            (Role::ControlFill, Role::TextHi)
+        };
+        let mut tab = centred(view::row(tab_key(page)))
+            .size(TABS_H, TABS_H)
+            .radius(TABS_H / 2.0)
+            .tile(celestina_ui::Tile::Bubble)
+            .interactive()
+            .focusable()
+            .child(
+                view::icon(
+                    Key::indexed("tab-icon", index(page)),
+                    page_icon(page),
+                    TAB_ICON,
+                )
+                .tint(ink),
+            );
+        if page == open {
+            tab = tab.fill(fill);
+        }
+        tab.style.justify_content = JustifyContent::CENTER;
+        tab.style.flex_shrink = 0.0;
+        tab
+    }))
 }
 
 #[cfg(test)]
@@ -100,10 +97,11 @@ mod tests {
     use std::time::Instant;
 
     use celestina_app_kit::fit::FitFault;
-    use celestina_paint::TextStyle;
+    use celestina_paint::{TextStyle, Theme};
     use celestina_ui::{Tree, ViewKind};
 
     use super::*;
+    use crate::island::state::PAGE_SIZE;
 
     /// A label at the caption size: about 5 px a character with the real
     /// font.
@@ -120,20 +118,15 @@ mod tests {
 
     #[test]
     fn tabs_show_every_page_with_the_open_one_selected() {
-        let theme = Theme::dark();
         for open in shown_pages() {
-            let row = tabs(&theme, open, 388.0);
+            let row = tabs(open, 388.0);
             assert_eq!(row.children.len(), shown_pages().len());
             let keys: Vec<Key> = row.children.iter().map(|t| t.key).collect();
             let want: Vec<Key> = shown_pages().into_iter().map(tab_key).collect();
             assert_eq!(keys, want, "one tab per page, in order");
             for (tab, page) in row.children.iter().zip(shown_pages()) {
-                let want = if page == open {
-                    Role::SelectedWash
-                } else {
-                    Role::ControlFill
-                };
-                assert_eq!(fill_of(tab), Some(want), "{page:?} while {open:?} is open");
+                let want = (page == open).then_some(Role::SelectedWash);
+                assert_eq!(fill_of(tab), want, "{page:?} while {open:?} is open");
                 assert!(tab.interactive && tab.focusable);
             }
         }
@@ -141,9 +134,8 @@ mod tests {
 
     /// The tabs' rects in a row `width` wide.
     fn tab_rects(width: f32) -> Vec<celestina_paint::Rect> {
-        let theme = Theme::dark();
-        let mut tree = Tree::new(false, &theme);
-        tree.apply(tabs(&theme, PageId::TRAY, width), Instant::now());
+        let mut tree = Tree::new(false, &Theme::dark());
+        tree.apply(tabs(PageId::TRAY, width), Instant::now());
         tree.layout_measured((600.0, 100.0), fake_measure);
         shown_pages()
             .into_iter()
@@ -164,8 +156,7 @@ mod tests {
 
     #[test]
     fn tabs_draw_the_page_icon_not_its_title() {
-        let theme = Theme::dark();
-        let row = tabs(&theme, PageId::CLOCK, 388.0);
+        let row = tabs(PageId::CLOCK, 388.0);
         for (tab, page) in row.children.iter().zip(shown_pages()) {
             assert_eq!(tab.children.len(), 1, "{page:?}: one child");
             let (name, size, _) = icon_of(&tab.children[0]).expect("an icon");
@@ -176,34 +167,30 @@ mod tests {
     }
 
     #[test]
-    fn the_open_tab_tints_its_icon_primary_text() {
-        let theme = Theme::dark();
-        let row = tabs(&theme, PageId::CLOCK, 388.0);
+    fn every_tab_tints_its_icon_primary_text() {
+        let row = tabs(PageId::CLOCK, 388.0);
         for (tab, page) in row.children.iter().zip(shown_pages()) {
             let (_, _, tint) = icon_of(&tab.children[0]).expect("an icon");
-            let want = if page == PageId::CLOCK {
-                Role::TextHi
-            } else {
-                Role::TextLo
-            };
-            assert_eq!(tint, Some(want), "{page:?}");
+            // Glass lies behind each bubble: every icon keeps the primary ink.
+            assert_eq!(tint, Some(Role::TextHi), "{page:?}");
         }
     }
 
     #[test]
-    fn ten_tabs_fit_388px() {
-        let rects = tab_rects(388.0);
+    fn ten_tabs_fit_the_pages_row() {
+        let width = PAGE_SIZE.0 - 2.0 * Theme::dark().spacing.lg;
+        let rects = tab_rects(width);
         assert_eq!(rects.len(), 10);
         assert_eq!(shown_pages().first(), Some(&PageId::LIVE));
         let build = |theme: &Theme, size: (f32, f32)| {
             view::col(Key::named("root"))
                 .size(size.0, size.1)
                 .padding(theme.spacing.xl)
-                .child(tabs(theme, PageId::LIVE, 388.0))
+                .child(tabs(PageId::LIVE, width))
         };
-        let mut faults = celestina_app_kit::fit::check_fit(&build, (440.0, 560.0));
-        // The pills sit `xs` apart and share the row (design §5.5): they are
-        // tabs, not a window's bar controls.
+        let mut faults = celestina_app_kit::fit::check_fit(&build, (PAGE_SIZE.0, 560.0));
+        // The bubbles spread over the row: they are tabs, not a window's bar
+        // controls.
         faults.retain(|fault| !matches!(fault, FitFault::At { fault, .. } if matches!(**fault, FitFault::Bar(..))));
         assert_eq!(faults, vec![]);
         assert!(rects.iter().all(|r| r.h == TABS_H));
@@ -212,13 +199,13 @@ mod tests {
         }
         let (first, last) = (rects[0], rects[rects.len() - 1]);
         assert!(first.x >= -0.01);
-        assert!((last.x + last.w - 388.0).abs() < 0.01, "{last:?}");
+        assert!((last.x + last.w - width).abs() < 0.01, "{last:?}");
         assert!(
             rects.iter().all(|r| (r.w - rects[0].w).abs() <= 1.0),
             "{rects:?}"
         );
-        // Each pill is wider than its icon.
-        assert!(rects.iter().all(|r| r.w > TAB_ICON));
+        // Each bubble is round.
+        assert!(rects.iter().all(|r| r.w == TABS_H));
     }
 
     #[test]
@@ -237,9 +224,8 @@ mod tests {
             .filter(|page| *page != PageId::PHONE && *page != PageId::MEDIA)
             .collect();
         assert_eq!(shown_pages(), without_phone);
-        let theme = Theme::dark();
         for open in [PageId::PHONE, PageId::MEDIA] {
-            let row = tabs(&theme, open, 388.0);
+            let row = tabs(open, 388.0);
             let keys: Vec<Key> = row.children.iter().map(|t| t.key).collect();
             let want: Vec<Key> = without_phone.iter().copied().map(tab_key).collect();
             assert_eq!(keys, want);
@@ -247,22 +233,20 @@ mod tests {
             assert!(!keys.contains(&tab_key(PageId::MEDIA)));
             // With the Phone or Media page open every tab is the unselected
             // fill.
-            assert!(row
-                .children
-                .iter()
-                .all(|tab| fill_of(tab) == Some(Role::ControlFill)));
+            assert!(row.children.iter().all(|tab| fill_of(tab).is_none()));
         }
-        let row = tabs(&theme, PageId::PHONE, 388.0);
+        let width = PAGE_SIZE.0 - 2.0 * Theme::dark().spacing.lg;
+        let row = tabs(PageId::PHONE, width);
         // The row still lays out and is filled to its width.
         let last_page = *without_phone.last().expect("pages");
-        let mut tree = Tree::new(false, &theme);
+        let mut tree = Tree::new(false, &Theme::dark());
         tree.apply(row, Instant::now());
         tree.layout_measured((600.0, 100.0), fake_measure);
         let last = tree
             .node_by_key(tab_key(last_page))
             .map(|id| tree.rect(id))
             .expect("the last tab");
-        assert!((last.x + last.w - 388.0).abs() < 0.01);
+        assert!((last.x + last.w - width).abs() < 0.01);
     }
 
     // ---- Characterisation (CEL-2-A, spec 6.7): pinned before `Page` becomes a
@@ -300,8 +284,11 @@ mod tests {
     }
 
     #[test]
-    fn a_tab_clips_its_icon() {
-        let row = tabs(&Theme::dark(), PageId::ACTIVITY, 388.0);
-        assert!(row.children.iter().all(|tab| tab.clip));
+    fn a_tab_is_a_bubble_of_its_own() {
+        let row = tabs(PageId::ACTIVITY, 388.0);
+        assert!(row
+            .children
+            .iter()
+            .all(|tab| tab.tile == Some(celestina_ui::Tile::Bubble)));
     }
 }

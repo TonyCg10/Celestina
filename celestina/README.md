@@ -251,9 +251,11 @@ in [the handover note](docs/handover.md).
   the bubbles duty is on and Melibea answers: a stack of cards beside the clock
   with how many there are, the same on every output.
   - A click on the stack, or on its row of the `"En vivo"` page, opens them
-    under the Island: a still picture of each window's last content and its
-    title, the newest first, over a blur with no edge. A window without a
-    picture is a box with its icon, or its initial. They wrap into rows and get
+    under the Island, as one more of its menus (CEL-D-056): a still picture of
+    each window's last content, with its icon and title below straight on the
+    background, the newest first. They come out of the stack and lie over the
+    same soft shadow and blur as the other menus. A window without a picture is
+    a box of glass with its icon, or its initial. They wrap into rows and get
     smaller until they fit the output.
   - A click restores a window, from its thumbnail. A middle click or `Delete`
     closes it. `Tab` and the arrows move between them and `Enter` restores.
@@ -262,7 +264,7 @@ in [the handover note](docs/handover.md).
   - `celestina bubbles minimize` minimizes the focused window, which flies to
     the stack (to the clock when nothing is kept yet). Dragging a window to a
     corner no longer minimizes it. `celestina bubbles select` still lists them.
-  - The blur, and the flight, need the niri fork and
+  - The shadow and the blur, and the flight, need the niri fork and
     [its configuration](#the-kept-windows-in-niris-configuration). Without them
     the thumbnails show over whatever is behind.
 - The keymap dot: while a niri binding mode is active, every output shows a
@@ -363,7 +365,7 @@ in [the handover note](docs/handover.md).
 | `crates/celestina-ui` | The node tree, taffy layout, keyed reconciliation, animation, hit-test, focus, the text field (§5.4) |
 | `src/` | The product: Island, launcher, notifications, tray, the bar and its pieces (including sysmon, weather and clock), and the providers on worker threads |
 | `src/island/live/` | The live activities of the Island (CEL-D-049): their sources, the card and the segments, the shape the Island grows to, and the capsule lent to a notice |
-| `src/shelf/` | The windows kept in the Island (CEL-D-049): their pictures and shadows, and the surface with the thumbnails; `src/app/kept.rs` wires it |
+| `src/shelf/` | The windows kept in the Island (CEL-D-049): their pictures and shadows, and the menu of thumbnails the Island opens; `src/app/kept.rs` wires it |
 | `src/sheet/` | The capsule sheets (CEL-D-002): the owner of the open sheet, its pure geometry and clocks, and the bodies a bar capsule grows into (the volume's level card first); the Island wires it in `src/island/sheets.rs` |
 | `src/lock/` | The shell's side of the lock: the supervisor of `celestina-lock`, the logind delay-inhibitor worker, the header-only backdrop bundle and the notices |
 | `crates/celestina-lock` | The lock binary: an `ext-session-lock-v1` client with covers, a CPU painter into `wl_shm`, the password field and the only unlock |
@@ -465,30 +467,11 @@ way back.
 
 ### The kept windows in niri's configuration
 
-The surface of the [kept windows](#user-contract) paints no background and
-asks for no blur region: this layer rule is its glass. `falloff-from "edges"`
-fades the blur out over `falloff-outer` px from the sides and the bottom, and
-over less from the top; it needs the niri fork, and a niri without it refuses
-the file. `falloff-inner` is ignored but has to be there. `scrim_margin` of
-`shell.json` is how far the surface reaches past the thumbnails: keep it at
-`falloff-outer` or more.
-
-```kdl
-layer-rule {
-    match namespace="^celestina-island-scrim$"
-    background-effect {
-        blur true
-        xray false
-        passes 3
-        offset 3.2
-        brightness 0.7
-        noise 0.01
-        falloff-from "edges"
-        falloff-inner 0
-        falloff-outer 120
-    }
-}
-```
+The [kept windows](#user-contract) need no rule of their own: they are a menu
+of the Island's surface, and the shadow and blur under them are the ones
+Cuprita writes for every menu. A `celestina-island-scrim` rule left from an
+earlier version matches nothing and can go; `scrim_margin` of `shell.json` is
+read and ignored.
 
 A bind has to go through the shell for the window to fly to the Island; niri's
 own `minimize-window` knows no destination:

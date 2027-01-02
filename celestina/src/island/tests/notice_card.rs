@@ -48,6 +48,10 @@ fn open_page(page: PageId) -> (Island, Instant) {
     let t = t0 + ms(1000);
     step(&mut island, t);
     lay_fake(&mut island, t);
+    // A page taller than the default grows once its content is known.
+    let t = t + ms(1000);
+    step(&mut island, t);
+    lay_fake(&mut island, t);
     (island, t)
 }
 
@@ -74,13 +78,13 @@ fn an_open_page_takes_the_notice_as_a_card_at_its_top() {
     island.set_notice(Some(notice(7, &[])), t);
     settle(&mut island, t);
 
-    // The page's width less 12 px each side (396 in a 420 page), 80 tall,
+    // The page's width less 12 px each side, 80 tall,
     // 12 px from the page's side and 8 from its top.
     let card = card_of(&island, 7).expect("the card is in the page");
-    assert_eq!(root.w, 420.0);
+    assert_eq!(root.w, crate::island::state::PAGE_SIZE.0);
     assert_eq!(
         (card.x, card.y, card.w, card.h),
-        (root.x + 12.0, root.y + 8.0, 396.0, 80.0)
+        (root.x + 12.0, root.y + 8.0, root.w - 24.0, 80.0)
     );
     // The page grows by the card and 8 px, on its resize motion.
     assert_eq!(island.state.page_size(), (before.0, before.1 + 88.0));

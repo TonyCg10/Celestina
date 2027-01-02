@@ -84,8 +84,8 @@ fn header_point(island: &Island, now: Instant) -> (f32, f32) {
     );
     let row = island
         .sheets
-        .body_node_rect(subtitle::row_key())
-        .expect("a header row");
+        .body_node_rect(subtitle::text_key())
+        .expect("a header title");
     (at.x + row.x + row.w / 2.0, at.y + row.y + row.h / 2.0)
 }
 

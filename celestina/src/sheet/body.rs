@@ -7,11 +7,12 @@ use std::time::{Duration, Instant};
 
 use celestina_app::{ControlSurface, SurfaceLook, ViewCx};
 use celestina_paint::{Painter, Rect, Role, TextStyle, Theme, Weight};
-use celestina_ui::{fit_end, fit_middle, Held, Interaction, Key, Tree, UiEvent, View};
+use celestina_ui::{fit_end, fit_middle, Held, Interaction, Key, PieceOut, Tree, UiEvent, View};
 use celestina_wayland::InputEvent;
 
 use super::{
     mission::{MissionBody, Shot, Shots},
+    pieces::{has_bare, Piece},
     shots::{self, ShotHolder},
     spread::{spread, Place, CARD_H, CARD_W},
     tray_menu::TrayMenuBody,
@@ -35,12 +36,10 @@ use crate::{
     pieces::PageId,
     screenshot::{self, CaptureAction, CaptureCore},
     session_menu::{self, SessionAction, SessionCore},
+    shelf::body::{Act, KeptBody},
     storage::view::{self as storage_view, StorageAction, StorageCore},
     tray::{
-        card::{
-            card_cap, paint_rows_and_card, CardInput, CardPaint, CardSlot, CardToggle, CardView,
-            MenuCard, RowBlurs, Unfold,
-        },
+        card::{card_cap, CardInput, CardSlot, CardToggle, CardView, MenuCard, RowBlurs, Unfold},
         menu::ShellEntry,
         pane::MenuOutcome,
         ItemId, MenuTree,
@@ -760,34 +759,6 @@ impl WorkspacesBody {
         }
     }
 
-    /// Paints the list with the other rows blurred by their distance from
-    /// the open one, and the card's content apart.
-    fn paint(&mut self, painter: &mut Painter, now: Instant) {
-        let rows: Vec<(Key, f32, f32)> = self
-            .ids
-            .iter()
-            .enumerate()
-            .map(|(pos, &id)| {
-                let (sigma, opacity) = self.blurs.look(pos, now);
-                (workspaces::row_key(id), sigma, opacity)
-            })
-            .collect();
-        let card = self.open.as_ref().and_then(|open| {
-            let node = self
-                .tree
-                .node_by_key(workspaces::card_key(open.workspace))?;
-            let (opacity, blur) = self.unfold.content(now);
-            Some(CardPaint {
-                key: workspaces::card_content_key(open.workspace),
-                clip: self.tree.painted_rect(node, now),
-                radius: self.theme.radius_md,
-                opacity,
-                blur,
-            })
-        });
-        paint_rows_and_card(&mut self.tree, painter, now, &rows, card);
-    }
-
     fn is_animating(&self, now: Instant) -> bool {
         self.tree.is_animating(now)
             || self.blurs.is_animating(now)
@@ -1383,17 +1354,23 @@ impl TrayOverflowBody {
         }
     }
 
-    fn paint(&mut self, painter: &mut Painter, now: Instant) {
-        let rows = self.rows.iter().map(|(index, _)| row_key(*index));
-        let radius = self.theme.radius_md;
-        self.card.paint(
-            &mut self.tree,
-            painter,
-            now,
-            rows,
-            tray_overflow::card_key(),
-            radius,
-        );
+    /// The row of the list, or of the card's menu, that the piece `p` shows.
+    fn paint_row(&mut self, painter: &mut Painter, p: &Piece, now: Instant) {
+        let slot = self.tree.node_by_key(tray_overflow::card_key());
+        let slot = slot.map(|id| self.tree.painted_rect(id, now));
+        let middle = (p.home.x + p.home.w / 2.0, p.home.y + p.home.h / 2.0);
+        if slot.is_some_and(|r| r.contains(middle.0, middle.1)) {
+            let key = tray_overflow::card_key();
+            let radius = self.theme.radius_md;
+            self.card.paint_card(&self.tree, painter, now, key, radius);
+            return;
+        }
+        let Some(key) = p.id.map(|id| self.tree.key_of(id)) else {
+            return;
+        };
+        let place = self.rows.iter().position(|(i, _)| row_key(*i) == key);
+        self.card
+            .paint_row(&mut self.tree, painter, now, (key, place.unwrap_or(0)));
     }
 
     /// The fill the row of the app at `index` shows, the pointer's lift not
@@ -1527,6 +1504,47 @@ pub enum SheetBody {
     /// The mini mission control: one row of window tiles per workspace with
     /// windows (CEL-D-022).
     Mission(Box<MissionBody>),
+    /// The minimized windows, from the Island's stack (CEL-D-056).
+    Kept(Box<KeptBody>),
+}
+
+/// An unmarked row of a body and the span its glass takes, as x and width.
+pub(super) struct BodyRow {
+    pub out: PieceOut,
+    pub span: (f32, f32),
+}
+
+/// The rows of the card's menu at `now`, in the coordinates of
+/// the `tree` that holds its box, each with
+/// what the card's box shows of it.
+pub(super) fn card_rows(card: &CardSlot, tree: &Tree, now: Instant) -> Vec<BodyRow> {
+    let shown = card.card().and_then(MenuCard::pane_shown);
+    let slot = tree.node_by_key(tray_overflow::card_key());
+    let (Some(pane), Some(slot)) = (shown, slot) else {
+        return Vec::new();
+    };
+    let slot = tree.painted_rect(slot, now);
+    let placed = |r: Rect| Rect {
+        x: slot.x + r.x,
+        y: slot.y + r.y - pane.offset(),
+        ..r
+    };
+    // The card's box is a scrolled body of its own.
+    let view = Some((slot.y, slot.y + slot.h));
+    pane.tree()
+        .pieces(now)
+        .into_iter()
+        .map(|out| PieceOut {
+            rect: placed(out.rect),
+            ink: placed(out.ink),
+            view,
+            ..out
+        })
+        .map(|out| BodyRow {
+            out,
+            span: (slot.x, slot.w),
+        })
+        .collect()
 }
 
 /// What a body asks of its sheet after an event.
@@ -1565,6 +1583,9 @@ pub enum BodyOutcome {
     FocusWorkspace(u64),
     /// A window's tile was chosen: the sheet closes and the Island posts it.
     FocusWindow(u64),
+    /// A thumbnail was clicked, which closes the sheet, or its window is to
+    /// close, which keeps it. Rects are in the body's coordinates.
+    Kept(Act),
     /// The person chose something in a tray app's menu (CEL-D-016): an
     /// entry, the shell's entry, a submenu to ask the app about, or went
     /// back a level. The Island sends it for the item the body holds. The
@@ -1604,6 +1625,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => body.size,
             SheetBody::TrayMenu(body) => body.size(),
             SheetBody::Mission(body) => body.size(),
+            SheetBody::Kept(body) => body.size(),
         }
     }
 
@@ -1622,6 +1644,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_) => false,
         }
     }
@@ -1639,6 +1662,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => false,
@@ -1659,6 +1683,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => {}
@@ -1685,11 +1710,14 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => body.layout(lay),
             SheetBody::TrayMenu(body) => body.layout(lay),
             SheetBody::Mission(body) => body.layout(lay),
+            SheetBody::Kept(body) => body.layout(lay),
         }
     }
 
-    /// Paints the body at its own coordinates (the caller translates).
-    pub fn paint(&mut self, painter: &mut Painter, now: Instant) {
+    /// Paints the unmarked row `p` at the body's own coordinates (the caller
+    /// translates and clips to the row): the whole body, for what it draws
+    /// outside its tree, or the row alone where its neighbours cost a layer.
+    pub(super) fn paint_row(&mut self, painter: &mut Painter, p: &Piece, now: Instant) {
         match self {
             SheetBody::Level(core) => core.paint(painter, now),
             SheetBody::Session(core) => core.paint(painter, now),
@@ -1698,11 +1726,70 @@ impl SheetBody {
             SheetBody::Storage(core) => core.paint(painter, now),
             SheetBody::Peripherals(core) => core.paint(painter, now),
             SheetBody::Page(body) => body.tree.paint(painter, now),
-            SheetBody::Workspaces(body) => body.paint(painter, now),
-            SheetBody::TrayOverflow(body) => body.paint(painter, now),
+            SheetBody::Workspaces(body) => body.tree.paint(painter, now),
+            SheetBody::TrayOverflow(body) => body.paint_row(painter, p, now),
             SheetBody::TrayMenu(body) => body.paint(painter, now),
             SheetBody::Mission(body) => body.paint(painter, now),
+            // All its rows are marked.
+            SheetBody::Kept(body) => body.tree_mut().paint(painter, now),
         }
+    }
+
+    /// The tree of a body whose marked tiles are painted one by one; a tray
+    /// menu marks its header alone.
+    pub(super) fn tree_mut(&mut self) -> Option<&mut Tree> {
+        match self {
+            SheetBody::Level(core) => Some(core.tree_mut()),
+            SheetBody::Session(core) => Some(core.tree_mut()),
+            SheetBody::Screenshot(core) => Some(core.tree_mut()),
+            SheetBody::PhoneApps(core) => Some(core.tree_mut()),
+            SheetBody::Storage(core) => Some(core.tree_mut()),
+            SheetBody::Peripherals(core) => Some(core.tree_mut()),
+            SheetBody::Page(body) => Some(&mut body.tree),
+            SheetBody::Workspaces(body) => Some(&mut body.tree),
+            SheetBody::TrayOverflow(body) => Some(&mut body.tree),
+            SheetBody::Mission(body) => Some(body.tree_mut()),
+            SheetBody::Kept(body) => Some(body.tree_mut()),
+            SheetBody::TrayMenu(body) => body.tree_mut(),
+        }
+    }
+
+    /// Whether the body, laid out, has text straight on the background.
+    pub(super) fn writes_bare(&self, now: Instant) -> bool {
+        self.tree().is_some_and(|tree| match self {
+            SheetBody::Kept(_) => !tree.pieces(now).is_empty(),
+            _ => has_bare(tree, now),
+        })
+    }
+
+    /// Whether the body writes a header of its own over unmarked rows: an
+    /// app's menu in its own window.
+    #[must_use]
+    pub fn headed(&self) -> bool {
+        matches!(self, SheetBody::TrayMenu(body) if body.headed())
+    }
+
+    /// The unmarked rows of the body at `now`, top to bottom, the ones of the
+    /// app's menu open in the hidden-apps list among them.
+    pub(super) fn rows(&self, now: Instant) -> Vec<BodyRow> {
+        let span = (0.0, self.size().0);
+        let own = match self {
+            SheetBody::TrayMenu(body) => body.pane_pieces(now),
+            _ => self.tree().map(|tree| tree.pieces(now)),
+        };
+        let mut rows: Vec<BodyRow> = own
+            .into_iter()
+            .flatten()
+            .map(|out| BodyRow { out, span })
+            .collect();
+        if let SheetBody::TrayOverflow(list) = self {
+            let card = card_rows(&list.card, &list.tree, now);
+            if let Some(first) = card.first() {
+                let at = rows.partition_point(|row| row.out.rect.y < first.out.rect.y);
+                rows.splice(at..at, card);
+            }
+        }
+        rows
     }
 
     /// The body's tree; `None` for a body that has none yet (a tray menu
@@ -1721,6 +1808,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => Some(&body.tree),
             SheetBody::TrayMenu(body) => body.tree(),
             SheetBody::Mission(body) => Some(body.tree()),
+            SheetBody::Kept(body) => Some(body.tree()),
         }
     }
 
@@ -1756,6 +1844,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => body.is_animating(now),
             SheetBody::TrayMenu(body) => body.is_animating(now),
             SheetBody::Mission(body) => body.is_animating(now),
+            SheetBody::Kept(body) => body.tree().is_animating(now),
         }
     }
 
@@ -1775,6 +1864,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -1804,6 +1894,10 @@ impl SheetBody {
                 let tree = body.tree();
                 tree.node_by_key(key).map(|id| tree.rect(id))
             }
+            SheetBody::Kept(body) => {
+                let tree = body.tree();
+                tree.node_by_key(key).map(|id| tree.rect(id))
+            }
         }
     }
 
@@ -1821,7 +1915,7 @@ impl SheetBody {
             SheetBody::TrayMenu(body) => body.depth() > 0,
             SheetBody::TrayOverflow(body) => body.takes_escape(),
             SheetBody::Workspaces(body) => body.takes_escape(),
-            SheetBody::Page(_) | SheetBody::Mission(_) => false,
+            SheetBody::Page(_) | SheetBody::Kept(_) | SheetBody::Mission(_) => false,
         }
     }
 
@@ -1840,6 +1934,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayMenu(_) => false,
         }
@@ -1860,6 +1955,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_) => None,
         }
     }
@@ -1894,6 +1990,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_) => false,
         }
     }
@@ -1913,6 +2010,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_) => None,
         }
     }
@@ -1929,6 +2027,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -1947,6 +2046,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -1964,6 +2064,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -1981,6 +2082,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -2001,6 +2103,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
+            | SheetBody::Kept(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -2018,6 +2121,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
+            | SheetBody::Kept(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -2034,6 +2138,7 @@ impl SheetBody {
             | SheetBody::Peripherals(_)
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
+            | SheetBody::Kept(_)
             | SheetBody::Workspaces(_)
             | SheetBody::TrayOverflow(_)
             | SheetBody::TrayMenu(_) => None,
@@ -2052,6 +2157,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayMenu(_) => None,
         }
@@ -2069,6 +2175,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_) => None,
         }
@@ -2087,6 +2194,7 @@ impl SheetBody {
             | SheetBody::Storage(_)
             | SheetBody::Page(_)
             | SheetBody::Workspaces(_)
+            | SheetBody::Kept(_)
             | SheetBody::Mission(_)
             | SheetBody::TrayOverflow(_) => None,
         }
@@ -2175,6 +2283,7 @@ impl SheetBody {
             SheetBody::TrayOverflow(body) => body.input(ev, now),
             SheetBody::TrayMenu(body) => body.input(ev, now),
             SheetBody::Mission(body) => body.input(ev, now),
+            SheetBody::Kept(body) => body.input(ev, now),
         }
     }
 
@@ -2209,6 +2318,7 @@ impl SheetBody {
             SheetBody::Workspaces(body) => body.sync(theme, now, measure),
             SheetBody::TrayOverflow(body) => body.sync(theme, now, measure),
             SheetBody::TrayMenu(body) => body.sync(theme, now, measure),
+            SheetBody::Kept(body) => body.set_theme(theme, now),
             SheetBody::Mission(body) => {
                 let themed = body.set_theme(theme, now);
                 let fitted = body.fit(now, measure);
@@ -2676,6 +2786,7 @@ mod workspaces_tests {
             .iter()
             .all(|p| p.rect.x.is_finite() && p.rect.w.is_finite() && p.rect.w >= 0.0));
         let view = body.shown_view(now);
-        assert!(format!("{view:?}").len() < 200_000);
+        // The whole title would be 5 MB of it.
+        assert!(format!("{view:?}").len() < 400_000);
     }
 }

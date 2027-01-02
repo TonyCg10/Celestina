@@ -1,6 +1,7 @@
 //! The Apariencia page as the approved preview draws it: a card for the
-//! wallpaper (the board of outputs, the grid of pictures, the fit and the
-//! folder) and one for the text size and reduced motion.
+//! wallpaper (the board of outputs, the grid of pictures, the fit, its
+//! brightness and the folder), one for the screen's corners and others for the
+//! shape, the text and motion and the scrolling.
 //!
 //! Built from the base controls only. The one thing that is not the
 //! preview's: the folder is a field in its row, not a button that opens a
@@ -14,19 +15,21 @@ use celestina_app::{
     Glide, Key, Rect, View, ViewCx,
 };
 use celestina_settings::{
-    AnimationSpeed, ContentChange, EdgeHeight, Feel, ScrollEdgeMode, ShadeStrength,
+    shell_file::BRIGHTNESS_MAX, AnimationSpeed, ContentChange, CornerRadius, EdgeHeight, Feel,
+    ScrollEdgeMode, ShadeStrength,
 };
 
 use celestina_app_kit::grid::GridLayout;
-use celestina_paint::{Role, TextStyle, Weight};
+use celestina_paint::{Color, Role, TextStyle, Weight};
 use celestina_tokens::generated::{border, control};
 use celestina_ui::{view, DrawPart, DrawShape, Ink};
 use taffy::{FlexWrap, JustifyContent, LengthPercentage, LengthPercentageAuto};
 
 use super::{
-    bounce_key, content_change_key, density_key, edge_height_key, edge_key, fit_key, folder_key,
-    grid_retry_key, height_level, level, motion_key, output_key, press_key, retry_key,
-    roundness_key, scale_key, shade_key, shade_level, speed_key, tile_key,
+    bounce_key, brightness_key, brightness_level, brightness_steps, content_change_key,
+    corner_level, corner_radius_key, corners_fullscreen_key, density_key, edge_height_key,
+    edge_key, fit_key, folder_key, grid_retry_key, height_level, level, motion_key, output_key,
+    press_key, retry_key, roundness_key, scale_key, shade_key, shade_level, speed_key, tile_key,
     wallpaper::{Shown, Slot},
     Page, DENSITIES, FITS, FOLDER_FIELD, ROUNDNESSES, SCALES,
 };
@@ -104,12 +107,31 @@ fn grid(key: Key, tiles: Vec<View>, columns: usize, gap: f32) -> View {
     view::col(key).gap(gap).padding(gap).children(rows)
 }
 
+/// Black over a `tile` whose picture is shown at `percent` brightness.
+fn shade_over(tile: (f32, f32), round: f32, percent: u8) -> View {
+    let black = Ink {
+        literal: Some(Color(0, 0, 0, 1.0)),
+        ..Ink::of(Role::Canvas)
+    };
+    let alpha = 1.0 - f32::from(percent) / f32::from(BRIGHTNESS_MAX);
+    view::draw(
+        Key::named("shade"),
+        vec![DrawPart {
+            shape: DrawShape::Plate { radius: round },
+            ink: black.alpha(alpha),
+        }],
+    )
+    .size(tile.0, tile.1)
+    .absolute(0.0, 0.0)
+}
+
 /// An output of the board: its picture in a 16:9 tile with the accent ring
 /// when it is the one being chosen for, and its name.
 fn output_item(
     index: usize,
     name: &str,
     picture: Option<ImageHandle>,
+    brightness: u8,
     selected: bool,
     cx: &ViewCx<'_>,
 ) -> View {
@@ -154,6 +176,9 @@ fn output_item(
                 .at_once()
                 .absolute(0.0, 0.0),
         );
+        if brightness < BRIGHTNESS_MAX {
+            node = node.child(shade_over(tile, round, brightness));
+        }
     }
     let label = if selected {
         text_style(
@@ -193,7 +218,9 @@ fn board(page: &Page, cx: &ViewCx<'_>) -> View {
                     ThumbState::Ready(handle) => Some(handle),
                     ThumbState::Loading | ThumbState::Failed => None,
                 });
-            output_item(index, name, picture, current.as_deref() == Some(name), cx)
+            let brightness = page.brightness_of(name);
+            let selected = current.as_deref() == Some(name);
+            output_item(index, name, picture, brightness, selected, cx)
         })
         .collect();
     let mut node = view::row(Key::named("cuprita-appearance-board"))
@@ -340,6 +367,22 @@ fn fit_row(page: &Page, cx: &ViewCx<'_>) -> View {
     )
 }
 
+/// The brightness of the picture of the output picked on the board; none
+/// without an output.
+fn brightness_row(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
+    let percent = page.brightness_of(&page.current_output()?);
+    Some(px_row(
+        Key::named("cuprita-appearance-brightness-row"),
+        true,
+        copy::WALLPAPER_BRIGHTNESS,
+        brightness_key(),
+        brightness_level(percent),
+        brightness_steps(),
+        format!("{percent} %"),
+        cx,
+    ))
+}
+
 fn wallpaper_section(page: &Page, cx: &ViewCx<'_>) -> View {
     let rows = match page.state.wallpaper() {
         None => vec![
@@ -371,6 +414,7 @@ fn wallpaper_section(page: &Page, cx: &ViewCx<'_>) -> View {
                 rows.push(board(page, cx));
             }
             rows.push(fit_row(page, cx));
+            rows.extend(brightness_row(page, cx));
             rows.push(folder_row(page, true, cx));
             rows
         }
@@ -512,6 +556,7 @@ fn position<T: PartialEq>(all: &[T], chosen: T) -> usize {
 #[allow(clippy::too_many_arguments)]
 fn px_row(
     key: Key,
+    separated: bool,
     title: &str,
     control: Key,
     at: u8,
@@ -541,7 +586,7 @@ fn px_row(
     );
     control_row(
         key,
-        true,
+        separated,
         title,
         None,
         vec![slider(control, &spec, true, cx), text],
@@ -563,6 +608,7 @@ fn scroll_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
     if appearance.scroll_edge != ScrollEdgeMode::None {
         rows.push(px_row(
             Key::named("cuprita-appearance-edge-height-row"),
+            true,
             copy::SCROLL_EDGE_HEIGHT,
             edge_height_key(),
             height_level(appearance.scroll_edge_height),
@@ -574,6 +620,7 @@ fn scroll_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
     if appearance.scroll_edge == ScrollEdgeMode::Shade {
         rows.push(px_row(
             Key::named("cuprita-appearance-shade-row"),
+            true,
             copy::SCROLL_SHADE,
             shade_key(),
             shade_level(appearance.scroll_shade),
@@ -583,6 +630,42 @@ fn scroll_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
         ));
     }
     Some(section(3, copy::SCROLLING, rows, cx))
+}
+
+/// The screen's corners, one choice for every output.
+fn screen_section(page: &Page, cx: &ViewCx<'_>) -> Option<View> {
+    let corners = page.state.appearance()?.corners;
+    let radius = corners.radius.get();
+    let value = if radius == 0 {
+        copy::CORNERS_STRAIGHT.to_owned()
+    } else {
+        format!("{radius} px")
+    };
+    let curve = px_row(
+        Key::named("cuprita-appearance-corner-radius-row"),
+        false,
+        copy::CORNER_CURVE,
+        corner_radius_key(),
+        corner_level(corners.radius),
+        level(CornerRadius::MAX, CornerRadius::MIN, CornerRadius::STEP),
+        value,
+        cx,
+    );
+    let switch = check_capsule(
+        corners_fullscreen_key(),
+        corners.over_fullscreen,
+        radius > 0,
+        cx,
+    );
+    let fullscreen = control_row(
+        Key::named("cuprita-appearance-corners-fullscreen-row"),
+        true,
+        copy::CORNERS_FULLSCREEN,
+        Some(copy::CORNERS_FULLSCREEN_DETAIL),
+        vec![switch],
+        cx,
+    );
+    Some(section(4, copy::SCREEN, vec![curve, fullscreen], cx))
 }
 
 /// The page while nothing has been read: each card says so.
@@ -628,6 +711,8 @@ pub fn page(page: &Page, cx: &ViewCx<'_>) -> View {
         let mut sections: Vec<View> = shape_section(page, cx).into_iter().collect();
         sections.extend(text_section(page, cx));
         sections.extend(scroll_section(page, cx));
+        sections.extend(screen_section(page, cx));
+        // Last: its pictures follow the cards.
         sections.push(wallpaper_section(page, cx));
         sections
     };

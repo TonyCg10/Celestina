@@ -21,12 +21,12 @@ use celestina_ui::{Interaction, Key, Tree, UiEvent};
 use celestina_wayland::InputEvent;
 
 pub use runner::{run, Detached, Runner};
-pub use view::{divider_key, list_size, menu_key, view};
+pub use view::{list_size, menu_key, view};
 
 use crate::{copy, popup_input::menu_events};
 
 /// The menu's width, logical px.
-pub const MENU_W: f32 = crate::widths::MENU_SHORT;
+pub const MENU_W: f32 = crate::widths::MENU_TILES;
 
 /// What a row asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,7 +152,7 @@ impl CaptureAction {
         }
     }
 
-    /// The key of the tools mode that does the same, shown at the row's end.
+    /// The key of the tools mode that does the same, shown on its piece.
     #[must_use]
     pub fn hint(self, recording: bool) -> &'static str {
         match self {
@@ -299,6 +299,11 @@ impl CaptureCore {
         self.tree.paint(painter, now);
     }
 
+    /// The tree, for the sheet to paint its tiles one by one.
+    pub fn tree_mut(&mut self) -> &mut Tree {
+        &mut self.tree
+    }
+
     /// The menu's tree (the sheet reads its subtitle's place from it).
     #[must_use]
     pub fn tree(&self) -> &Tree {
@@ -326,6 +331,7 @@ mod tests {
     use celestina_wayland::Modifiers;
 
     use super::*;
+    use crate::sheet::tile;
 
     const DOWN: u32 = 0xff54;
     const RETURN: u32 = 0xff0d;
@@ -387,27 +393,34 @@ mod tests {
     }
 
     #[test]
-    fn the_list_is_240_by_470_with_the_rows_in_the_preview_order() {
+    fn the_menu_is_346_by_396_with_its_pieces_in_the_preview_order() {
         let theme = Theme::dark();
         let core = core(false);
-        assert_eq!(core.size(), (240.0, 470.0));
+        assert_eq!(core.size(), (346.0, 396.0));
         let card = rect_of(&core, menu_key());
-        assert_eq!((card.w, card.h), (240.0, 470.0));
+        assert_eq!((card.w, card.h), core.size());
         let subtitle = rect_of(&core, crate::sheet::subtitle::row_key());
-        let mut y = subtitle.y + subtitle.h;
-        for (n, group) in CaptureAction::groups(false).into_iter().enumerate() {
-            if n > 0 {
-                let divider = rect_of(&core, divider_key(n));
-                assert_eq!((divider.y, divider.h), (y, 1.0 + 2.0 * theme.spacing.xs));
-                y += divider.h;
+        let mut y = subtitle.y + subtitle.h + tile::GAP;
+        let [shots, records, tools] = CaptureAction::groups(false);
+        for line in std::iter::once(shots).chain(records.chunks(2)) {
+            let tiles: Vec<Rect> = line.iter().map(|a| rect_of(&core, a.key())).collect();
+            for r in &tiles {
+                assert_eq!((r.y, r.h), (y, tile::TALL_H));
+                // Thirds of the width, on whole pixels.
+                assert!((r.w - tiles[0].w).abs() <= 1.0, "{tiles:?}");
             }
-            for action in group {
-                let row = rect_of(&core, action.key());
-                assert_eq!((row.y, row.h), (y, theme.row_height), "{action:?}");
-                y += row.h;
+            for pair in tiles.windows(2) {
+                assert_eq!(pair[1].x, pair[0].x + pair[0].w + tile::GAP);
             }
+            assert_eq!(tiles[0].x, theme.spacing.sm);
+            y += tile::TALL_H + tile::GAP;
         }
-        assert_eq!(y + theme.spacing.sm, 470.0, "the card ends under the ruler");
+        for action in tools {
+            let r = rect_of(&core, action.key());
+            assert_eq!((r.y, r.w, r.h), (y, tile::BUBBLE, tile::BUBBLE));
+        }
+        y += tile::BUBBLE;
+        assert_eq!(y + theme.spacing.sm, 396.0, "it ends under the bubbles");
         let all: Vec<CaptureAction> = CaptureAction::groups(false)
             .into_iter()
             .flatten()
@@ -417,22 +430,86 @@ mod tests {
     }
 
     #[test]
-    fn every_label_and_its_key_letter_fit_the_row() {
-        let theme = Theme::dark();
+    fn every_name_fits_its_tile_whole() {
         for recording in [false, true] {
             let core = core(recording);
-            for action in CaptureAction::groups(recording).into_iter().flatten() {
-                let row = rect_of(&core, action.key());
-                let label = rect_of(&core, view::label_key(*action));
-                if action.hint(recording).is_empty() {
-                    assert!(core.node_rect(view::hint_key(*action)).is_none());
-                    continue;
-                }
-                let hint = rect_of(&core, view::hint_key(*action));
-                let text_w = 7.0 * action.label(recording).chars().count() as f32;
-                assert!(label.w >= text_w, "{action:?}: {} < {text_w}", label.w);
-                assert!(label.x + label.w <= hint.x, "{action:?}");
-                assert_eq!(hint.x + hint.w, row.x + row.w - theme.spacing.md);
+            let [shots, records, tools] = CaptureAction::groups(recording);
+            for action in shots.iter().chain(records) {
+                let id = core.tree.node_by_key(action.key()).expect("a tile");
+                let words = core
+                    .tree
+                    .child_keyed(id, Key::named("tile-lines"))
+                    .expect("its name");
+                let (tile, words) = (core.tree.rect(id), core.tree.rect(words));
+                let label = action.label(recording);
+                let (first, rest) = label.split_once(' ').unwrap_or((label, ""));
+                let longest = first.chars().count().max(rest.chars().count());
+                assert!(words.w >= 7.0 * longest as f32, "{action:?}: {words:?}");
+                assert!(
+                    words.x >= tile.x && words.x + words.w <= tile.x + tile.w,
+                    "{action:?}: {words:?} in {tile:?}"
+                );
+            }
+            // Every piece still says its whole name.
+            for action in shots.iter().chain(records).chain(tools) {
+                let name = core.tree.label_of(action.key()).map(|l| l.as_str());
+                let (label, key) = (action.label(recording), action.hint(recording));
+                let want = if key.is_empty() {
+                    label.to_owned()
+                } else {
+                    format!("{label} {key}")
+                };
+                assert_eq!(name, Some(want.as_str()));
+            }
+            every_letter_is_its_own_and_clear(&core, recording);
+        }
+    }
+
+    /// Each piece carries its action's letter; on a tile it stays inside and
+    /// covers neither the icon nor the name.
+    fn every_letter_is_its_own_and_clear(core: &CaptureCore, recording: bool) {
+        fn find(v: &celestina_ui::View, key: Key) -> Option<&celestina_ui::View> {
+            if v.key == key {
+                return Some(v);
+            }
+            v.children.iter().find_map(|c| find(c, key))
+        }
+        fn rect_of(
+            core: &CaptureCore,
+            id: celestina_ui::NodeId,
+            key: &'static str,
+        ) -> Option<Rect> {
+            let child = core.tree.child_keyed(id, Key::named(key));
+            child.map(|c| core.tree.rect(c))
+        }
+        let shown = view::view(&Theme::dark(), recording);
+        let [shots, records, tools] = CaptureAction::groups(recording);
+        for action in shots.iter().chain(records).chain(tools) {
+            let piece = find(&shown, action.key()).expect("a piece");
+            let letter = find(piece, Key::named(tile::KEY_LETTER)).map(|v| match &v.kind {
+                celestina_ui::ViewKind::Text { text, .. } => text.as_str(),
+                _ => "",
+            });
+            let hint = action.hint(recording);
+            assert_eq!(letter, (!hint.is_empty()).then_some(hint), "{action:?}");
+        }
+        for action in shots.iter().chain(records) {
+            let id = core.tree.node_by_key(action.key()).expect("a tile");
+            let Some(corner) = core.tree.child_keyed(id, Key::named(tile::KEY_CORNER)) else {
+                continue;
+            };
+            let letter = rect_of(core, corner, tile::KEY_LETTER).expect("a letter");
+            let tile = core.tree.rect(id);
+            assert!(
+                letter.x >= tile.x && letter.x + letter.w < tile.x + tile.w,
+                "{action:?}: {letter:?} in {tile:?}"
+            );
+            for other in ["tile-icon", "tile-lines"] {
+                let other = rect_of(core, id, other).expect("content");
+                let apart = letter.x >= other.x + other.w
+                    || letter.y + letter.h <= other.y
+                    || other.x >= letter.x + letter.w;
+                assert!(apart, "{action:?}: {letter:?} over {other:?}");
             }
         }
     }
@@ -440,7 +517,7 @@ mod tests {
     #[test]
     fn while_recording_the_record_group_is_the_stop_row_alone() {
         let core = core(true);
-        assert_eq!(core.size(), (240.0, 350.0));
+        assert_eq!(core.size(), (346.0, 300.0));
         assert!(core.node_rect(CaptureAction::RecordFocused.key()).is_none());
         assert_eq!(CaptureAction::Record.label(true), copy::CAPTURE_STOP);
         assert_eq!(CaptureAction::Record.icon(true), "circle-stop");

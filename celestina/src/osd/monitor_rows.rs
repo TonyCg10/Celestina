@@ -1,6 +1,6 @@
 //! The monitor list of the brightness sheet (CEL-I-003): with two monitors or
 //! more, the sheet's subtitle (CEL-D-008), a slider at the mean level that
-//! sets every monitor with a reading, a divider, and one compact row per monitor (its
+//! sets every monitor with a reading, and, after a gap, one compact row per monitor (its
 //! name, its slider, its percent). With one monitor the sheet is the single
 //! slider of old and none of this is built.
 //!
@@ -36,8 +36,8 @@ use crate::{
 pub const MONITOR_NAME_W: f32 = 96.0;
 /// The width of a monitor's percent column, logical px.
 pub const MONITOR_PERCENT_W: f32 = 38.0;
-/// The divider's height, logical px.
-pub const DIVIDER_H: f32 = 1.0;
+/// What the gap before the rows has over the card's own two, logical px.
+pub const ROWS_GAP: f32 = 1.0;
 
 /// A monitor's row as the sheet lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,7 +68,7 @@ pub fn mean_level(levels: &[Option<u8>]) -> Option<u8> {
 
 /// The body's size when it lists `rows` monitors: the sheet's width, the space
 /// above and below as a level body has it, and the heading, the slider, the
-/// divider and the rows (which touch each other), a small gap between those
+/// extra gap and the rows (which touch each other), a small gap between those
 /// four.
 #[must_use]
 pub fn monitors_size(theme: &Theme, rows: usize) -> (f32, f32) {
@@ -78,7 +78,7 @@ pub fn monitors_size(theme: &Theme, rows: usize) -> (f32, f32) {
             + theme.spacing.md
             + SUBTITLE_H
             + SLIDER_H
-            + DIVIDER_H
+            + ROWS_GAP
             + rows as f32 * compact_h(theme)
             + 3.0 * theme.spacing.sm,
     )
@@ -313,11 +313,7 @@ pub fn monitors_card(
         .gap(theme.spacing.sm)
         .child(level_subtitle(theme, Kind::Brightness, levels))
         .child(level_slider(Control::AllMonitors, mean, None, None, cx))
-        .child(
-            view::row(Key::named("level-monitors-divider"))
-                .height(DIVIDER_H)
-                .fill(Role::Divider),
-        )
+        .child(view::row(Key::named("level-monitors-divider")).height(ROWS_GAP))
         .child(view::col(Key::named("level-monitors")).children(rows))
 }
 

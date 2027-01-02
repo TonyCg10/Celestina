@@ -26,7 +26,7 @@ use crate::{
     },
     slider::{self, SliderPaint},
     tree::{intersect, NodeId, Scope, Slot, Tree, Visit},
-    view::{unit, DrawPart, DrawShape, Ink, ShadeAxis, TextFit, ViewKind},
+    view::{unit, DrawPart, DrawShape, Ink, ShadeAxis, TextFit, Tile, ViewKind},
     Key,
 };
 
@@ -119,6 +119,8 @@ impl Tree {
         };
         let h = self.highlight;
         let quiet = self.held_of(slot.key).is_some_and(|held| held.quiet);
+        // A bubble lightens whole.
+        let quiet = quiet || slot.tile == Some(Tile::Bubble);
         let (hovered, pressed) = (
             !quiet && h.hovered == Some(id),
             !quiet && h.pressed == Some(id),
@@ -323,7 +325,13 @@ impl Tree {
         painter.theme().clone()
     }
 
-    fn paint_scoped(&mut self, painter: &mut Painter, now: Instant, scope: Scope, hidden: &[Key]) {
+    pub(crate) fn paint_scoped(
+        &mut self,
+        painter: &mut Painter,
+        now: Instant,
+        scope: Scope,
+        hidden: &[Key],
+    ) {
         let theme = self.shape(painter, now);
         let base = match scope {
             Scope::Inside(root) => self.slide_of(root, now),
@@ -754,7 +762,7 @@ impl Tree {
             if clip_of(&slot.kind, slot.clip, rect).is_some() {
                 painter.pop_clip();
             }
-            if self.rings(id, slot.key) {
+            if self.rings(id, slot.key) && !self.pieced.borrow().contains(&id) {
                 let radius = match slot.kind {
                     ViewKind::Box { radius, .. } | ViewKind::Draw { radius, .. } => radius,
                     // A slider's ring is a pill around the whole control.

@@ -175,7 +175,7 @@ fn the_rows_of_the_scrolled_page_fit() {
                 )
         })
     };
-    let mut faults = check_fit(&build, (440.0, 1200.0));
+    let mut faults = check_fit(&build, (crate::island::state::PAGE_SIZE.0 + 40.0, 1200.0));
     // The page is the Island's: the room beside it is the wallpaper.
     faults.retain(|fault| !matches!(fault, FitFault::At { fault, .. } if matches!(**fault, FitFault::EmptySide { .. })));
     assert_eq!(faults, vec![]);

@@ -13,9 +13,9 @@ use taffy::JustifyContent;
 use super::view::centred;
 
 /// A round button's side, logical px.
-pub const ROUND: f32 = 28.0;
+pub const ROUND: f32 = 40.0;
 /// Its glyph's side.
-pub const GLYPH: f32 = 16.0;
+pub const GLYPH: f32 = 18.0;
 
 /// What a round button draws.
 #[derive(Clone, Copy, Debug)]
@@ -64,7 +64,7 @@ pub fn round_button(cx: &ViewCx<'_>, button: Round) -> View {
     } else if button.on {
         (Role::Accent, Role::AccentInk)
     } else {
-        (Role::ControlFill, Role::TextHi)
+        (Role::RowHover, Role::TextHi)
     };
     let glyph_key = Key::named(&format!("header-glyph:{}", button.name));
     let glyph = match button.glyph {
@@ -74,10 +74,15 @@ pub fn round_button(cx: &ViewCx<'_>, button: Round) -> View {
     let mut circle = centred(view::row(button.key))
         .size(ROUND, ROUND)
         .radius(ROUND / 2.0)
-        .fill(fill)
         .label(button.name)
-        .child(glyph);
+        .child(glyph)
+        .child(crate::sheet::tile::name(cx.theme, button.name, ROUND))
+        .tile(celestina_ui::Tile::Bubble);
+    circle.style.flex_shrink = 0.0;
     circle.style.justify_content = JustifyContent::CENTER;
+    if button.on || button.danger {
+        circle = circle.fill(fill);
+    }
     if button.enabled {
         circle = circle.interactive().plate(Plate::Row).focusable();
     } else {

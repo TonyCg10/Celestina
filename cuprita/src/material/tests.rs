@@ -266,6 +266,7 @@ fn each_cards_reset_restores_only_its_group() {
             Group::Refraction => format!("{:?}", m.refraction),
             Group::Contrast => format!("{:?}", m.contrast),
             Group::Plates => format!("{:?}", m.plates),
+            Group::Halo => format!("{:?}", m.halo),
             Group::Text => format!("{:?}", m.text),
             Group::Colors => format!("{:?}", m.colors),
         };
@@ -446,8 +447,8 @@ fn the_page_has_no_unlabelled_icon_control() {
     let view = surface.build(&look, &tree, Instant::now(), |cx| bench.page.view(cx));
     let labels = celestina_app::controls::icon_labels(&view);
     assert!(labels.unlabelled.is_empty(), "{:?}", labels.unlabelled);
-    // Six resets.
-    assert_eq!(labels.labelled, 6);
+    // Seven resets.
+    assert_eq!(labels.labelled, 7);
 }
 
 #[test]
@@ -615,6 +616,7 @@ fn the_shapes_card_is_gone() {
             Group::Refraction,
             Group::Contrast,
             Group::Plates,
+            Group::Halo,
             Group::Text,
             Group::Colors,
         ]

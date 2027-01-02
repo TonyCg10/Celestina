@@ -6,7 +6,7 @@ use std::sync::{Mutex, MutexGuard};
 use celestina_settings::material::range;
 use celestina_settings::{
     load_material, render_niri_material, save, save_material, write_niri_material_to, Appearance,
-    Material, Roundness,
+    CornerRadius, Material, Roundness, ScreenCorners,
 };
 
 static ENVIRONMENT: Mutex<()> = Mutex::new(());
@@ -198,12 +198,49 @@ layer-rule {
         }
     }
 }
+
+layer-rule {
+    match namespace="^celestina-panel$"
+
+    background-effect {
+        falloff-from "shapes"
+        falloff-inner 9.0
+        falloff-outer 210.0
+        falloff-blur 10.0
+        falloff-shadow 0.1
+    }
+}
 "##;
+
+fn straight() -> ScreenCorners {
+    ScreenCorners::default()
+}
+
+#[test]
+fn the_screen_corners_block_is_written_only_for_curved_corners() {
+    let text = |radius, over_fullscreen| {
+        let corners = ScreenCorners {
+            radius: CornerRadius::new(radius),
+            over_fullscreen,
+        };
+        render_niri_material(&Material::default(), Roundness::Current, corners)
+    };
+    // An older compositor rejects the block, so straight corners leave nothing.
+    assert_eq!(text(0, true), GOLDEN);
+    assert_eq!(
+        text(24, false),
+        format!("{GOLDEN}\nscreen-corners {{\n    radius 24\n}}\n")
+    );
+    assert_eq!(
+        text(48, true),
+        format!("{GOLDEN}\nscreen-corners {{\n    radius 48\n    over-fullscreen\n}}\n")
+    );
+}
 
 #[test]
 fn the_default_kdl_is_the_golden_text() {
     assert_eq!(
-        render_niri_material(&Material::default(), Roundness::Current),
+        render_niri_material(&Material::default(), Roundness::Current, straight()),
         GOLDEN
     );
 }
@@ -214,7 +251,7 @@ fn the_kdl_follows_the_values_and_clamps_them() {
     value.glass.passes = 3.0;
     value.contrast.knee_enabled = false;
     value.contrast.knee_ceiling = 5.0;
-    let text = render_niri_material(&value, Roundness::Current);
+    let text = render_niri_material(&value, Roundness::Current, straight());
     assert!(text.contains("passes 3\n"));
     assert!(text.contains("knee false\n"));
     assert!(text.contains("knee-ceiling 0.42\n"));
@@ -226,18 +263,23 @@ fn the_kdl_is_written_atomically_only_when_it_changes_and_only_into_an_existing_
     let home = Home::new("kdl");
     let directory = home.root.join("niri");
     let file = directory.join("celestina-material.kdl");
-    assert!(write_niri_material_to(&file, &Material::default(), Roundness::Current).is_err());
+    assert!(
+        write_niri_material_to(&file, &Material::default(), Roundness::Current, straight())
+            .is_err()
+    );
     assert!(!directory.exists());
 
     std::fs::create_dir_all(&directory).expect("niri directory");
-    write_niri_material_to(&file, &Material::default(), Roundness::Current).expect("written");
+    write_niri_material_to(&file, &Material::default(), Roundness::Current, straight())
+        .expect("written");
     assert_eq!(std::fs::read_to_string(&file).expect("file"), GOLDEN);
     let before = std::fs::metadata(&file)
         .expect("meta")
         .modified()
         .expect("time");
     std::thread::sleep(std::time::Duration::from_millis(20));
-    write_niri_material_to(&file, &Material::default(), Roundness::Current).expect("again");
+    write_niri_material_to(&file, &Material::default(), Roundness::Current, straight())
+        .expect("again");
     assert_eq!(
         std::fs::metadata(&file)
             .expect("meta")
@@ -247,7 +289,7 @@ fn the_kdl_is_written_atomically_only_when_it_changes_and_only_into_an_existing_
     );
     let mut value = Material::default();
     value.glass.brightness = 0.7;
-    write_niri_material_to(&file, &value, Roundness::Current).expect("changed");
+    write_niri_material_to(&file, &value, Roundness::Current, straight()).expect("changed");
     assert!(std::fs::read_to_string(&file)
         .expect("file")
         .contains("brightness 0.7\n"));
@@ -310,7 +352,7 @@ fn the_two_rules_carry_their_own_liquid_and_share_the_plates() {
     value.shell.passes = 5.0;
     value.shell.offset = 3.5;
     value.shell.refraction.reach = 10.0;
-    let text = render_niri_material(&value, Roundness::Current);
+    let text = render_niri_material(&value, Roundness::Current, straight());
     let (windows, layers) = text.split_once("layer-rule").expect("two rules");
     assert!(windows.contains(" passes 2\n") && windows.contains(" offset 2.5\n"));
     assert!(!windows.contains(" passes 5\n") && !windows.contains(" offset 3.5\n"));
@@ -342,7 +384,7 @@ fn the_kdl_follows_roundness() {
         (Roundness::Soft, "20.8", "13.0"),
         (Roundness::Current, "32.0", "20.0"),
     ] {
-        let text = render_niri_material(&Material::default(), roundness);
+        let text = render_niri_material(&Material::default(), roundness, straight());
         assert!(
             text.contains(&format!("geometry-corner-radius {window}\n")),
             "{text}"
@@ -357,7 +399,7 @@ fn the_kdl_follows_roundness() {
 
 #[test]
 fn the_rule_matches_every_first_party_layer() {
-    let text = render_niri_material(&Material::default(), Roundness::Current);
+    let text = render_niri_material(&Material::default(), Roundness::Current, straight());
     let pattern = text
         .split_once("match namespace=\"")
         .and_then(|(_, rest)| rest.split_once('"'))

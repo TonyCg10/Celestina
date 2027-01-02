@@ -47,7 +47,10 @@ use crate::{
     },
     bar,
     bubbles::{self, Bubbles, BubblesHandle, BubblesNews},
-    capture::windows::{link::ShotsLink, ShotReply},
+    capture::{
+        ink::{InkLink, InkReply, InkRequest},
+        windows::{link::ShotsLink, ShotReply},
+    },
     catcher::{self, Catchers},
     clipboard::{
         verbs::ClipboardVerb, worker::ClipboardEvent, ClipboardDuty, ClipboardMessage,
@@ -391,6 +394,22 @@ impl Islands {
         slot.island.window_shot(reply).then_some(slot.surface)
     }
 
+    /// The captures the menus that just opened need for their ink.
+    pub fn take_ink_requests(&mut self) -> Vec<InkRequest> {
+        self.slots
+            .iter_mut()
+            .filter_map(|slot| slot.island.take_ink_request())
+            .collect()
+    }
+
+    /// Hands `reply` to the Island whose opening awaits it; the surface to
+    /// redraw, or `None` when none does and the reply is dropped.
+    pub fn menu_ink(&mut self, reply: &InkReply, shadow: f32) -> Option<SurfaceId> {
+        self.slots
+            .iter_mut()
+            .find_map(|slot| slot.island.menu_ink(reply, shadow).then_some(slot.surface))
+    }
+
     /// Every Island's part of the pictures that needs no frame
     /// ([`Island::settle_window_shots`]): the textures to free, and the
     /// earliest time to settle again.
@@ -558,6 +577,13 @@ impl Islands {
             .iter_mut()
             .find(|s| s.output == output)
             .map(|s| &mut s.island)
+    }
+
+    /// The Island that shows the minimized windows, or will once what it
+    /// shows has closed.
+    fn kept_open(&self) -> Option<SurfaceId> {
+        let open = self.slots.iter().find(|slot| slot.island.kept_open());
+        open.map(|slot| slot.surface)
     }
 
     /// Lends `output`'s capsule to the notices surface, or takes it back;
@@ -1066,6 +1092,8 @@ pub struct App {
     /// The window-shot worker of the mini mission control, started at the
     /// first order for it (CEL-D-023).
     shots: ShotsLink,
+    /// The capture an opening menu's ink waits for.
+    ink: InkLink,
     /// Window-picture textures that wait for the painter to be free.
     dead_textures: Vec<PixmapId>,
     /// The timer that settles the window pictures again, and when it is due:
@@ -1203,6 +1231,7 @@ impl App {
             overview: OverviewSlot::default(),
             outputs: Vec::new(),
             shots: ShotsLink::default(),
+            ink: InkLink::default(),
             dead_textures: Vec::new(),
             shot_timer: None,
         }
@@ -3549,6 +3578,7 @@ impl App {
                 IslandAction::Drag { what, serial } => self.drag_out(what, serial, ctl),
                 IslandAction::Privacy(act) => self.privacy_action(act),
                 IslandAction::KeptWindows => self.post(Message::KeptOpen(surface)),
+                IslandAction::Kept(act) => self.kept_act(act, surface),
                 IslandAction::Clipboard(verb) => self.clipboard_verb(&Verb::Clipboard(verb)),
                 IslandAction::PhoneMedia(kind) => self.phone_media(kind),
                 IslandAction::Phone(action) => self.phone_action(action),
@@ -4614,6 +4644,31 @@ impl App {
         true
     }
 
+    /// Asks for the captures the menus that just opened need for their ink.
+    /// One that cannot be asked, or under a locked session, is answered as
+    /// failed at once.
+    fn carry_out_ink(&mut self) {
+        for request in self.islands.take_ink_requests() {
+            let opening = request.opening;
+            let sender = self.sender.get().filter(|_| !self.session_locked);
+            let asked = sender.is_some_and(|sender| {
+                let live = crate::capture::ink::Live(sender.clone());
+                self.ink
+                    .ask(request, &live)
+                    .inspect_err(|err| tracing::warn!(%err, "menu ink: no worker"))
+                    .is_ok()
+            });
+            if !asked {
+                // The Island draws the next frame while it waits.
+                let reply = InkReply {
+                    opening,
+                    grid: None,
+                };
+                self.islands.menu_ink(&reply, self.material.halo.shadow);
+            }
+        }
+    }
+
     /// The window pictures' part after an input, a message or a frame, which
     /// needs no frame of the Islands' or the thumbnails': an opening a menu left
     /// ends now, the textures of menus and thumbnails that have gone are
@@ -4726,6 +4781,7 @@ impl App {
     /// locked surface may get no frame), the openings end, the Islands redraw
     /// and the thumbnails close.
     fn drop_window_shots(&mut self, ctl: &mut RuntimeCtl<'_>) {
+        self.ink.cancel();
         let freed = drop_all_shots(&mut self.islands, &mut self.shots, Instant::now());
         let changed = !freed.is_empty();
         self.dead_textures.extend(freed);
@@ -5908,7 +5964,6 @@ impl Shell for App {
                 if let Some(surface) = self.islands.surface_on(info.id) {
                     Self::redraw_surfaces(ctl, &[surface]);
                 }
-                self.kept_under(Some(info.id));
                 // The keymap surface is as tall as its output allows.
                 if let Some(surface) = self.keymaps.surface_on(info.id) {
                     if let Some(mut surface) = ctl.surface(surface) {
@@ -6019,9 +6074,6 @@ impl Shell for App {
                 // Island still exists to say so.
                 self.islands.leave_for_removal(output);
                 self.carry_out_openings();
-                if self.kept.scrim().is_some_and(|open| open.output == output) {
-                    self.close_kept(ctl);
-                }
                 // Its keymap surface went with the output.
                 self.keymaps.remove_output(output);
                 let gone = self.islands.remove_output(output);
@@ -6273,36 +6325,6 @@ impl Shell for App {
             }
             return;
         }
-        if self.kept.scrim().is_some_and(|k| k.catcher == cx.surface) {
-            match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
-                Some(Ok(mut painter)) => {
-                    // Nothing is painted: a transparent buffer maps it.
-                    painter.begin(cx.size, cx.scale as f32, false);
-                    painter.end();
-                    // Without it a press beside the thumbnails passes through.
-                    cx.ctl
-                        .set_input_region(&[celestina_wayland::Rect::whole(cx.size)]);
-                }
-                _ => cx.ctl.request_redraw(),
-            }
-            return;
-        }
-        if self.kept.scrim().is_some_and(|k| k.surface == cx.surface) {
-            let painter = self.painter.clone();
-            match painter.as_ref().map(|p| p.try_borrow_mut()) {
-                Some(Ok(mut painter)) => {
-                    self.ask_kept(|kept, with| kept.frame(cx, &mut painter, with));
-                }
-                _ => {
-                    tracing::warn!("the painter is in use; the thumbnails' frame is skipped");
-                    cx.ctl.request_redraw();
-                }
-            }
-            // The frame is drawn and the painter free: a texture the upload
-            // could not keep is freed now.
-            self.settle_window_shots();
-            return;
-        }
         if self.keymaps.owns(cx.surface) {
             match self.painter.as_ref().map(|p| p.try_borrow_mut()) {
                 Some(Ok(mut painter)) => {
@@ -6330,6 +6352,7 @@ impl Shell for App {
         if self.live_due.is_some_and(|at| at <= cx.now) {
             self.post(Message::LiveDue);
         }
+        self.fill_kept(cx.surface);
         let claimed = self.prompt_claims_keyboard();
         let (Some(shared), Some(island)) =
             (self.painter.as_ref(), self.islands.get_mut(cx.surface))
@@ -6391,9 +6414,9 @@ impl Shell for App {
         // After the Island's frame, which let the keyboard go once the menu
         // had left: the command finds the window that had the focus.
         self.carry_out_captures();
+        self.carry_out_ink();
         self.settle_window_shots();
         self.follow_lent_row(cx.surface);
-        self.kept_under(self.islands.output_of(cx.surface));
         // The Island may have another shape at rest, or a page.
         self.follow_drop_areas();
         self.watch_pages();
@@ -6456,7 +6479,7 @@ impl Shell for App {
             }
             return;
         }
-        if self.kept_input(&ev, ctl) || self.drop_input(&ev, ctl) {
+        if self.drop_input(&ev, ctl) {
             return;
         }
         match ev {
@@ -7044,6 +7067,14 @@ impl Shell for App {
                 }
             }
             Message::Captured(reply) => self.overview_captured(reply, ctl),
+            // A reply for an opening that ended is dropped.
+            Message::MenuInk(reply) => {
+                self.ink.replied(reply.opening);
+                let shadow = self.material.halo.shadow;
+                if let Some(surface) = self.islands.menu_ink(&reply, shadow) {
+                    Self::redraw_surfaces(ctl, &[surface]);
+                }
+            }
             // A reply for an opening no Island waits for is dropped.
             Message::WindowShot(reply) => {
                 if let Some(surface) = self.islands.window_shot(reply) {
@@ -7083,9 +7114,6 @@ impl Shell for App {
                 self.apply_unresponsive(out);
             }
             Message::KeptOpen(island) => self.open_kept(island, ctl),
-            Message::KeptClose => {
-                self.close_kept(ctl);
-            }
             Message::NiriMode(mode) => {
                 if mode != self.binding_mode {
                     tracing::debug!(?mode, "niri: the binding mode changed");

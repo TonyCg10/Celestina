@@ -18,6 +18,7 @@ use celestina_tokens::{
 use crate::color::Color;
 use crate::contrast::{mix, ratio, readable, states, WHITE};
 use crate::shadow::Shadow;
+use crate::text::{bare_weight, MAX_WEIGHT, MIN_WEIGHT};
 
 /// How far a hover or press fill is from its rest, as a WCAG ratio.
 const STATE_RATIO: f32 = 1.15;
@@ -333,6 +334,8 @@ pub struct TextWeights {
     pub title: u16,
     /// `Weight::Label`.
     pub label: u16,
+    /// `Weight::Bare`.
+    pub bare: u16,
     /// The tracking of `Weight::Label`, in em.
     pub label_tracking_em: f32,
 }
@@ -942,6 +945,7 @@ impl Theme {
                 body: m.text_weight,
                 title: m.text_weight,
                 label: m.text_weight,
+                bare: bare_weight(m.text_weight),
                 label_tracking_em: 0.0,
             },
             control: ControlMetrics {
@@ -1089,13 +1093,17 @@ impl Theme {
             display: window::DISPLAY,
         };
         let shift = i32::from(m.text_weight) - i32::from(type_scale::WEIGHT_BODY);
-        let moved = |w: u16| u16::try_from((i32::from(w) + shift).clamp(100, 900)).unwrap_or(w);
+        let moved = |w: u16| {
+            u16::try_from((i32::from(w) + shift).clamp(MIN_WEIGHT.into(), MAX_WEIGHT.into()))
+                .unwrap_or(w)
+        };
         theme.type_base = base;
         theme.type_scale = base;
         theme.weights = TextWeights {
             body: moved(window::WEIGHT_BODY),
             title: moved(window::WEIGHT_TITLE),
             label: moved(window::WEIGHT_LABEL),
+            bare: bare_weight(moved(window::WEIGHT_TITLE)),
             label_tracking_em: window::LABEL_TRACKING_EM,
         };
         theme.button_text_base = base.body;
@@ -1969,6 +1977,7 @@ mod tests {
                 body: 500,
                 title: 500,
                 label: 500,
+                bare: 700,
                 label_tracking_em: 0.0
             }
         );
@@ -1984,6 +1993,18 @@ mod tests {
     }
 
     #[test]
+    fn the_bare_weight_follows_the_persons_text_weight() {
+        for (own, shell, window) in [(400, 600, 700), (500, 700, 800), (850, 900, 900)] {
+            let m = MaterialStyle {
+                text_weight: own,
+                ..MaterialStyle::default()
+            };
+            assert_eq!(Theme::with_material(&m).weights.bare, shell, "{own}");
+            assert_eq!(Theme::for_window(&m).weights.bare, window, "{own}");
+        }
+    }
+
+    #[test]
     fn window_theme_has_the_window_ladder() {
         let t = Theme::for_window(&MaterialStyle::default());
         assert_eq!(
@@ -1996,6 +2017,7 @@ mod tests {
                 body: 500,
                 title: 600,
                 label: 650,
+                bare: 800,
                 label_tracking_em: 0.05
             }
         );

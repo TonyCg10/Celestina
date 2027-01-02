@@ -9,11 +9,10 @@ use celestina_paint::{Role, Weight};
 use celestina_shell::phone::{Media, Phone as Device, PhoneState};
 use celestina_ui::{view, Key, View};
 
-use super::{activity::truncate_title, note_list, PageCx, PageView};
+use super::{activity::truncate_title, fixed_page, note_list, PageCx, PageView};
 use crate::{
     copy,
     island::{
-        state::PAGE_SIZE,
         view::{centred, text_style},
         IslandAction,
     },
@@ -134,8 +133,8 @@ impl PageView for Phone {
         view::col(Key::named("phone-page")).child(rows)
     }
 
-    fn wants(&self, _: &PageCx<'_>) -> (f32, f32) {
-        PAGE_SIZE
+    fn wants(&self, cx: &PageCx<'_>) -> (f32, f32) {
+        fixed_page(cx.theme)
     }
 }
 
@@ -318,6 +317,7 @@ mod tests {
                 month_offset: 0,
                 places: None,
                 utc_offset: 0,
+                clock: "",
                 clipboard: &crate::island::pages::clipboard::NO_CLIPBOARD,
                 connectivity: &crate::connectivity::state::ConnectivityState::default(),
                 media: &crate::island::pages::media::NO_MEDIA,
@@ -444,10 +444,10 @@ mod tests {
     }
 
     #[test]
-    fn the_page_asks_for_the_default_size() {
+    fn the_page_asks_for_a_fixed_height() {
         assert_eq!(
             super::super::wants_of(&Phone, None, (760.0, 560.0)),
-            PAGE_SIZE
+            super::super::fixed_page(&celestina_paint::Theme::dark())
         );
         assert_eq!(Phone.title(), copy::PAGE_PHONE);
     }

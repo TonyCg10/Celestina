@@ -777,6 +777,32 @@ where
     Ok(serde_json::from_value(raw).unwrap_or_default())
 }
 
+/// The least of its brightness a wallpaper can be shown at, percent.
+pub const BRIGHTNESS_MIN: u8 = 10;
+/// The picture as it is; the default, and never written.
+pub const BRIGHTNESS_MAX: u8 = 100;
+/// The brightness values are multiples of this.
+pub const BRIGHTNESS_STEP: u8 = 5;
+
+/// `value` held inside the brightness range, on the nearest step.
+fn brightness_step(value: f64) -> u8 {
+    let step = f64::from(BRIGHTNESS_STEP);
+    ((value / step).round() * step).clamp(f64::from(BRIGHTNESS_MIN), f64::from(BRIGHTNESS_MAX))
+        as u8
+}
+
+fn lenient_brightness<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, u8>, D::Error> {
+    Ok(match Value::deserialize(deserializer)? {
+        Value::Object(entries) => entries
+            .into_iter()
+            .filter_map(|(key, value)| Some((key, brightness_step(value.as_f64()?))))
+            .collect(),
+        _ => BTreeMap::new(),
+    })
+}
+
 /// What the person chose for the wallpaper.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -790,9 +816,34 @@ pub struct WallpaperSettings {
     /// Output name to file name inside the folder.
     #[serde(deserialize_with = "lenient_outputs")]
     pub outputs: BTreeMap<String, String>,
+    /// Output name to the brightness its picture is shown at, percent; an
+    /// output at [`BRIGHTNESS_MAX`] has no entry.
+    #[serde(
+        deserialize_with = "lenient_brightness",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub brightness: BTreeMap<String, u8>,
 }
 
 impl WallpaperSettings {
+    /// The brightness `output`'s picture is shown at, percent.
+    #[must_use]
+    pub fn brightness_of(&self, output: &str) -> u8 {
+        self.brightness
+            .get(output)
+            .map_or(BRIGHTNESS_MAX, |value| brightness_step(f64::from(*value)))
+    }
+
+    /// Sets `output`'s brightness; [`BRIGHTNESS_MAX`] removes its entry.
+    pub fn set_brightness(&mut self, output: &str, percent: u8) {
+        let percent = brightness_step(f64::from(percent));
+        if percent == BRIGHTNESS_MAX {
+            self.brightness.remove(output);
+        } else {
+            self.brightness.insert(output.to_owned(), percent);
+        }
+    }
+
     fn clamped(mut self) -> Self {
         self.folder = self.folder.filter(|folder| {
             let bytes = folder.as_os_str().as_encoded_bytes();
@@ -804,6 +855,13 @@ impl WallpaperSettings {
             .outputs
             .into_iter()
             .filter(|(key, file)| plain_name(key) && plain_name(file))
+            .take(MAX_OUTPUTS)
+            .collect();
+        self.brightness = self
+            .brightness
+            .into_iter()
+            .map(|(key, value)| (key, brightness_step(f64::from(value))))
+            .filter(|(key, value)| plain_name(key) && *value < BRIGHTNESS_MAX)
             .take(MAX_OUTPUTS)
             .collect();
         self
@@ -1135,6 +1193,32 @@ pub enum WriteOutcome {
     Failed,
 }
 
+/// Holds a per-output map to [`MAX_OUTPUTS`]: a new output past the cap is the
+/// one refused; entries the person already has are never evicted to make room
+/// for it.
+fn keep_room<V>(
+    current: &BTreeMap<String, V>,
+    wanted: &mut BTreeMap<String, V>,
+    valid: impl Fn(&str, &V) -> bool,
+) {
+    let mut room = MAX_OUTPUTS.saturating_sub(
+        wanted
+            .keys()
+            .filter(|key| current.contains_key(*key))
+            .count(),
+    );
+    wanted.retain(|key, value| {
+        if current.contains_key(key) {
+            return true;
+        }
+        if room > 0 && valid(key, value) {
+            room -= 1;
+            return true;
+        }
+        false
+    });
+}
+
 /// The settings this shell is running with, and the one way they change.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Store {
@@ -1163,27 +1247,16 @@ impl Store {
     pub fn stage(&self, change: impl FnOnce(&mut Settings)) -> Pending {
         let mut wanted = self.current.clone();
         change(&mut wanted);
-        // A new output past the cap is the one refused; entries the person
-        // already has are never evicted to make room for it.
-        let current = &self.current.wallpaper.outputs;
-        let mut room = MAX_OUTPUTS.saturating_sub(
-            wanted
-                .wallpaper
-                .outputs
-                .keys()
-                .filter(|key| current.contains_key(*key))
-                .count(),
+        keep_room(
+            &self.current.wallpaper.outputs,
+            &mut wanted.wallpaper.outputs,
+            |key, file| plain_name(key) && plain_name(file),
         );
-        wanted.wallpaper.outputs.retain(|key, file| {
-            if current.contains_key(key) {
-                return true;
-            }
-            if room > 0 && plain_name(key) && plain_name(file) {
-                room -= 1;
-                return true;
-            }
-            false
-        });
+        keep_room(
+            &self.current.wallpaper.brightness,
+            &mut wanted.wallpaper.brightness,
+            |key, value| plain_name(key) && *value < BRIGHTNESS_MAX,
+        );
         Pending {
             wanted: wanted.clamped(),
         }
@@ -1845,6 +1918,39 @@ mod tests {
         let text = String::from_utf8(bytes.clone()).expect("utf8");
         assert!(text.contains("\"on\"") && text.contains("\"off\""));
         assert_eq!(Settings::from_bytes(&bytes), Some(settings));
+    }
+
+    #[test]
+    fn brightness_is_read_leniently_and_clamped() {
+        let read = Settings::from_bytes(
+            br#"{"wallpaper":{"brightness":{"A":70,"B":3,"C":250,"D":"dim","E":72.6,
+                "F":100,"G":99,".h":50,"I":null,"J":-5}}}"#,
+        )
+        .expect("readable");
+        let kept: Vec<(&str, u8)> = read
+            .wallpaper
+            .brightness
+            .iter()
+            .map(|(key, value)| (key.as_str(), *value))
+            .collect();
+        assert_eq!(kept, [("A", 70), ("B", 10), ("E", 75), ("J", 10)]);
+        assert_eq!(read.wallpaper.brightness_of("A"), 70);
+        assert_eq!(read.wallpaper.brightness_of("C"), BRIGHTNESS_MAX);
+        let wrong = Settings::from_bytes(br#"{"wallpaper":{"brightness":[70]}}"#);
+        assert!(wrong.is_some_and(|s| s.wallpaper.brightness.is_empty()));
+    }
+
+    #[test]
+    fn full_brightness_leaves_no_entry_and_the_rest_round_trips() {
+        let mut settings = Settings::default();
+        settings.wallpaper.set_brightness("DP-1", 70);
+        let text = settings.to_bytes().expect("serialize");
+        assert_eq!(Settings::from_bytes(&text), Some(settings.clone()));
+        settings.wallpaper.set_brightness("DP-1", 100);
+        // The OSD table has a `brightness` of its own.
+        let json: Value =
+            serde_json::from_slice(&settings.to_bytes().expect("serialize")).expect("json");
+        assert!(json["wallpaper"].get("brightness").is_none(), "{json}");
     }
 
     #[test]

@@ -34,7 +34,9 @@ pub const DOT_GAP: f32 = 4.0;
 /// The weather's condition icon in the capsule.
 pub const WEATHER_ICON: f32 = 16.0;
 /// The page's title row.
-pub const TITLE_ROW_H: f32 = 32.0;
+pub const TITLE_ROW_H: f32 = 40.0;
+/// The room under the page's body, over its tabs.
+const BODY_GAP: f32 = 6.0;
 /// The height of a legacy text button: the title row's and the sites SC4
 /// leaves alone (the session menu, the keyring prompt). The Island's own
 /// buttons are
@@ -272,7 +274,7 @@ pub enum PageHead<'a> {
 /// `h - chrome_height` for its content.
 #[must_use]
 pub fn chrome_height(theme: &Theme) -> f32 {
-    2.0 * theme.spacing.lg + TITLE_ROW_H + tabs::TABS_H + 2.0 * theme.spacing.sm
+    2.0 * theme.spacing.lg + TITLE_ROW_H + tabs::TABS_H + 2.0 * theme.spacing.sm + BODY_GAP
 }
 
 /// The height of the body of a page `height` tall with `lead` px kept at its
@@ -337,30 +339,27 @@ pub fn page_with_card(
     let title = view::text(
         Key::named("title"),
         title,
-        text_style(
-            theme.type_scale.title,
-            Weight::Semibold,
-            false,
-            Role::TextHi,
-        ),
-    )
-    .grow();
+        text_style(theme.type_scale.title, Weight::Bare, false, Role::TextHi),
+    );
     let seconds = view::text(
         Key::named("page-clock"),
         clock,
-        text_style(
-            theme.type_scale.row_title,
-            Weight::Regular,
-            true,
-            Role::TextLo,
-        ),
+        text_style(theme.type_scale.row_title, Weight::Bare, true, Role::TextLo),
     );
     let title_row = centred(view::row(Key::named("title-row")))
         .height(TITLE_ROW_H)
         .gap(theme.spacing.sm)
-        .children(back)
-        .child(title)
-        .child(seconds)
+        .children(back.map(|b| b.tile(celestina_ui::Tile::Bubble)))
+        .child(
+            centred(view::row(Key::named("title-bare")))
+                .height(TITLE_ROW_H)
+                .gap(theme.spacing.md)
+                .padding_xy(theme.spacing.xs, 0.0)
+                .child(title)
+                .child(seconds)
+                .tile(celestina_ui::Tile::Bare),
+        )
+        .child(view::spacer(Key::named("title-space")).grow())
         .children(buttons);
     let body_w = (size.0 - 2.0 * theme.spacing.lg).max(0.0);
     let body_h = body_height(theme, size.1, lead);
@@ -380,8 +379,8 @@ pub fn page_with_card(
         .gap(theme.spacing.sm)
         .children(card)
         .child(title_row)
-        .child(body)
-        .child(tabs::tabs(theme, open, body_w))
+        .child(body.margin(0.0, 0.0, BODY_GAP, 0.0))
+        .child(tabs::tabs(open, body_w))
 }
 
 /// The widest a page sheet gets, logical px: the Island page's width.
@@ -722,8 +721,9 @@ mod tests {
         let tree = page_at(0.0);
         let root = rect_of(&tree, Key::named("page-root"));
         assert_eq!((root.x, root.y, root.w, root.h), (170.0, 8.0, 420.0, 300.0));
-        let clock = rect_of(&tree, Key::named("page-clock"));
-        assert_eq!(clock.x + clock.w, root.x + root.w - theme.spacing.lg);
+        // The title and the clock are written on the left, on no glass.
+        let title = rect_of(&tree, Key::named("title"));
+        assert_eq!(title.x, root.x + theme.spacing.lg + theme.spacing.xs);
         assert!(tree.node_by_key(Key::named("close")).is_none());
         let body = rect_of(&tree, Key::named("body"));
         let probe = rect_of(&tree, Key::named("probe"));
@@ -816,7 +816,10 @@ mod tests {
         let v = page_sheet(&theme, &face, "Red", content(), (100.0, 100.0), None);
         let sub = &v.children[0];
         assert_eq!(sub.key, crate::sheet::subtitle::row_key());
-        let kinds: Vec<Key> = sub.children.iter().map(|c| c.key).collect();
+        // Icon and title are one piece of bare text.
+        let bare = &sub.children[0];
+        assert_eq!(bare.tile, Some(celestina_ui::Tile::Bare));
+        let kinds: Vec<Key> = bare.children.iter().map(|c| c.key).collect();
         assert_eq!(
             kinds,
             [
@@ -824,7 +827,7 @@ mod tests {
                 crate::sheet::subtitle::text_key()
             ]
         );
-        let ViewKind::Text { text, .. } = &sub.children[1].kind else {
+        let ViewKind::Text { text, .. } = &bare.children[1].kind else {
             panic!("the subtitle's second node is its text");
         };
         assert_eq!(text, "Red");
@@ -834,7 +837,7 @@ mod tests {
             text: Some("CPU 23% · RAM 41%".to_owned()),
         };
         let v = page_sheet(&theme, &face, "Sistema", content(), (100.0, 100.0), None);
-        let ViewKind::Text { text, .. } = &v.children[0].children[1].kind else {
+        let ViewKind::Text { text, .. } = &v.children[0].children[0].children[1].kind else {
             panic!("the subtitle's second node is its text");
         };
         assert_eq!(text, "Sistema");
