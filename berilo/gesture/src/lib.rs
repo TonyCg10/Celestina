@@ -7,6 +7,14 @@ const STEP: f32 = 16.0;
 /// How much the longer axis must beat the other: a reading near 45 degrees
 /// says nothing, so a rounded corner adds no turn of its own.
 const DOMINANCE: f32 = 1.5;
+/// The least reach of each arm of a `>` or `<` sideways, and its least height.
+const CHEVRON: f32 = 32.0;
+/// The least height of an arm for its width: a flat there-and-back is no `>`.
+const SLANT: f32 = 0.35;
+/// The most: a long downward stroke that bows is no `>`.
+const STEEP: f32 = 2.5;
+/// The most one arm may reach beyond the other.
+const LOPSIDED: f32 = 2.0;
 /// The least travel between two points kept of the trail, and the most kept.
 const TRAIL_STEP: f32 = 3.0;
 const TRAIL_MAX: usize = 512;
@@ -24,6 +32,10 @@ pub enum Gesture {
     Reload,
     NewTab,
     CloseTab,
+    /// `>`: the page's own next page.
+    NextPage,
+    /// `<`: the page's own previous page.
+    PrevPage,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,6 +115,34 @@ impl Stroke {
         }
     }
 
+    /// `>` or `<`: out to a tip half way and back, drawn down or up.
+    fn chevron(&self) -> Option<Gesture> {
+        let (first, last) = (*self.trail.first()?, *self.trail.last()?);
+        let rise = last.1 - first.1;
+        if rise.abs() < CHEVRON {
+            return None;
+        }
+        [(1.0, Gesture::NextPage), (-1.0, Gesture::PrevPage)]
+            .into_iter()
+            .find_map(|(side, gesture)| {
+                let tip = self
+                    .trail
+                    .iter()
+                    .copied()
+                    .max_by(|a, b| (a.0 * side).total_cmp(&(b.0 * side)))?;
+                let half = (tip.1 - first.1) / rise;
+                let reach = |from: (f32, f32)| (tip.0 - from.0) * side;
+                let arm = |from: (f32, f32)| {
+                    let (wide, high) = (reach(from), (tip.1 - from.1).abs());
+                    wide >= CHEVRON && (SLANT * wide..=STEEP * wide).contains(&high)
+                };
+                let even =
+                    reach(first).max(reach(last)) <= LOPSIDED * reach(first).min(reach(last));
+                ((0.25..=0.75).contains(&half) && even && arm(first) && arm(last))
+                    .then_some(gesture)
+            })
+    }
+
     /// Whether it travelled far enough to be a gesture and no click.
     pub fn armed(&self) -> bool {
         self.armed
@@ -121,6 +161,10 @@ impl Stroke {
     /// What the path spells now; `None` for a path with no action.
     pub fn gesture(&self) -> Option<Gesture> {
         use Direction::{Down, Left, Right, Up};
+        // Its slants read as no direction, or as one: the shape goes first.
+        if let Some(chevron) = self.chevron() {
+            return Some(chevron);
+        }
         Some(match self.directions.as_slice() {
             [Left] => Gesture::Back,
             [Right] => Gesture::Forward,
@@ -325,6 +369,11 @@ mod tests {
             (vec![(200.0, -20.0)], Some(Gesture::Forward)),
             (vec![(0.0, -120.0), (4.0, 120.0)], Some(Gesture::Reload)),
             (vec![(6.0, 120.0)], Some(Gesture::NewTab)),
+            // Bowed or leaning strokes are no `>`.
+            (vec![(35.0, 125.0), (-35.0, 125.0)], Some(Gesture::NewTab)),
+            (vec![(-40.0, 200.0), (40.0, 200.0)], Some(Gesture::NewTab)),
+            (vec![(-35.0, 70.0), (150.0, 60.0)], Some(Gesture::CloseTab)),
+            (vec![(-35.0, 90.0), (130.0, 48.0)], Some(Gesture::CloseTab)),
             (vec![(0.0, 120.0), (120.0, 0.0)], Some(Gesture::CloseTab)),
             // A rounded corner adds no turn.
             (
@@ -335,6 +384,24 @@ mod tests {
             (vec![(120.0, 120.0)], None),
             (vec![(0.0, 120.0), (-120.0, 0.0)], None),
             (vec![(0.0, 120.0), (120.0, 0.0), (0.0, -120.0)], None),
+        ];
+        for (legs, gesture) in cases {
+            assert_eq!(drawn(&legs), Verdict::Gesture(gesture), "{legs:?}");
+        }
+    }
+
+    #[test]
+    fn a_chevron_turns_the_page() {
+        let cases = [
+            (vec![(80.0, 80.0), (-80.0, 80.0)], Some(Gesture::NextPage)),
+            (vec![(-80.0, 80.0), (80.0, 80.0)], Some(Gesture::PrevPage)),
+            // Drawn upwards, and wide or tall ones.
+            (vec![(80.0, -80.0), (-80.0, -80.0)], Some(Gesture::NextPage)),
+            (vec![(100.0, 50.0), (-100.0, 50.0)], Some(Gesture::NextPage)),
+            (vec![(-50.0, 110.0), (50.0, 110.0)], Some(Gesture::PrevPage)),
+            // There and back flat, and a straight slant, are none.
+            (vec![(120.0, 8.0), (-120.0, 8.0)], None),
+            (vec![(90.0, 90.0)], None),
         ];
         for (legs, gesture) in cases {
             assert_eq!(drawn(&legs), Verdict::Gesture(gesture), "{legs:?}");

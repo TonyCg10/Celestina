@@ -29,6 +29,7 @@ pub enum Shortcut {
     Back,
     Forward,
     Reload,
+    ImageZoom,
 }
 
 const ID_TAB_DIGIT: u16 = 10;
@@ -61,6 +62,7 @@ impl Shortcut {
             Shortcut::Back => 45,
             Shortcut::Forward => 46,
             Shortcut::Reload => 47,
+            Shortcut::ImageZoom => 48,
         }
     }
 
@@ -90,6 +92,7 @@ impl Shortcut {
             45 => Shortcut::Back,
             46 => Shortcut::Forward,
             47 => Shortcut::Reload,
+            48 => Shortcut::ImageZoom,
             _ => return None,
         })
     }
@@ -112,6 +115,7 @@ impl Shortcut {
             ShortcutId::Vault => Shortcut::Vault,
             ShortcutId::Finder => Shortcut::Finder,
             ShortcutId::Reader => Shortcut::Reader,
+            ShortcutId::ImageZoom => Shortcut::ImageZoom,
         }
     }
 

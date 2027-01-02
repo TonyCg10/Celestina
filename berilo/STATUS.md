@@ -55,6 +55,9 @@
   SponsorBlock (off from the factory); right-button mouse gestures; full-page capture opened in
   Selenita. The page work runs in Berilo's isolated world without `Runtime.enable` (BER-31; threat
   model 6.7 to 6.11). Not seen on screen, not run against a real site.
+- The `>` and `<` gestures go to the page's next and previous page; `Ctrl+Alt+I` pauses the image
+  zoom, and a small picture waits behind a spinner for its larger one (BER-36; threat model 6.17). Not
+  seen on screen, not run against a real site.
 - Menu rows send a page's, a link's or an image to a connected phone through Magnetita (BER-32;
   `berilo-phone`, threat model 6.12). Not seen on screen, not run against a phone.
 - A site's own button floats its video in a layer over everything (BER-32; `web/src/float.rs`, threat

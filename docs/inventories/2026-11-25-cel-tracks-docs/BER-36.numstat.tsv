@@ -1,0 +1,59 @@
+# BER-36 exact change inventory
+
+Base revision	5ba1d79c5888ade1a7f982d2ee6f43eaeb2ce807
+Pathspec	berilo/STATUS.md
+Pathspec	berilo/VALIDATION.md
+Pathspec	berilo/copy/src/lib.rs
+Pathspec	berilo/gesture/src/lib.rs
+Pathspec	berilo/paquetes/ampliador/ampliador.js
+Pathspec	berilo/settings-ui/src/keys.rs
+Pathspec	berilo/settings-ui/src/tests.rs
+Pathspec	berilo/settings/src/lib.rs
+Pathspec	berilo/settings/src/registry.rs
+Pathspec	berilo/settings/src/shortcuts.rs
+Pathspec	berilo/src/window.rs
+Pathspec	berilo/src/window/gesture.rs
+Pathspec	berilo/src/window/pager.js
+Pathspec	berilo/src/window/pager.rs
+Pathspec	berilo/src/window/pager_tests.rs
+Pathspec	berilo/src/window/viewer.rs
+Pathspec	berilo/src/window/viewer_tests.rs
+Pathspec	berilo/ui/src/lib.rs
+Pathspec	berilo/ui/src/tests.rs
+Pathspec	berilo/web/src/gesture.rs
+Pathspec	berilo/web/src/video.rs
+Pathspec	berilo/world/src/script.rs
+Pathspec	docs/evidence/2027-01-02-ber-36.md
+Pathspec	docs/inventories/2026-11-25-cel-tracks-docs/BER-36.numstat.tsv
+Pathspec	docs/plans/active/2026-11-25-cel-tracks-docs.md
+Pathspec	docs/superpowers/specs/2026-12-20-berilo-threat-model.md
+Calculation	tracked paths use git diff --numstat --no-renames; new paths use /dev/null
+Hashes	SHA-256 of final bytes
+
+added	deleted	content	path
+3	0	d16b4beb3e013aa9066d36b87d9c05c48b78709cadd7750ee188e12686ef12b9	berilo/STATUS.md
+27	0	48f38fa307cb7e1f293c4b80bf2419ac17fdcdfcf3a5ad5a41ae4a5dd2ee7174	berilo/VALIDATION.md
+9	1	5af1a01c4dc56bbbc404ffaa82c9ccdd8166d20ab15c47328527cf838549919e	berilo/copy/src/lib.rs
+67	0	557d73e2081896c67630d31f7fc5297dc618dde0dc066749dbf54af7d358aa90	berilo/gesture/src/lib.rs
+67	6	e186b29cdfc53bf1d34cabdeefb4c7bcb360d8d0e5d5a8fb9c5030dfe7f482d9	berilo/paquetes/ampliador/ampliador.js
+4	0	e8d6dc9805f0b76f4e0c3212def43c93e6a7b0fbf11c73c3c8b07b1f2845925e	berilo/settings-ui/src/keys.rs
+1	0	dc915218c1f549168877020fcfa696ee545e9b97c13adbb4b5eded80efa7ce11	berilo/settings-ui/src/tests.rs
+7	4	f723b6d0b87c841a7cf5183de59a599c34a639f86dfc689ebbfaf1c1d24a4312	berilo/settings/src/lib.rs
+1	0	9a6145090eddc8c73574873716ffd708286f5b055dc9a29b2a46d3dcfb396ac2	berilo/settings/src/registry.rs
+4	1	e59773ad840b4650ca207aa9d28ed0602b6bfa14b1fbd670fc6f27985f5bef1d	berilo/settings/src/shortcuts.rs
+11	0	57062f2b0d32cd87f8d1abd35e5b3bd158e1a970438291d3cfe27658faece125	berilo/src/window.rs
+4	0	528956452076df64e9b068f859f28fa376d7aea62924c91b1dcf0d50308a3ba9	berilo/src/window/gesture.rs
+108	0	5bfa6c2ce357faca61aa8600b5930260de2157121501f57e71e4278448201bc4	berilo/src/window/pager.js
+96	0	19959c16047d446a2ddfa3874d3eb850c0fd8400257c8e7e55aa8a79db7af126	berilo/src/window/pager.rs
+72	0	13e4006f4ba753cfffb49cc99a2e1723c1aa9ad27ecbca93fd924726b5c51cda	berilo/src/window/pager_tests.rs
+31	0	976271898338f2bf27a01d86d719e1fe8be2b5acdfcdf8720edda4ba0d14ef66	berilo/src/window/viewer.rs
+14	0	12653387571471a533fa731d8444744eb2960b4f62d0c42639f0a691ca5ff2ee	berilo/src/window/viewer_tests.rs
+3	0	a34b919c7d9c6043acec32cabf4c5b985851c9e39b3fbe2ae67bab997b4145c2	berilo/ui/src/lib.rs
+1	1	339602ef1943eafded6585be54c229b74c5e6b5d542e34401dc48b0f82d23f90	berilo/ui/src/tests.rs
+2	0	ff54cdb915654a75cf943dfd5813e6f444e2beb39c76d19163e513bda5490b19	berilo/web/src/gesture.rs
+32	7	71e8998c42c66150b28d5738dba6844a470b8c6824c1e4ef146bc8a2a6ce6c28	berilo/web/src/video.rs
+1	0	f9bd0d33495261c0b0bd308c1d3884bce7f1b3ec69e52cf6ce77e1a0a1e7c1aa	berilo/world/src/script.rs
+44	0	c8e3742f384ce1dacc0a4b6a5887c602763cce6a04f9ff65aa4f7c3fd08be103	docs/evidence/2027-01-02-ber-36.md
+59	0	self	docs/inventories/2026-11-25-cel-tracks-docs/BER-36.numstat.tsv
+1	0	4087534bf8470fe7151f79b58296e8bf1319b08e20a7c45f2443914fff04be5c	docs/plans/active/2026-11-25-cel-tracks-docs.md
+12	1	ba0ad1dbb720c0c14c98db0526f58b797ed0a191ac1eecb256caa0d075477876	docs/superpowers/specs/2026-12-20-berilo-threat-model.md

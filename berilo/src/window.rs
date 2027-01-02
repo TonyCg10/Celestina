@@ -105,6 +105,9 @@ pub use phone::watch_phones;
 mod page_translation;
 #[cfg(test)]
 mod page_translation_tests;
+mod pager;
+#[cfg(test)]
+mod pager_tests;
 mod popups;
 #[cfg(test)]
 mod popups_tests;
@@ -435,6 +438,9 @@ pub struct Browser<E: Host> {
     taken: focus_list::Taken,
     /// The frame whose image viewer is up, and the size keys held on it.
     viewer: Option<viewer::Viewer>,
+    /// The person paused the image zoom with its shortcut.
+    zoom_paused: bool,
+    pager: pager::Pager,
     /// The copy or save the viewer waits to hear about.
     viewer_job: Option<viewer::Job>,
     /// The picture asked for the clipboard, by the menu or the zoom.
@@ -567,6 +573,8 @@ impl<E: Host> Browser<E> {
             menu_field: None,
             taken: focus_list::Taken::default(),
             viewer: None,
+            zoom_paused: false,
+            pager: Default::default(),
             viewer_job: None,
             copy_wait: None,
             copy_serial: 0,
@@ -905,6 +913,7 @@ impl<E: Host> Browser<E> {
                     Effect::Gallery(click) => self.gallery_click(click, cx),
                     Effect::Capture(click) => self.capture_click(click, cx),
                     Effect::Zoom(step) => self.zoom_page(step),
+                    Effect::PauseZoom => self.pause_zoom(),
                     Effect::ImportScan => self.scan_import(),
                     Effect::ImportRun(browsers) => self.run_import(browsers),
                     Effect::Settings => {
@@ -1097,6 +1106,7 @@ impl<E: Host> Browser<E> {
         let now = Instant::now();
         self.arm_cookies();
         self.arm_reader();
+        self.arm_pager();
         self.arm_sponsor();
         self.arm_translation();
         self.arm_float();
@@ -1172,6 +1182,7 @@ impl<E: Host> Browser<E> {
                 redraw |= berilo_tabs::event_view(&event).is_some_and(|v| visible.contains(&v));
             }
             self.reader_heard(&event);
+            self.pager_heard(&event);
             self.sponsor_heard(&event, now);
             self.float_offer_heard(&event);
             self.focus_list_heard(&event);

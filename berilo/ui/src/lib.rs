@@ -179,6 +179,8 @@ pub fn k_dialog_profile() -> Key {
 /// touch the engine, the clock or the window.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
+    /// Pauses or resumes the image zoom until Berilo is closed.
+    PauseZoom,
     /// A press on the gallery card that the window acts on.
     Gallery(crate::web::gallery::Click),
     /// A press on the capture's capsule or cards.
@@ -919,6 +921,7 @@ impl Ui {
                 walk.into_iter().collect()
             }
             Shortcut::Reload => vec![Effect::Reload],
+            Shortcut::ImageZoom => vec![Effect::PauseZoom],
             Shortcut::Reserved => Vec::new(),
         }
     }

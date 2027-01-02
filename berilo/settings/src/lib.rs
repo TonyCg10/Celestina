@@ -244,10 +244,13 @@ impl Settings {
     pub fn combo(&self, id: ShortcutId) -> Option<Combo> {
         self.shortcuts.get(&id).copied().unwrap_or_else(|| {
             let factory = id.factory();
-            // The finder and reading mode came after people had keys of their
-            // own: one of theirs on these factory keys stays, and they have
-            // none.
-            let late = matches!(id, ShortcutId::Finder | ShortcutId::Reader);
+            // The finder, reading mode and the zoom's pause came after people
+            // had keys of their own: one of theirs on these factory keys
+            // stays, and they have none.
+            let late = matches!(
+                id,
+                ShortcutId::Finder | ShortcutId::Reader | ShortcutId::ImageZoom
+            );
             let taken = late && self.shortcuts.values().any(|c| *c == Some(factory));
             (!taken).then_some(factory)
         })

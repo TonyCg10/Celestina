@@ -474,7 +474,7 @@ a second from a frame, that frame is ignored until it navigates.
 
 Berilo to page: `config` (packages and their settings), `fill`, `fill-code` and
 `fill-user` (the user name alone) (7.5, 7.6), `paste` and `clipboard-answer` (6.3), screen frames (6.4),
-`viewer-size`, `viewer-words`, `viewer-do` (`pin`, `close`), `viewer-done` (`copied`, `saved`, `failed`,
+`viewer-size`, `viewer-words`, `viewer-do` (`pin`, `close`, `off`: the person paused the zoom, said to the viewer that is up and after the settings to one that asks), `viewer-done` (`copied`, `saved`, `failed`,
 `blob`), `zoom-settings` and `zoom-found` (6.5), `video-settings`, `gallery-find` (6.6) and `float-do` (6.13:
 `watch`, `play`, `mute` or `skip` with whole seconds), these two to the main frame. Nothing else. No reply or timing depends on whether the vault is unlocked or holds an item
 for the site: the key lights on `form` alone.
@@ -1155,6 +1155,17 @@ Tests: `only_the_two_reports_are_taken`, `a_report_over_a_bound_is_dropped`, `a_
 `what_the_page_does_not_take_is_seen`, `leaving_stops_the_translation`; in the CEF harness
 `field_values_are_never_sent`, `output_creates_no_element`, `see_original_restores_the_page`,
 `text_that_comes_later_is_given`, `a_long_page_is_given_in_messages`.
+
+### 6.17 Page turner
+
+The `>` and `<` mouse gestures (BER-36) go to the page's own next or previous page. A script of Berilo's
+runs in the isolated world (6.7) of the top page of views opened while `mouse_gestures` is on. To it: one word, `next` or
+`prev`, sent only from the person's gesture. From it: `ready` or `none`, taken from the top frame alone. It
+follows a `rel` link, the number beside the current one, or a link or pager button named so; never a
+button that submits a form, a carousel's control, or a first or last page; outside a pager, only a link
+named by a word that leads to another address. A `<link>` is followed only to `http(s)`. A page chooses where its own controls lead, so a hostile one gains nothing a
+click on them would not give it: no gesture is lent (`userGesture` is never set) and nothing of Berilo's is
+sent. `none` shows a capsule in Berilo's words.
 
 ## 7. Vault
 

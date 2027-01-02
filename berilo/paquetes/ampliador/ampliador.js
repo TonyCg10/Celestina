@@ -56,6 +56,12 @@
   // What came of a copy or a save, in place of the badge for a while.
   let note = "";
   let noteTimer = 0;
+  // Berilo's pause: said after its settings, which end it.
+  let paused = false;
+  // The spinner shown in the picture's place, until the larger one is here.
+  let waiting = null;
+  // Past the read of the page and Berilo's longest answer.
+  const HOLD_MAX = 7500;
 
   const say = (state) => document.dispatchEvent(new CustomEvent("berilo-viewer", { detail: state }));
   const send = (name, data) => document.dispatchEvent(new CustomEvent(name, { detail: JSON.stringify(data) }));
@@ -95,7 +101,7 @@
   const sync = () => {
     const now = !!shown && !typing();
     // The badge and the buttons: Berilo hears of neither while one types.
-    if (shown) for (const el of [shown.children[1], shown.lastChild]) el.style.visibility = now ? "visible" : "hidden";
+    if (shown) for (const el of [shown.children[1], shown.lastChild]) el.style.visibility = now || (waiting && el === shown.lastChild) ? "visible" : "hidden";
     if (now === open) return;
     open = now;
     clearInterval(beat);
@@ -330,6 +336,7 @@
       session.original = [w, h];
       dress(img);
       shown.replaceChild(img, shown.firstChild);
+      reveal();
       resize();
       tell();
       if (session.sent) send("berilo-zoom-used", { token: session.token, kind });
@@ -350,6 +357,40 @@
     img.addEventListener("error", () => done([0, 0]), { once: true });
   });
 
+  // A small picture is not shown first: a spinner waits in the badge.
+  const spin = () => {
+    const spinner = document.createElement("div");
+    spinner.setAttribute("role", "img");
+    spinner.setAttribute("aria-label", word("searching"));
+    Object.assign(spinner.style, {
+      width: "14px", height: "14px", borderRadius: "50%", boxSizing: "border-box",
+      border: "2px solid rgba(255,255,255,.3)", borderTopColor: "#fff",
+    });
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      spinner.animate({ rotate: ["0deg", "360deg"] }, { duration: 800, iterations: Infinity });
+    }
+    return spinner;
+  };
+  const hold = () => {
+    const box = shown;
+    waiting = { spinner: spin(), deadline: setTimeout(() => { if (shown === box) reveal(); }, HOLD_MAX) };
+    box.firstChild.style.display = "none";
+    label();
+    place();
+  };
+  const reveal = () => {
+    if (!waiting) return;
+    clearTimeout(waiting.deadline);
+    waiting = null;
+    if (!shown) return;
+    shown.firstChild.style.display = "block";
+    resize();
+    sync();
+    if (typing()) shown.lastChild.style.visibility = "hidden";
+  };
+  // Once what is queued has had its turn.
+  const settle = (session) => session.work.then(() => { if (current === session) reveal(); });
+
   const search = async (session, img, seen) => {
     const link = seen.link ? [{ url: seen.link, kind: "link" }] : [];
     const src = web(seen.src, img.baseURI);
@@ -360,15 +401,21 @@
       linked(seen),
       new Promise((done) => { wait = setTimeout(done, PAGE_WAIT, []); }),
     ]) : [];
-    [session.width, session.height] = await measure(shown.firstChild);
+    [session.width, session.height] = await measure(shown.querySelector("img"));
     if (current !== session) return clearTimeout(wait);
-    if (!wide) return queue(session, link.filter((c) => c.url !== seen.src));
+    // One that already fills the size asked for is shown while the search goes.
+    if (session.width && fit(session.width, session.height) < 1) reveal();
+    if (!wide) {
+      queue(session, link.filter((c) => c.url !== seen.src));
+      return settle(session);
+    }
     const set = largest(img);
     session.named = link.concat(set ? [{ url: set, kind: "srcset" }] : []).filter((c) => c.url !== src);
     // A picture that does not load has no size to ask with.
     if (!session.width || !session.height) {
       clearTimeout(wait);
-      return queue(session, session.named);
+      queue(session, session.named);
+      return settle(session);
     }
     const page = await reading;
     clearTimeout(wait);
@@ -386,6 +433,8 @@
       session.searching = false;
       label();
       queue(session, session.named);
+      // With no name to try, the small one stays hidden for a late answer.
+      if (session.named.length) settle(session);
     }, FOUND_WAIT);
   };
 
@@ -408,6 +457,7 @@
 
   const hide = () => {
     clearTimeout(timer);
+    reveal();
     if (shown) {
       drop(shown.firstChild);
       document.dispatchEvent(new CustomEvent("berilo-video-untarget"));
@@ -461,6 +511,11 @@
   };
   const label = () => {
     if (!shown) return;
+    if (waiting) {
+      // Nothing else is up: it shows while one types too.
+      shown.lastChild.style.visibility = "visible";
+      return shown.lastChild.replaceChildren(waiting.spinner);
+    }
     shown.lastChild.textContent = text();
     const [pause, copy, save, unpin] = shown.children[1].children;
     const kind = media();
@@ -577,7 +632,7 @@
     const real = e.isTrusted;
     timer = setTimeout(() => {
       const seen = see(img);
-      if (!seen.src) return;
+      if (!seen.src || paused) return;
       show(seen.src, img);
       if (!shown) return;
       token = (token + 1) >>> 0;
@@ -586,7 +641,10 @@
         sent: false, answered: false, done: false, work: Promise.resolve(),
       };
       // No original is looked for behind a video.
-      if (real && !video) search(current, img, seen);
+      if (real && !video) {
+        if (seen.link || (originals && seen.own)) hold();
+        search(current, img, seen);
+      }
     }, DELAY);
   }, true);
   document.addEventListener("pointerout", (e) => {
@@ -601,6 +659,7 @@
   });
   document.addEventListener("berilo-zoom-settings", (e) => {
     const asked = read(e);
+    paused = false;
     originals = asked.originals === true;
     linkedPage = asked.linked_page === true;
   });
@@ -617,11 +676,13 @@
       .filter((c) => c.url && KINDS.includes(c.kind));
     // Berilo answers https only; what the page itself names is tried after.
     queue(session, candidates.concat(session.named));
+    settle(session);
   });
   document.addEventListener("berilo-viewer-words", (e) => { words = read(e); label(); });
   document.addEventListener("berilo-viewer-do", (e) => {
     if (e.detail === "pin") pin(!pinned);
     if (e.detail === "close") hide();
+    if (e.detail === "off") { paused = true; hide(); }
   });
   document.addEventListener("berilo-viewer-done", (e) => {
     const failed = word("failed") + " \u00b7 G " + word("retry");

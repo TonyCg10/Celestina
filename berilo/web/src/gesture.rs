@@ -56,6 +56,8 @@ fn words(gesture: Option<Gesture>) -> (&'static str, &'static str) {
         Some(Gesture::Reload) => ("view-refresh", berilo_copy::RELOAD),
         Some(Gesture::NewTab) => ("plus", berilo_copy::NEW_TAB_GESTURE),
         Some(Gesture::CloseTab) => ("x", berilo_copy::CLOSE_TAB),
+        Some(Gesture::NextPage) => ("chevron-right", berilo_copy::NEXT_PAGE),
+        Some(Gesture::PrevPage) => ("chevron-left", berilo_copy::PREV_PAGE),
         None => ("info", berilo_copy::NO_GESTURE),
     }
 }

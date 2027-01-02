@@ -18,6 +18,7 @@ pub enum ShortcutId {
     Vault,
     Finder,
     Reader,
+    ImageZoom,
 }
 
 /// A key with its modifiers; a letter is kept in lower case.
@@ -184,7 +185,7 @@ impl Combo {
 }
 
 impl ShortcutId {
-    pub const ALL: [ShortcutId; 15] = [
+    pub const ALL: [ShortcutId; 16] = [
         Self::NewTab,
         Self::CloseTab,
         Self::NextTab,
@@ -200,6 +201,7 @@ impl ShortcutId {
         Self::Vault,
         Self::Finder,
         Self::Reader,
+        Self::ImageZoom,
     ];
 
     /// The combination of a fresh Berilo.
@@ -220,6 +222,7 @@ impl ShortcutId {
             Self::Vault => (u32::from(b'l'), true, true, false),
             Self::Finder => (u32::from(b'k'), true, false, false),
             Self::Reader => (u32::from(b'r'), true, false, true),
+            Self::ImageZoom => (u32::from(b'i'), true, false, true),
         };
         Combo {
             keysym,

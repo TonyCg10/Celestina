@@ -568,6 +568,7 @@ pub static ALL: &[Setting] = &[
     row!(2, key "key_vault" Vault),
     row!(2, key "key_finder" Finder),
     row!(2, key "key_reader" Reader),
+    row!(2, key "key_image_zoom" ImageZoom),
     row!(Shortcuts 3, "video", switch video_keys),
     row!(video Back, "media-skip-back"),
     row!(video Forward, "media-skip-forward"),

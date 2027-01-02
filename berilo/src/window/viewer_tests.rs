@@ -962,3 +962,17 @@ fn a_picture_is_taken_only_in_time_and_in_front() {
     assert!(!wait.takes(other, 7, Some(other), now));
     assert!(!wait.takes(view, 6, Some(view), now));
 }
+
+#[test]
+fn the_shortcut_pauses_the_zoom_until_it_is_pressed_again() {
+    let mut desk = Desk::new();
+    desk.viewer(ViewerState::Open);
+    let toggle = crate::prefs_ui::Shortcut::ImageZoom.id();
+    desk.b.browser.shortcut(toggle, &mut desk.b.main.cx());
+    // The viewer that is up is told to go, and a page that asks is told too.
+    desk.viewer(ViewerState::Ask);
+    assert_eq!(desk.sent("viewer-do"), ["\"off\"", "\"off\""]);
+    desk.b.browser.shortcut(toggle, &mut desk.b.main.cx());
+    desk.viewer(ViewerState::Ask);
+    assert_eq!(desk.sent("viewer-do").len(), 2, "no word after resuming");
+}

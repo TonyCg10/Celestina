@@ -140,6 +140,10 @@ impl<E: Host + 'static> Browser<E> {
             Gesture::Reload => vec![Effect::Reload],
             Gesture::NewTab => self.ui.shortcut(Shortcut::NewTab, &mut self.profile),
             Gesture::CloseTab => self.ui.shortcut(Shortcut::CloseTab, &mut self.profile),
+            Gesture::NextPage | Gesture::PrevPage => {
+                self.turn_page(gesture == Gesture::NextPage);
+                Vec::new()
+            }
         };
         self.apply(effects, cx);
     }

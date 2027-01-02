@@ -107,6 +107,13 @@ pub const RELOAD: &str = "Recargar";
 /// What a mouse gesture would do, where the bar has no words for it.
 pub const NEW_TAB_GESTURE: &str = "Pestaña nueva";
 pub const NO_GESTURE: &str = "Gesto sin acción";
+pub const NEXT_PAGE: &str = "Página siguiente";
+pub const PREV_PAGE: &str = "Página anterior";
+pub const NO_NEXT_PAGE: &str = "No encuentro la página siguiente";
+pub const NO_PREV_PAGE: &str = "No encuentro la página anterior";
+pub const ZOOM_PAUSED: &str = "Ampliador en pausa";
+pub const ZOOM_RESUMED: &str = "Ampliador activo";
+pub const ZOOM_OFF: &str = "El ampliador está apagado en Ajustes";
 pub const SEARCH_PLACEHOLDER: &str = "Busca o escribe una dirección";
 pub const SLEEP_SPACE: &str = "Dormir el espacio";
 pub const DOWNLOADS: &str = "Descargas";
@@ -1329,7 +1336,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "external_links" "Se abren en" "" ["Una pestaña de esta ventana", "Una ventana nueva", "Preguntar perfil"];
     "default_browser" "Navegador predeterminado" "" ["Hacer predeterminado"];
     "print" "Al imprimir" "El PDF se abre en Calcita" ["Abrir en Calcita", "Guardar en Descargas"];
-    "mouse_gestures" "Gestos con el botón derecho" "← atrás · → adelante · ↓ nueva · ↓→ cerrar" [];
+    "mouse_gestures" "Gestos con el botón derecho" "← atrás · → adelante · ↓ nueva · ↓→ cerrar · > siguiente · < anterior" [];
     "translate_offer" "Ofrecer traducir" "" [];
     "translate_to" "Idioma al que traducir" "El que se propone en páginas sin regla." [];
     "translate_always" "Añadir idioma" "" ["Añadir…"];
@@ -1446,6 +1453,7 @@ pub const SETTINGS_WORDS: &[Words] = words! {
     "key_vault" "Bóveda" "" [];
     "key_finder" "Buscador" "" [];
     "key_reader" "Modo lectura" "" [];
+    "key_image_zoom" "Pausar el ampliador" "" [];
     "video_keys" "Teclas de vídeo" "En cualquier vídeo, salvo escribiendo en un campo." [];
     "video_key_back" "Retroceder" "" [];
     "video_key_forward" "Avanzar" "" [];

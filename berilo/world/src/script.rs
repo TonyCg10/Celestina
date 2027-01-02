@@ -57,6 +57,7 @@ features! {
     Sponsor = "sponsor",
     Translate = "translate",
     Float = "float",
+    Pager = "pager",
 }
 
 /// Where a script goes.

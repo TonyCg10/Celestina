@@ -1,4 +1,4 @@
-//! The capsule that says what a video key did, over the top of the video: speed and skips. State and view.
+//! The capsule that says what a video key did, over the top of the video (speed and skips), or a short word of Berilo's over the page. State and view.
 
 use std::time::{Duration, Instant};
 
@@ -24,8 +24,10 @@ const MIN_BAND: f32 = 260.0;
 
 struct Shown {
     view: ViewId,
-    cue: VideoCue,
-    rect: FieldRect,
+    icon: &'static str,
+    words: String,
+    /// The video's place; none for a word about the page.
+    rect: Option<FieldRect>,
     until: Instant,
     /// Its time is over and the window was told.
     over: bool,
@@ -69,9 +71,27 @@ impl Osd {
 
     /// Shows what `view`'s page did, in place of what it did before.
     pub fn show(&mut self, view: ViewId, cue: VideoCue, rect: FieldRect, now: Instant) {
+        let (icon, words) = words(cue);
+        self.put(view, icon, words, Some(rect), now);
+    }
+
+    /// Says `words` at the top of `view`'s page.
+    pub fn say(&mut self, view: ViewId, icon: &'static str, words: &str, now: Instant) {
+        self.put(view, icon, words.to_owned(), None, now);
+    }
+
+    fn put(
+        &mut self,
+        view: ViewId,
+        icon: &'static str,
+        words: String,
+        rect: Option<FieldRect>,
+        now: Instant,
+    ) {
         self.shown = Some(Shown {
             view,
-            cue,
+            icon,
+            words,
             rect,
             until: now + SHOWN_FOR,
             over: false,
@@ -112,7 +132,7 @@ impl Osd {
         if at <= 0.0 {
             return None;
         }
-        let (icon, words) = words(shown.cue);
+        let (icon, words) = (shown.icon, &shown.words);
         let mut capsule = view::row(Key::named("video-cue"))
             .height(HEIGHT)
             .haze(HEIGHT / 2.0)
@@ -124,7 +144,7 @@ impl Osd {
             .child(view::icon(Key::named("video-cue-icon"), icon, ICON).tint(Role::TextHi))
             .child(view::text(
                 Key::named("video-cue-text"),
-                &words,
+                words,
                 TextStyle {
                     size: cx.theme.type_scale.row_secondary,
                     weight: Weight::Semibold,
@@ -133,7 +153,12 @@ impl Osd {
                 },
             ));
         capsule.style.align_items = taffy::AlignItems::CENTER;
-        let (left, top, width) = place(shown.rect, self.area);
+        let page = (
+            0.0,
+            FROM_TOP.min((self.area.1 - HEIGHT).max(0.0)),
+            self.area.0,
+        );
+        let (left, top, width) = shown.rect.map_or(page, |rect| place(rect, self.area));
         let mut band = view::row(Key::named("video-cue-band"))
             .absolute(left, top)
             .width(width)

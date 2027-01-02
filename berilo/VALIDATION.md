@@ -1384,3 +1384,30 @@ None yet.
 - **Pass condition:** no coloured line beside the page; the profile's dot keeps its colour.
 - **Result:** not run
 - **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-35.md)
+
+## VAL-BER-36-1 — Turning pages with > and <
+- **Status:** pending
+- **Related implementation:** BER-36
+- **Requires:** BER-36 landed and Berilo restarted
+- **Procedure:** on a forum, a shop listing and a search result with a pager, hold the right button and draw `>`, then `<`; then on a page with no pager.
+- **Pass condition:** the next and previous page open; after `>` three times, Back returns one page at a time; without a pager the capsule says none was found and nothing is clicked.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-36.md)
+
+## VAL-BER-36-2 — A small picture waits for its large one
+- **Status:** pending
+- **Related implementation:** BER-36
+- **Requires:** BER-36 landed and Berilo restarted
+- **Procedure:** with a large zoom size set, rest the pointer on thumbnails that link to larger pictures.
+- **Pass condition:** a spinner shows and then the large picture; the small one never flashes first.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-36.md)
+
+## VAL-BER-36-3 — Pausing the zoom
+- **Status:** pending
+- **Related implementation:** BER-36
+- **Requires:** BER-36 landed and Berilo restarted
+- **Procedure:** press Ctrl+Alt+I, rest on a picture, press it again and rest once more, without reloading.
+- **Pass condition:** paused, nothing opens; resumed, the zoom opens again; the capsule says each.
+- **Result:** not run
+- **Evidence:** [evidence](../docs/evidence/2027-01-02-ber-36.md)

@@ -185,7 +185,38 @@ impl<E: Host> Browser<E> {
                 self.engine
                     .bridge_send(view, Some(&frame.id), "zoom-settings", &payload);
                 self.send_viewer_words(view, &frame.id);
+                // Said after the settings, which start it again.
+                if self.zoom_paused {
+                    let off = crate::bridge::viewer_word("off");
+                    self.engine
+                        .bridge_send(view, Some(&frame.id), "viewer-do", &off);
+                }
             }
+        }
+    }
+
+    /// The shortcut's pause of the zoom, and its end.
+    pub(super) fn pause_zoom(&mut self) {
+        let words = if !self.settings.image_zoom {
+            copy::ZOOM_OFF
+        } else {
+            self.zoom_paused = !self.zoom_paused;
+            if self.zoom_paused {
+                if let Some((view, frame)) = self.viewer_tell("off") {
+                    self.viewer = None;
+                    self.zoom_forget(view, Some(&frame));
+                }
+                copy::ZOOM_PAUSED
+            } else {
+                copy::ZOOM_RESUMED
+            }
+        };
+        if let Some(view) = self.active_view() {
+            self.ui
+                .web
+                .video
+                .say(view, "zoom-in", words, Instant::now());
+            self.redraw_due = true;
         }
     }
 

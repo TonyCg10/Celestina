@@ -595,7 +595,7 @@ fn shortcuts_round_trip_and_switch_spaces() {
     for s in Shortcut::all(&Default::default()) {
         assert!(Shortcut::from_id(s.id).is_some(), "id {}", s.id);
     }
-    assert_eq!(Shortcut::all(&Default::default()).len(), 19 + 8 + 18);
+    assert_eq!(Shortcut::all(&Default::default()).len(), 20 + 8 + 18);
     assert_eq!(
         ui.shortcut(Shortcut::Space(2), &mut p),
         vec![Effect::Show(Some(TabId(20)))]
